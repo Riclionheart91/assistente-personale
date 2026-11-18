@@ -1,0 +1,6 @@
+secrets.yaml
+*.db
+token*.json
+__pycache__/
+*.pyc
+.env

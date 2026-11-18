@@ -1,0 +1,30 @@
+mail_assistant:
+  module: mail_assistant
+  class: MailAssistant
+  data_dir: /config/mail_assistant   # DB e token (fuori dal repo)
+  # Notifiche: SOLO l'iPhone di Riccardo. Il codice ignora qualsiasi altro valore.
+  notify_service: notify/mobile_app_rics_iphone
+  todo_entity: todo.promemoria          # da verificare al primo avvio
+  calendar_entity: calendar.personale   # calendario principale (scrittura)
+  # Calendari degli altri: SOLA LETTURA, solo per segnalare conflitti. Mai inviati all'IA.
+  other_calendars: []
+  ingest_minutes: 10
+  todo_sync_minutes: 10
+  max_proposals_per_brief: 3
+  profile_file: profilo.yaml
+  # Gmail non usato: si parte solo con Outlook (Microsoft Graph).
+  outlook_client_id: !secret outlook_client_id
+  # IA spenta finche' non inserisci una chiave in secrets.yaml e togli i commenti qui sotto.
+  # Senza IA l'app lavora a regole (nessun dato esce dal Raspberry).
+  providers: []
+    # - name: gemini_batch
+    #   kind: gemini
+    #   model: DA_VERIFICARE   # nome modello attuale, da scegliere insieme
+    #   api_key: !secret gemini_api_key
+    #   daily_limit: 200
+    # - name: groq
+    #   kind: openai
+    #   base_url: https://api.groq.com/openai/v1
+    #   model: llama-3.3-70b-versatile
+    #   api_key: !secret groq_api_key
+    #   daily_limit: 200
