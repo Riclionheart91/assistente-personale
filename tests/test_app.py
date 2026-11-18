@@ -86,6 +86,52 @@ class T(unittest.TestCase):
         self.assertEqual(ma.extract_items([{"x": {"items": a}}]), a)
         self.assertIsNone(ma.extract_items({"foo": 1}))
 
+    def _app_http(self):
+        app = make_app()
+        app.refresh_flags = lambda: None
+        app.publish_status = lambda: None
+        app.calendar_entity = "calendar.personale"
+        app.other_calendars = ["calendar.home"]
+        app.assistant.api = lambda cmd, args: {"ok": True, "data": {"cmd": cmd}, "error": None}
+        return app
+
+    def test_http_comando_non_valido(self):
+        app = self._app_http()
+        for bad in ("", "../x", "A B", "x" * 50):
+            r, code = app.on_http({"cmd": bad})
+            self.assertEqual(code, 400)
+        r, code = app.on_http("non un dict")
+        self.assertEqual(code, 400)
+
+    def test_http_comando_valido(self):
+        app = self._app_http()
+        r, code = app.on_http({"cmd": "status", "args": {}})
+        self.assertEqual((code, r["ok"], r["data"]["cmd"]), (200, True, "status"))
+
+    def test_http_agenda_solo_calendari_noti(self):
+        app = self._app_http()
+        r, code = app.on_http({"cmd": "ha_agenda", "args": {
+            "entities": ["calendar.personale", "calendar.segreto", "light.sala"],
+            "start": "2026-11-18T00:00:00", "end": "2026-12-02T00:00:00"}})
+        self.assertTrue(r["ok"])
+        self.assertEqual(app.calls[-1][1]["entity_id"], ["calendar.personale"])
+        r, _ = app.on_http({"cmd": "ha_agenda", "args": {"start": "ieri", "end": "2026-12-02"}})
+        self.assertFalse(r["ok"])
+
+    def test_http_chat(self):
+        app = self._app_http()
+        r, _ = app.on_http({"cmd": "ha_chat", "args": {"text": "  "}})
+        self.assertFalse(r["ok"])
+        r, _ = app.on_http({"cmd": "ha_chat", "args": {"text": "ciao"}})
+        self.assertTrue(r["ok"])
+        self.assertEqual(app.calls[-1][0], "conversation/process")
+
+    def test_find_dict_forme_diverse(self):
+        a = {"calendar.personale": {"events": []}}
+        for forma in (a, {"result": a}, {"result": {"response": a}}, [{"x": a}]):
+            self.assertEqual(ma.find_dict(forma, lambda d: "calendar.personale" in d), a)
+        self.assertIsNone(ma.find_dict({"x": 1}, lambda d: "y" in d))
+
     def test_map_action(self):
         self.assertEqual(ma.map_action("SEND_12"), ("send", 12))
         self.assertEqual(ma.map_action("EDIT_3"), ("edit", 3))

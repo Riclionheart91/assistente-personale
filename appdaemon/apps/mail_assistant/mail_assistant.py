@@ -1,5 +1,6 @@
 """App AppDaemon: assistente personale (Fase 1). Wrapper sottile sul core."""
 import os
+import re
 import sys
 from datetime import datetime, timedelta
 
@@ -43,6 +44,25 @@ def map_action(action):
     return None
 
 
+def find_dict(obj, pred, depth=0):
+    """Primo dizionario annidato che soddisfa pred (la forma della risposta dei servizi varia)."""
+    if depth > 6:
+        return None
+    if isinstance(obj, dict):
+        if pred(obj):
+            return obj
+        for v in obj.values():
+            r = find_dict(v, pred, depth + 1)
+            if r is not None:
+                return r
+    elif isinstance(obj, list):
+        for v in obj:
+            r = find_dict(v, pred, depth + 1)
+            if r is not None:
+                return r
+    return None
+
+
 class MailAssistant(hass.Hass):
 
     def initialize(self):
@@ -83,7 +103,8 @@ class MailAssistant(hass.Hass):
         self.assistant.graph = self.graph
         self.refresh_flags()
         self.listen_event(self.on_action, "mobile_app_notification_action")
-        self.listen_event(self.on_cmd, "assistente_cmd")  # comandi dal pannello
+        self.listen_event(self.on_cmd, "assistente_cmd")  # comandi dal pannello in Home Assistant
+        self.register_endpoint(self.on_http, "assistente")  # comandi dalla pagina standalone
         self.run_every(self.tick, "now+5", 60)
         self.run_every(self.sync_mail, "now+30", self.ingest_minutes * 60)
         self.run_every(self.sync_todo, "now+60", int(a.get("todo_sync_minutes", 10)) * 60)
@@ -276,21 +297,64 @@ class MailAssistant(hass.Hass):
         except Exception as e:
             self.log("Errore stato servizi: %s" % type(e).__name__)
 
-    def on_cmd(self, event_name, data, kwargs=None):
-        data = data or {}
-        req_id = str(data.get("req_id", ""))
-        cmd = str(data.get("cmd", ""))
+    def run_cmd(self, cmd, args):
+        """Esegue un comando del pannello (da evento HA o da richiesta HTTP). Ritorna {ok,data,error}."""
+        args = args if isinstance(args, dict) else {}
         try:
             self.refresh_flags()
-            res = self.assistant.api(cmd, data.get("args") or {})
-            if cmd == "evento" and res.get("ok") and (res.get("data") or {}).get("event"):
-                self.create_event(res["data"]["event"])
+            if cmd == "ha_agenda":
+                res = self.ha_agenda(args)
+            elif cmd == "ha_chat":
+                res = self.ha_chat(args)
+            else:
+                res = self.assistant.api(cmd, args)
+                if cmd == "evento" and res.get("ok") and (res.get("data") or {}).get("event"):
+                    self.create_event(res["data"]["event"])
         except Exception as e:
             self.log("Errore comando %s: %s" % (cmd, type(e).__name__))
             res = {"ok": False, "data": None, "error": "Errore interno."}
+        self.publish_status()
+        return res
+
+    def ha_agenda(self, args):
+        # solo i calendari noti, in sola lettura
+        consentiti = [self.calendar_entity] + list(self.other_calendars or [])
+        ent = [e for e in (args.get("entities") or []) if e in consentiti] or [self.calendar_entity]
+        rx = re.compile(r"^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2}:\d{2})?$")
+        a, b = str(args.get("start", "")), str(args.get("end", ""))
+        if not (rx.match(a) and rx.match(b)):
+            return {"ok": False, "data": None, "error": "Date non valide."}
+        r = self.call_service("calendar/get_events", entity_id=ent, start_date_time=a, end_date_time=b)
+        per = find_dict(r, lambda d: any(e in d for e in ent)) or {}
+        return {"ok": True, "data": {e: per[e] for e in ent if e in per}, "error": None}
+
+    def ha_chat(self, args):
+        text = str(args.get("text", "")).strip()[:1000]
+        if not text:
+            return {"ok": False, "data": None, "error": "Messaggio vuoto."}
+        kw = {"text": text, "language": "it"}
+        if args.get("conversation_id"):
+            kw["conversation_id"] = str(args["conversation_id"])[:64]
+        r = self.call_service("conversation/process", **kw)
+        ris = find_dict(r, lambda d: "response" in d and "conversation_id" in d) or find_dict(r, lambda d: "speech" in d)
+        if ris is not None and "response" not in ris:
+            ris = {"response": {"speech": ris["speech"]}}
+        return {"ok": True, "data": ris or {}, "error": None}
+
+    def on_cmd(self, event_name, data, kwargs=None):
+        data = data or {}
+        req_id = str(data.get("req_id", ""))
+        res = self.run_cmd(str(data.get("cmd", "")), data.get("args"))
         self.fire_event("assistente_reply", req_id=req_id, ok=bool(res.get("ok")),
                         data=res.get("data"), error=res.get("error"))
-        self.publish_status()
+
+    def on_http(self, data, **kwargs):
+        """Endpoint REST /api/appdaemon/assistente (protetto da api_key di AppDaemon)."""
+        data = data if isinstance(data, dict) else {}
+        cmd = str(data.get("cmd", ""))
+        if not re.match(r"^[a-z_]{1,40}$", cmd):
+            return {"ok": False, "data": None, "error": "Comando non valido."}, 400
+        return self.run_cmd(cmd, data.get("args")), 200
 
     # --- azioni dalle notifiche -----------------------------------------
     def on_action(self, event_name, data, kwargs=None):
