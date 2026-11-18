@@ -57,8 +57,8 @@ class StoricoGraph(FakeGraph):
         super().__init__()
         self.cart = {'sentitems': [], 'inbox': [], 'archive': []}
 
-    def list_folders(self):
-        return [{'id': 'X1', 'nome': 'Posta inviata'}, {'id': 'X2', 'nome': 'Lavoro'}]
+    def list_folders_tree(self):
+        return [{'id': 'X1', 'nome': 'Posta inviata'}, {'id': 'X2', 'nome': 'Lavoro'}, {'id': 'X3', 'nome': 'Lavoro/Clienti'}]
 
     def mail_pages(self, da, cartella, **kw):
         return list(self.cart.get(cartella, []))
@@ -171,13 +171,23 @@ class TestStorico(Base):
         g.cart['inbox'] = [a1, a2, a3]
         r = mail('r1', 'Re: Orario visita', 'Confermo', date='2026-10-02T15:00:00')
         r['in_reply_to'] = '<s2@x>'
-        g.cart['sentitems'] = [r]
+        q = mail('q1', 'Disponibilita sabato', 'Ciao, riesci a venire sabato?', date='2026-11-10T10:00:00')
+        q['to'] = 'luca@falegname.it'
+        q['from_addr'] = 'me@outlook.it'
+        g.cart['sentitems'] = [r, q]
+        g.cart['X3'] = [mail('c1', 'Fattura ottobre', 'Ti chiedo di confermare il pagamento', date='2026-11-12T09:00:00')]
         st = self.a.storico_scansiona(180)
         self.assertEqual(st['stato'], 'finito')
-        self.assertEqual([c['titolo'] for c in st['candidati']], ['Preventivo cucina'])
-        pid = self.call('storico_aggiungi', key=st['candidati'][0]['key'])['data']['id']
+        self.assertEqual(sorted(c['titolo'] for c in st['candidati']),
+                         ['Disponibilita sabato', 'Fattura ottobre', 'Preventivo cucina'])
+        self.assertEqual(st['cartelle'], 3)  # arrivo, Lavoro, Lavoro/Clienti (inviata esclusa)
+        att = [c for c in st['candidati'] if c.get('tipo') == 'attesa'][0]
+        pa = self.call('storico_aggiungi', key=att['key'])['data']['id']
+        self.assertEqual(self.call('pratica', id=pa)['data']['card']['stato'], 'in_attesa')
+        prev = [c for c in st['candidati'] if c['titolo'] == 'Preventivo cucina'][0]
+        pid = self.call('storico_aggiungi', key=prev['key'])['data']['id']
         self.assertEqual(self.call('pratica', id=pid)['data']['card']['titolo'], 'Preventivo cucina')
-        self.assertEqual(self.call('storico_stato')['data']['candidati'], [])
+        self.assertEqual([c['key'] for c in self.call('storico_stato')['data']['candidati']], ['outlook:c1'])
         st2 = self.a.storico_scansiona(180)  # non riproporre
         self.assertEqual(st2['candidati'], [])
 

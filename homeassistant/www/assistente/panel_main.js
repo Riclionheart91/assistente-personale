@@ -762,14 +762,14 @@ class AssistentePanel extends HTMLElement {
       const avvia = h("button", { class: "btn primary" }, stato === "finito" ? "Rianalizza" : "Analizza gli ultimi 6 mesi");
       avvia.addEventListener("click", () => this._azione(avvia, () => this.call("storico_avvia", { giorni: 180 }), "Ho iniziato: ci vuole qualche minuto.", () => ciclo()));
       if (stato === "in_corso") {
-        riga(h("div", { class: "m" }, h("div", { class: "tt", text: "Sto leggendo la posta…" }), h("div", { class: "ss", text: (st.letti || 0) + " email lette finora. Puoi uscire da qui." })));
+        riga(h("div", { class: "m" }, h("div", { class: "tt", text: "Sto leggendo la posta…" }), h("div", { class: "ss", text: (st.letti || 0) + " email lette finora, in tutte le cartelle e nella posta inviata. Puoi uscire da qui." })));
         return;
       }
       if (stato === "errore") riga(h("div", { class: "m" }, h("div", { class: "tt", text: "Non sono riuscito a leggere tutto." }), h("div", { class: "ss", text: "Riprova tra poco." })));
       if (stato === "finito") {
         const c = st.candidati || [];
         riga(h("div", { class: "m" }, h("div", { class: "tt", text: c.length ? "Forse hai in sospeso " + (st.totale || c.length) + " email" : "Non vedo niente in sospeso" }),
-          h("div", { class: "ss", text: (st.letti || 0) + " email lette. Non ho creato né inviato niente." })));
+          h("div", { class: "ss", text: (st.letti || 0) + " email lette in " + (st.cartelle || 0) + " cartelle, più " + (st.inviate || 0) + " inviate. Non ho creato né inviato niente." })));
         for (const x of c) {
           const agg = h("button", { class: "btn primary" }, "Aggiungi");
           const ign = h("button", { class: "btn plain" }, "Ignora");
@@ -783,7 +783,7 @@ class AssistentePanel extends HTMLElement {
         }
       } else {
         riga(h("div", { class: "m" }, h("div", { class: "tt", text: "Cerca cosa è rimasto in sospeso" }),
-          h("div", { class: "ss", text: "Leggo tutte le cartelle e la posta inviata, solo in locale. Non risponde, non sposta e non crea niente senza di te." })));
+          h("div", { class: "ss", text: "Leggo tutte le cartelle, sottocartelle comprese, e la posta inviata, solo in locale. Segnalo anche le mail in cui aspetti una risposta. Non risponde, non sposta e non crea niente senza di te." })));
       }
       riga(avvia);
     };

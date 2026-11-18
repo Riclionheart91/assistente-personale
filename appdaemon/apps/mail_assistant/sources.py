@@ -466,6 +466,26 @@ class GraphClient:
         return [{"id": f.get("id"), "nome": f.get("displayName", ""),
                  "padre": f.get("parentFolderId")} for f in r.get("value", [])]
 
+    def list_folders_tree(self, max_folders: int = 400) -> list[dict]:
+        """Tutte le cartelle, sottocartelle comprese (nome = percorso completo)."""
+        out: list[dict] = []
+
+        def visita(url: str, prefisso: str, livello: int) -> None:
+            while url and len(out) < max_folders:
+                st, r = self._graph("GET", url)
+                if st != 200:
+                    raise RuntimeError(f"elenco cartelle fallito: {r.get('error', st)}")
+                for f in r.get("value", []):
+                    nome = prefisso + (f.get("displayName", "") or "")
+                    out.append({"id": f.get("id"), "nome": nome, "livello": livello})
+                    if f.get("childFolderCount", 0) and livello < 6:
+                        visita(f"/me/mailFolders/{urllib.parse.quote(f['id'], safe='')}/childFolders"
+                               "?$top=100&$select=id,displayName,childFolderCount", nome + "/", livello + 1)
+                url = r.get("@odata.nextLink")
+
+        visita("/me/mailFolders?$top=100&$select=id,displayName,childFolderCount", "", 0)
+        return out
+
     def ensure_folder(self, percorso: str) -> str:
         """Trova o crea 'Pratiche/2026/Condominio' e ritorna l'id dell'ultima cartella."""
         parent = None
