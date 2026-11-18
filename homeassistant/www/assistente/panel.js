@@ -146,6 +146,7 @@ const CSS = `
   --tint-bg:#162A47;--tint-fg:#8CBBFF;--warn-bg:#3A2A12;--warn-fg:#FFB866;
   --danger-bg:#3B1F1C;--danger-fg:#FF8A7D;--ok-bg:#16301F;--ok-fg:#7BD99A;
   --chip:#2C2C2E;--chip-fg:#D1D1D6;--field:#2C2C2E;--overlay:rgba(0,0,0,.6);--tabbar:#1C1C1E;--tabsep:#38383A}}
+@media (max-width:870px){:host{position:fixed;inset:0;height:auto}}
 *{box-sizing:border-box}
 button,input,textarea{font-family:inherit;font-size:inherit;color:inherit}
 button{cursor:pointer}
@@ -154,7 +155,8 @@ button{cursor:pointer}
 .scroll{flex:1;min-height:0;overflow-y:auto;-webkit-overflow-scrolling:touch}
 .page{max-width:720px;margin:0 auto;padding:20px 16px 24px;display:flex;flex-direction:column;gap:18px}
 .narrow .page{padding-top:12px}
-.head{display:flex;align-items:flex-start;justify-content:space-between;gap:8px}
+.head{display:flex;align-items:center;justify-content:space-between;gap:8px;width:100%;position:sticky;top:0;z-index:3;background:var(--bg);padding:8px 0}
+.head .t{flex:1}
 .head .t{display:flex;flex-direction:column;gap:2px;min-width:0}
 .eyebrow{font-size:13px;font-weight:600;letter-spacing:.04em;color:var(--sub);text-transform:uppercase}
 h1{margin:0;font-size:30px;line-height:36px;font-weight:700;letter-spacing:-.01em}
