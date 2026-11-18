@@ -220,7 +220,7 @@ class MailAssistant(hass.Hass):
     def sync_todo(self, kwargs=None):
         try:
             res = self.call_service("todo/get_items", entity_id=self.todo_entity,
-                                    status=["needs_action", "completed"], return_result=True)
+                                    status=["needs_action", "completed"])
             items = extract_items(res) or []
             existing = {str(i.get("summary")) for i in items if isinstance(i, dict)}
             for i in items:
@@ -271,7 +271,7 @@ class MailAssistant(hass.Hass):
     def publish_status(self):
         try:
             st = self.assistant.status()
-            self.set_state("sensor.assistente_riepilogo", state=st.get("aperte", 0),
+            self.set_state("sensor.assistente_riepilogo", state=str(st.get("aperte", 0)),
                            attributes=st)
         except Exception as e:
             self.log("Errore stato: %s" % type(e).__name__)
