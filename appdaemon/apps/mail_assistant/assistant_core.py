@@ -335,10 +335,29 @@ class Assistant:
         self.settings = s
         self.now = now
         self.log = log
+        # Impostati dal wrapper: client Graph (solo Outlook) e stato dei servizi.
+        self.graph = None
+        self.flags = {}
+
+    # ----- impostazioni (pannello)
+    SETTING_DEFAULTS = {'auto_move': False, 'bozze': True, 'briefing': True,
+                        'promemoria': True, 'usa_ia': True, 'impara_inviata': True}
+
+    def setting(self, key):
+        v = self.db.kv_get('setting:' + key)
+        if v is None:
+            return self.SETTING_DEFAULTS[key]
+        return v == '1'
+
+    def auto_move_enabled(self):
+        return self.setting('auto_move')
+
+    def brief_enabled(self):
+        return self.setting('briefing')
 
     # ----- IA
     def _gen(self, system, prompt, want_json=False, purpose='analisi'):
-        if self.llm is None:
+        if self.llm is None or not self.setting('usa_ia'):
             return None
         try:
             return self.llm.generate(system, prompt, want_json, purpose)
@@ -448,7 +467,8 @@ class Assistant:
              1 if ia else 0))
         self.db.q('INSERT INTO messaggi VALUES(?,?,?,?,?,?,?,?,?,?,?,?)',
                   base + ('pratica', sanitize(m.get('body', '')), meta_s, pid))
-        if richiede and account in self.senders and self._drafts_today(today) < self.settings['max_auto_drafts_per_day']:
+        if (richiede and self.setting('bozze') and account in self.senders
+                and self._drafts_today(today) < self.settings['max_auto_drafts_per_day']):
             self.make_draft(pid)
         return pid
 
@@ -569,7 +589,7 @@ class Assistant:
         today = now.date()
         righe = []
         due_ids = []
-        for p in self.open_pratiche():
+        for p in (self.open_pratiche() if self.setting('promemoria') else []):
             opened = _pdate(p['creata']) or today
             if reminder_due(opened, _pdate(p['scadenza']), _pdate(p['ultimo_promemoria']), today):
                 due_ids.append(p['id'])
@@ -714,3 +734,259 @@ class Assistant:
                 'in_attesa': c("SELECT COUNT(*) n FROM pratiche WHERE stato='in_attesa'"),
                 'bozze_pronte': c("SELECT COUNT(*) n FROM bozze WHERE stato IN ('pronta','notificata')"),
                 'ultimo_briefing': self.db.kv_get('ultimo_briefing')}
+
+
+    # ================================================================ API pannello
+    # Comandi dal pannello web (evento 'assistente_cmd'). Nessuna IA, nessuna notifica.
+    PROPOSTE_CARTELLA = (
+        (r'condomin|assemblea|amministrat', 'Condominio'),
+        (r'bolletta|fattura|pagament|energia|luce|gas\b|acqua|internet', 'Bollette'),
+        (r'assicuraz|polizza', 'Assicurazioni'),
+        (r'appuntament|prenotaz', 'Appuntamenti'),
+    )
+
+    def _err(self, msg):
+        return {'ok': False, 'data': None, 'error': msg}
+
+    def _ok(self, data=None):
+        return {'ok': True, 'data': data, 'error': None}
+
+    def _card(self, p):
+        msg = self.db.one('SELECT mittente, mittente_addr, ricevuto FROM messaggi WHERE key=?', (p['msg_key'],)) or {}
+        ha_bozza = self.db.one("SELECT 1 x FROM bozze WHERE pratica_id=? AND stato IN ('pronta','notificata')",
+                               (p['id'],)) is not None
+        return {'id': p['id'], 'titolo': p['titolo'],
+                'mittente': msg.get('mittente') or msg.get('mittente_addr') or '',
+                'ricevuta': msg.get('ricevuto') or p['creata'], 'scadenza': p['scadenza'],
+                'importo': p['importo'], 'stato': p['stato'], 'priorita': p['priorita'],
+                'richiede_risposta': bool(p['richiede_risposta']), 'ha_bozza': ha_bozza,
+                'azione': p['azione']}
+
+    def _pid(self, args):
+        try:
+            pid = int((args or {}).get('id'))
+        except (TypeError, ValueError):
+            return None, self._err('Identificativo non valido.')
+        p = self.db.one('SELECT * FROM pratiche WHERE id=?', (pid,))
+        if not p:
+            return None, self._err('Non trovo la pratica.')
+        return p, None
+
+    def proponi_cartella(self, p):
+        msg = self.db.one('SELECT * FROM messaggi WHERE key=?', (p['msg_key'],)) or {}
+        anno = (msg.get('ricevuto') or p['creata'] or self.now().isoformat())[:4]
+        testo = ('%s %s' % (p['titolo'] or '', msg.get('oggetto') or '')).lower()
+        nome = None
+        for rx, n in self.PROPOSTE_CARTELLA:
+            if re.search(rx, testo):
+                nome = n
+                break
+        if not nome:
+            nome = (msg.get('mittente') or '').strip()
+            if not nome and msg.get('mittente_addr'):
+                nome = msg['mittente_addr'].split('@')[-1].split('.')[0]
+            nome = re.sub(r'[\\/:*?"<>|]', ' ', nome).strip()[:40] or 'Varie'
+        return 'Pratiche/%s/%s' % (anno, nome)
+
+    def _servizi(self):
+        f = self.flags or {}
+        ia = 'attiva' if (f.get('ia_attiva') and self.setting('usa_ia')) else 'spenta'
+        return [{'nome': 'Outlook', 'stato': f.get('outlook', 'da_collegare')},
+                {'nome': 'iCloud calendario', 'stato': f.get('icloud', 'da_collegare')},
+                {'nome': 'Wallet', 'stato': f.get('wallet', 'non_configurato')},
+                {'nome': 'IA', 'stato': ia}]
+
+    def _annota(self, pid, tipo, cartella=None):
+        self.db.kv_set('azione:%d' % pid, json.dumps(
+            {'tipo': tipo, 'cartella': cartella, 'quando': self.now().isoformat(timespec='seconds')}))
+
+    def _graph_msg(self, p):
+        """(graph_id, errore) per una pratica Outlook."""
+        msg = self.db.one('SELECT * FROM messaggi WHERE key=?', (p['msg_key'],))
+        if not msg or msg['account'] != 'outlook' or self.graph is None:
+            return None, 'Questa mail non e\' su Outlook collegato.'
+        try:
+            gid = json.loads(msg['meta']).get('graph_id')
+        except ValueError:
+            gid = None
+        if not gid:
+            return None, 'Manca l\'identificativo del messaggio Outlook.'
+        return gid, None
+
+    def api(self, cmd, args=None):
+        args = args if isinstance(args, dict) else {}
+        try:
+            fn = getattr(self, '_api_' + str(cmd), None) if re.match(r'^[a-z_]+$', str(cmd)) else None
+            if fn is None:
+                return self._err('Comando sconosciuto.')
+            return fn(args)
+        except Exception as e:  # mai tracce o segreti verso il pannello
+            self.log('api %s errore: %s' % (cmd, type(e).__name__))
+            return self._err('Comando non riuscito.')
+
+    def _api_status(self, args):
+        st = self.status()
+        st['outlook_collegato'] = (self.flags or {}).get('outlook') == 'collegato'
+        st['ia_attiva'] = bool((self.flags or {}).get('ia_attiva') and self.setting('usa_ia'))
+        return self._ok(st)
+
+    def _api_today(self, args):
+        now = self.now()
+        today = now.date()
+        la = today + timedelta(days=self.settings['lookahead_days'])
+        urgenti, scadenze = [], []
+        for p in self.open_pratiche():
+            d = _pdate(p['scadenza'])
+            if p['stato'] == 'da_fare' and (p['priorita'] == 'alta' or (d and d <= today + timedelta(days=2))):
+                urgenti.append(self._card(p))
+            if d and d <= la:
+                scadenze.append(self._card(p))
+        b = self.build_brief(now)
+        ora = now.hour
+        saluto = 'Buongiorno' if ora < 13 else 'Buon pomeriggio' if ora < 18 else 'Buonasera'
+        nb = self.db.one("SELECT COUNT(*) n FROM bozze WHERE stato IN ('pronta','notificata')")['n']
+        return self._ok({'data': today.isoformat(), 'saluto_ora': saluto,
+                         'briefing': {'title': b['title'], 'text': b['text']},
+                         'urgenti': urgenti, 'scadenze': scadenze, 'bozze_pronte': nb})
+
+    def _api_pratiche(self, args):
+        filtro = args.get('filtro', 'aperte')
+        stati = {'aperte': ("'da_fare'",), 'attesa': ("'in_attesa'",), 'chiuse': ("'chiusa'",),
+                 'tutte': ("'da_fare'", "'in_attesa'", "'chiusa'")}
+        if filtro not in stati:
+            return self._err('Filtro non valido.')
+        try:
+            limit = max(1, min(int(args.get('limit', 50)), 200))
+        except (TypeError, ValueError):
+            return self._err('Limite non valido.')
+        sql = ('SELECT p.* FROM pratiche p LEFT JOIN messaggi m ON m.key=p.msg_key WHERE p.stato IN (%s)'
+               % ','.join(stati[filtro]))
+        par = []
+        q = str(args.get('q') or '').strip()
+        if q:
+            sql += ' AND (p.titolo LIKE ? OR m.mittente LIKE ? OR m.mittente_addr LIKE ? OR m.oggetto LIKE ?)'
+            par += ['%' + q + '%'] * 4
+        sql += (' ORDER BY p.chiusa DESC, p.id DESC' if filtro == 'chiuse'
+                else ' ORDER BY p.scadenza IS NULL, p.scadenza, p.id')
+        sql += ' LIMIT ?'
+        par.append(limit)
+        return self._ok([self._card(p) for p in self.db.all(sql, tuple(par))])
+
+    def _api_pratica(self, args):
+        p, err = self._pid(args)
+        if err:
+            return err
+        msg = self.db.one('SELECT * FROM messaggi WHERE key=?', (p['msg_key'],)) or {}
+        bozze = [{'id': b['id'], 'testo': b['testo'], 'stato': b['stato']}
+                 for b in self.db.all('SELECT * FROM bozze WHERE pratica_id=? ORDER BY id DESC', (p['id'],))]
+        ult = self.db.kv_get('azione:%d' % p['id'])
+        try:
+            ult = json.loads(ult) if ult else None
+        except ValueError:
+            ult = None
+        return self._ok({'card': self._card(p),
+                         'messaggio': {'da': msg.get('mittente') or '', 'da_addr': msg.get('mittente_addr') or '',
+                                       'oggetto': msg.get('oggetto') or '', 'ricevuto': msg.get('ricevuto') or '',
+                                       'corpo': (msg.get('corpo') or '')[:4000]},
+                         'bozze': bozze, 'evento': p['evento'], 'cartella_proposta': self.proponi_cartella(p),
+                         'ultima_azione': ult})
+
+    def _api_bozza(self, args):
+        azione = args.get('azione')
+        nome = {'send': 'SEND', 'discard': 'DISCARD', 'edit': 'EDIT'}.get(azione)
+        if not nome:
+            return self._err('Azione non valida.')
+        try:
+            bid = int(args.get('id'))
+        except (TypeError, ValueError):
+            return self._err('Identificativo non valido.')
+        res = self.handle_action('%s_%d' % (nome, bid), args.get('istruzione'))
+        if not res['ok']:
+            return self._err(res['msg'])
+        return self._ok({'msg': res['msg'], 'draft': res['draft']})
+
+    def _api_chiudi(self, args):
+        p, err = self._pid(args)
+        if err:
+            return err
+        self.close_pratica(p['id'])
+        return self._ok({'msg': 'Pratica chiusa.'})
+
+    def _api_evento(self, args):
+        p, err = self._pid(args)
+        if err:
+            return err
+        nome = {'add': 'EVENT', 'ignore': 'IGNORE'}.get(args.get('azione'))
+        if not nome:
+            return self._err('Azione non valida.')
+        res = self.handle_action('%s_%d' % (nome, p['id']))
+        if not res['ok']:
+            return self._err(res['msg'])
+        return self._ok({'msg': res['msg'], 'event': res['event']})
+
+    def _api_sposta_proponi(self, args):
+        p, err = self._pid(args)
+        if err:
+            return err
+        return self._ok({'cartella': self.proponi_cartella(p)})
+
+    def _api_sposta(self, args):
+        if args.get('conferma') is not True:
+            return self._err('Serve la tua conferma esplicita.')
+        p, err = self._pid(args)
+        if err:
+            return err
+        cartella = str(args.get('cartella') or '').strip().strip('/')
+        parti = cartella.split('/')
+        if (not cartella or len(parti) > 4 or len(cartella) > 120
+                or any((x.strip() in ('', '.', '..')) or re.search(r'[\\:*?"<>|]', x) for x in parti)):
+            return self._err('Cartella non valida.')
+        gid, e = self._graph_msg(p)
+        if e:
+            return self._err(e)
+        try:
+            self.graph.move_message(gid, self.graph.ensure_folder(cartella))
+        except Exception as ex:
+            self.log('sposta errore: %s' % type(ex).__name__)
+            return self._err('Spostamento non riuscito.')
+        self.close_pratica(p['id'])
+        self._annota(p['id'], 'spostata', cartella)
+        return self._ok({'msg': 'Spostata in %s.' % cartella, 'cartella': cartella})
+
+    def _api_cestina(self, args):
+        if args.get('conferma') is not True:
+            return self._err('Serve la tua conferma esplicita.')
+        p, err = self._pid(args)
+        if err:
+            return err
+        gid, e = self._graph_msg(p)
+        if e:
+            return self._err(e)
+        try:
+            self.graph.trash_message(gid)  # solo Posta eliminata, mai cancellazione definitiva
+        except Exception as ex:
+            self.log('cestina errore: %s' % type(ex).__name__)
+            return self._err('Spostamento nel cestino non riuscito.')
+        self.db.q("UPDATE messaggi SET categoria='cestinata' WHERE key=?", (p['msg_key'],))
+        self.close_pratica(p['id'])
+        self._annota(p['id'], 'cestinata')
+        return self._ok({'msg': 'Spostata in Posta eliminata.'})
+
+    def _api_settings_get(self, args):
+        return self._ok({k: self.setting(k) for k in self.SETTING_DEFAULTS})
+
+    def _api_settings_set(self, args):
+        k, v = args.get('key'), args.get('value')
+        if k not in self.SETTING_DEFAULTS:
+            return self._err('Impostazione sconosciuta.')
+        if isinstance(v, str) and v.lower() in ('true', 'false', '1', '0'):
+            v = v.lower() in ('true', '1')
+        elif isinstance(v, int) and v in (0, 1):
+            v = bool(v)
+        if not isinstance(v, bool):
+            return self._err('Valore non valido.')
+        self.db.kv_set('setting:' + k, '1' if v else '0')
+        return self._ok({kk: self.setting(kk) for kk in self.SETTING_DEFAULTS})
+
+    def _api_servizio_stato(self, args):
+        return self._ok(self._servizi())

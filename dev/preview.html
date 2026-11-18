@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="it"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Anteprima pannello</title>
+<style>html,body{margin:0;height:100%}assistente-panel{height:100vh}</style></head>
+<body>
+<assistente-panel id="p"></assistente-panel>
+<script type="module">
+import "../homeassistant/www/assistente/panel.js";
+const oggi = new Date(); const iso = (n) => { const d = new Date(oggi.getTime() + n * 86400000); return d.toISOString().slice(0, 10); };
+const card = (id, titolo, extra) => Object.assign({ id, titolo, mittente: "Mittente " + id, ricevuta: iso(-id), scadenza: null, importo: null, priorita: "media", stato: "aperta", ha_bozza: false }, extra);
+const pratiche = [card(1, "Invio Bolletta Conto Contrattuale", { scadenza: iso(19), importo: 84.5, priorita: "alta", ha_bozza: true, richiede_risposta: true, azione: "Pagare entro la scadenza." }), card(2, "Condominio rata", { scadenza: iso(3), importo: 320 }), card(3, "Newsletter", { priorita: "bassa" })];
+const settings = { auto_move: false, bozze: true, briefing: true, promemoria: true, usa_ia: false, impara_inviata: true };
+const risp = {
+  status: () => ({ outlook_collegato: true, aperte: 3 }),
+  today: () => ({ data: iso(0), saluto_ora: "Buongiorno", nome: "Riccardo", briefing: { title: "Briefing", text: "Hai 3 pratiche aperte. La più vicina scade tra 3 giorni." }, urgenti: pratiche.slice(0, 2), scadenze: pratiche.slice(0, 2), bozze_pronte: 1 }),
+  pratiche: () => pratiche,
+  pratica: (a) => ({ card: pratiche.find((p) => p.id === a.id) || pratiche[0], messaggio: { da: "Ente", da_addr: "ente@example.com", oggetto: "Bolletta", ricevuto: iso(-1), corpo: "Gentile cliente,\nin allegato la bolletta." }, bozze: [{ id: 9, stato: "pronta", testo: "Ciao, grazie, ricevuta." }], cartella_proposta: "Bollette" }),
+  settings_get: () => settings, settings_set: (a) => { settings[a.key] = a.value; return {}; },
+  servizio_stato: () => [{ nome: "Outlook", stato: "collegato" }, { nome: "Wallet", stato: "da collegare" }],
+  sposta_proponi: () => ({ cartella: "Bollette" }),
+};
+const listeners = [];
+const hass = {
+  connection: { subscribeEvents: async (cb) => { listeners.push(cb); return () => {}; } },
+  callWS: async (m) => {
+    if (m.type === "fire_event") {
+      const { req_id, cmd, args } = m.event_data;
+      setTimeout(() => listeners.forEach((l) => l({ data: { req_id, ok: true, data: (risp[cmd] || (() => ({})))(args) } })), 200);
+      return {};
+    }
+    if (m.type === "call_service") {
+      const s = new Date(); s.setHours(15, 0, 0, 0); const e = new Date(s.getTime() + 3600000); const f = (d) => d.toISOString();
+      return { response: { "calendar.personale": { events: [{ summary: "Dentista", start: f(s), end: f(e) }] }, "calendar.home": { events: [{ summary: "Ospiti", start: f(s), end: f(e) }] } } };
+    }
+    if (m.type === "conversation/process") return { conversation_id: "x", response: { speech: { plain: { speech: "Hai 3 pratiche aperte." } } } };
+    return {};
+  },
+};
+const p = document.getElementById("p"); p.narrow = innerWidth < 700; p.hass = hass;
+</script></body></html>

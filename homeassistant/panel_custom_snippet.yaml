@@ -1,0 +1,9 @@
+# Da aggiungere a configuration.yaml di Home Assistant (solo dopo il tuo ok).
+# Il pannello compare nella barra laterale solo per gli amministratori.
+panel_custom:
+  - name: assistente-panel
+    sidebar_title: Assistente
+    sidebar_icon: mdi:account-heart
+    url_path: assistente
+    require_admin: true
+    module_url: /local/assistente/panel.js?v=1

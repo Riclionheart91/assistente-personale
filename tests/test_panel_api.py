@@ -1,0 +1,262 @@
+"""Test dell'API dei comandi per il pannello (Assistant.api). Senza rete."""
+import json
+import os
+import sys
+import unittest
+from datetime import datetime
+
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', 'appdaemon', 'apps', 'mail_assistant'))
+import assistant_core as ac  # noqa: E402
+
+NOW = datetime(2026, 11, 18, 10, 0)
+
+
+class FakeLLM:
+    def __init__(self):
+        self.n = 0
+
+    def generate(self, system, prompt, want_json=False, purpose='analisi'):
+        self.n += 1
+        return None if want_json else 'Ciao, ok. Riccardo'
+
+
+class FakeGraph:
+    def __init__(self):
+        self.calls = []
+
+    def ensure_folder(self, percorso):
+        self.calls.append(('ensure', percorso))
+        return 'F1'
+
+    def move_message(self, gid, folder):
+        self.calls.append(('move', gid, folder))
+
+    def trash_message(self, gid):
+        self.calls.append(('trash', gid))
+
+
+def mail(uid, subject, body='Testo', frm='Mario Rossi <mario@esempio.it>', date='2026-11-17T09:00:00'):
+    nome, addr = frm.split(' <')
+    return {'uid': uid, 'message_id': '<%s@x>' % uid, 'from_name': nome, 'from_addr': addr.rstrip('>'),
+            'reply_to': '', 'subject': subject, 'date': date, 'body': body, 'list_unsubscribe': False,
+            'references': '', 'in_reply_to': '', 'to': 'me@outlook.it', 'attachments': [],
+            'graph_id': 'G' + uid}
+
+
+def make(llm=None, senders=None):
+    sent = []
+    a = ac.Assistant(ac.DB(':memory:'), llm, {'nome': 'Riccardo', 'firma': 'Riccardo'},
+                     senders if senders is not None else {'outlook': lambda *x: sent.append(x)},
+                     {}, now=lambda: NOW, log=lambda *x: None)
+    a.graph = FakeGraph()
+    return a, sent
+
+
+class Base(unittest.TestCase):
+    def setUp(self):
+        self.a, self.sent = make(FakeLLM())
+        ids = self.a.ingest('outlook', [
+            mail('1', 'Convocazione assemblea condominiale', 'Assemblea il 25/11/2026. Fammi sapere se confermi.'),
+            mail('2', 'Fattura energia', 'Importo 82,50 euro, scadenza 30/11/2026. Puoi confermare?',
+                 frm='Dolomiti Energia <info@dolomiti.it>'),
+        ])
+        self.p1, self.p2 = ids
+
+    def call(self, cmd, **args):
+        return self.a.api(cmd, args)
+
+
+class TestComandi(Base):
+    def test_sconosciuto_e_args_non_dict(self):
+        self.assertFalse(self.a.api('boh', {})['ok'])
+        self.assertFalse(self.a.api('__init__', {})['ok'])
+        self.assertTrue(self.a.api('status', None)['ok'])
+
+    def test_status(self):
+        self.a.flags = {'outlook': 'collegato', 'ia_attiva': True}
+        d = self.call('status')['data']
+        self.assertEqual(d['aperte'], 2)
+        self.assertTrue(d['outlook_collegato'])
+        self.assertTrue(d['ia_attiva'])
+        self.call('settings_set', key='usa_ia', value=False)
+        self.assertFalse(self.call('status')['data']['ia_attiva'])
+
+    def test_today(self):
+        d = self.call('today')['data']
+        self.assertEqual(d['data'], '2026-11-18')
+        self.assertEqual(d['saluto_ora'], 'Buongiorno')
+        self.assertIn('title', d['briefing'])
+        self.assertTrue(d['scadenze'])
+        self.assertEqual(d['bozze_pronte'], 2)
+        card = d['scadenze'][0]
+        for k in ('id', 'titolo', 'mittente', 'ricevuta', 'scadenza', 'importo', 'stato', 'priorita',
+                  'richiede_risposta', 'ha_bozza', 'azione'):
+            self.assertIn(k, card)
+
+    def test_pratiche_filtri(self):
+        self.assertEqual(len(self.call('pratiche')['data']), 2)
+        self.assertEqual(self.call('pratiche', filtro='attesa')['data'], [])
+        self.assertEqual(len(self.call('pratiche', filtro='tutte')['data']), 2)
+        self.call('chiudi', id=self.p1)
+        self.assertEqual(len(self.call('pratiche', filtro='aperte')['data']), 1)
+        self.assertEqual([c['id'] for c in self.call('pratiche', filtro='chiuse')['data']], [self.p1])
+        self.assertEqual(len(self.call('pratiche', filtro='tutte')['data']), 2)
+        self.assertFalse(self.call('pratiche', filtro='xx')['ok'])
+
+    def test_pratiche_ricerca_e_limite(self):
+        r = self.call('pratiche', filtro='tutte', q='dolomiti')['data']
+        self.assertEqual([c['id'] for c in r], [self.p2])
+        self.assertEqual(len(self.call('pratiche', filtro='tutte', limit=1)['data']), 1)
+        self.assertFalse(self.call('pratiche', limit='x')['ok'])
+
+    def test_pratica_dettaglio(self):
+        d = self.call('pratica', id=self.p2)['data']
+        self.assertEqual(d['card']['id'], self.p2)
+        self.assertEqual(d['messaggio']['da_addr'], 'info@dolomiti.it')
+        self.assertLessEqual(len(d['messaggio']['corpo']), 4000)
+        self.assertEqual(len(d['bozze']), 1)
+        self.assertEqual(d['evento'], 0)
+        self.assertEqual(d['cartella_proposta'], 'Pratiche/2026/Bollette')
+        self.assertFalse(self.call('pratica', id=999)['ok'])
+        self.assertFalse(self.call('pratica', id='abc')['ok'])
+
+    def test_bozza_send_discard_edit(self):
+        bid = self.call('pratica', id=self.p1)['data']['bozze'][0]['id']
+        r = self.call('bozza', id=bid, azione='edit', istruzione='piu breve')
+        self.assertTrue(r['ok'])
+        nuova = r['data']['draft']['id']
+        self.assertNotEqual(nuova, bid)
+        self.assertTrue(self.call('bozza', id=nuova, azione='send')['ok'])
+        self.assertEqual(len(self.sent), 1)
+        self.assertFalse(self.call('bozza', id=nuova, azione='send')['ok'])  # gia' inviata
+        bid2 = self.call('pratica', id=self.p2)['data']['bozze'][0]['id']
+        self.assertTrue(self.call('bozza', id=bid2, azione='discard')['ok'])
+        self.assertFalse(self.call('bozza', id=bid2, azione='boh')['ok'])
+
+    def test_chiudi(self):
+        self.assertTrue(self.call('chiudi', id=self.p1)['ok'])
+        self.assertEqual(self.a.db.one('SELECT stato FROM pratiche WHERE id=?', (self.p1,))['stato'], 'chiusa')
+        self.assertFalse(self.call('chiudi', id=999)['ok'])
+
+    def test_evento(self):
+        r = self.call('evento', id=self.p1, azione='add')
+        self.assertTrue(r['ok'])
+        self.assertEqual(r['data']['event']['scadenza'], '2026-11-25')
+        self.assertEqual(self.call('pratica', id=self.p1)['data']['evento'], 2)
+        self.assertTrue(self.call('evento', id=self.p2, azione='ignore')['ok'])
+        self.assertEqual(self.call('pratica', id=self.p2)['data']['evento'], 3)
+        self.assertFalse(self.call('evento', id=self.p1, azione='x')['ok'])
+
+
+class TestCartelle(Base):
+    def test_regole_cartella(self):
+        self.assertEqual(self.call('sposta_proponi', id=self.p1)['data']['cartella'], 'Pratiche/2026/Condominio')
+        self.assertEqual(self.call('sposta_proponi', id=self.p2)['data']['cartella'], 'Pratiche/2026/Bollette')
+        ids = self.a.ingest('outlook', [mail('3', 'Preventivo cucina', 'Puoi dirmi se va bene? Entro 28/11/2026.',
+                                            frm='Luca/Bianchi <luca@falegname.it>')])
+        self.assertEqual(self.call('sposta_proponi', id=ids[0])['data']['cartella'], 'Pratiche/2026/Luca Bianchi')
+
+    def test_rifiuto_senza_conferma(self):
+        for cmd in ('sposta', 'cestina'):
+            for conf in (None, False, 'true', 1):
+                args = {'id': self.p1, 'cartella': 'Pratiche/2026/X'}
+                if conf is not None:
+                    args['conferma'] = conf
+                self.assertFalse(self.a.api(cmd, args)['ok'], (cmd, conf))
+        self.assertEqual(self.a.graph.calls, [])
+        self.assertEqual(self.call('pratica', id=self.p1)['data']['card']['stato'], 'da_fare')
+
+    def test_sposta(self):
+        r = self.call('sposta', id=self.p1, cartella='Pratiche/2026/Condominio', conferma=True)
+        self.assertTrue(r['ok'])
+        self.assertEqual(self.a.graph.calls, [('ensure', 'Pratiche/2026/Condominio'), ('move', 'G1', 'F1')])
+        d = self.call('pratica', id=self.p1)['data']
+        self.assertEqual(d['card']['stato'], 'chiusa')
+        self.assertEqual(d['ultima_azione']['tipo'], 'spostata')
+        self.assertEqual(d['ultima_azione']['cartella'], 'Pratiche/2026/Condominio')
+
+    def test_sposta_cartella_non_valida(self):
+        for c in ('', '../x', 'A//B', 'a/b/c/d/e', 'x:y'):
+            self.assertFalse(self.call('sposta', id=self.p1, cartella=c, conferma=True)['ok'], c)
+        self.assertEqual(self.a.graph.calls, [])
+
+    def test_cestina_non_cancella_definitivamente(self):
+        r = self.call('cestina', id=self.p2, conferma=True)
+        self.assertTrue(r['ok'])
+        self.assertEqual(self.a.graph.calls, [('trash', 'G2')])
+        self.assertEqual(self.a.db.one("SELECT categoria FROM messaggi WHERE pratica_id=?", (self.p2,))['categoria'],
+                         'cestinata')
+        self.assertEqual(self.call('pratica', id=self.p2)['data']['ultima_azione']['tipo'], 'cestinata')
+        self.assertEqual(self.call('pratica', id=self.p2)['data']['card']['stato'], 'chiusa')
+
+    def test_solo_outlook_con_graph(self):
+        a, _ = make(None, senders={})
+        a.graph = None
+        pid = a.ingest('outlook', [mail('9', 'Convocazione', 'Il 25/11/2026. Fammi sapere.')])[0]
+        self.assertFalse(a.api('cestina', {'id': pid, 'conferma': True})['ok'])
+        a.graph = FakeGraph()
+        a.db.q("UPDATE messaggi SET account='gmail' WHERE pratica_id=?", (pid,))
+        self.assertFalse(a.api('cestina', {'id': pid, 'conferma': True})['ok'])
+
+    def test_errore_graph_generico(self):
+        class Rotto(FakeGraph):
+            def move_message(self, gid, folder):
+                raise RuntimeError('token=SEGRETO')
+        self.a.graph = Rotto()
+        r = self.call('sposta', id=self.p1, cartella='Pratiche/2026/X', conferma=True)
+        self.assertFalse(r['ok'])
+        self.assertNotIn('SEGRETO', json.dumps(r))
+        self.assertEqual(self.call('pratica', id=self.p1)['data']['card']['stato'], 'da_fare')
+
+
+class TestImpostazioni(unittest.TestCase):
+    def test_default_e_set(self):
+        a, _ = make()
+        d = a.api('settings_get')['data']
+        self.assertEqual(d, {'auto_move': False, 'bozze': True, 'briefing': True,
+                             'promemoria': True, 'usa_ia': True, 'impara_inviata': True})
+        r = a.api('settings_set', {'key': 'auto_move', 'value': True})
+        self.assertTrue(r['data']['auto_move'])
+        self.assertTrue(a.auto_move_enabled())
+        self.assertFalse(a.api('settings_set', {'key': 'x', 'value': True})['ok'])
+        self.assertFalse(a.api('settings_set', {'key': 'bozze', 'value': 'forse'})['ok'])
+        a.api('settings_set', {'key': 'bozze', 'value': 'false'})
+        self.assertFalse(a.setting('bozze'))
+
+    def test_usa_ia_false_non_chiama_llm(self):
+        llm = FakeLLM()
+        a, _ = make(llm)
+        a.api('settings_set', {'key': 'usa_ia', 'value': False})
+        a.ingest('outlook', [mail('1', 'Convocazione', 'Il 25/11/2026. Fammi sapere.')])
+        self.assertEqual(llm.n, 0)
+
+    def test_bozze_false_nessuna_bozza_automatica(self):
+        a, _ = make(FakeLLM())
+        a.api('settings_set', {'key': 'bozze', 'value': False})
+        a.ingest('outlook', [mail('1', 'Convocazione', 'Il 25/11/2026. Fammi sapere.')])
+        self.assertEqual(a.db.one('SELECT COUNT(*) n FROM bozze')['n'], 0)
+
+    def test_briefing_e_promemoria(self):
+        a, _ = make(FakeLLM())
+        a.ingest('outlook', [mail('1', 'Convocazione', 'Il 25/11/2026. Fammi sapere.')])
+        self.assertTrue(a.brief_enabled())
+        self.assertIn('Da fare:', a.build_brief(NOW)['text'])
+        a.api('settings_set', {'key': 'promemoria', 'value': False})
+        b = a.build_brief(NOW)
+        self.assertEqual(b['due_ids'], [])
+        self.assertNotIn('Da fare:', b['text'])
+        a.api('settings_set', {'key': 'briefing', 'value': False})
+        self.assertFalse(a.brief_enabled())
+
+    def test_servizio_stato(self):
+        a, _ = make()
+        a.flags = {'outlook': 'collegato', 'icloud': 'errore', 'ia_attiva': True}
+        s = {x['nome']: x['stato'] for x in a.api('servizio_stato')['data']}
+        self.assertEqual(s, {'Outlook': 'collegato', 'iCloud calendario': 'errore',
+                             'Wallet': 'non_configurato', 'IA': 'attiva'})
+        a.api('settings_set', {'key': 'usa_ia', 'value': False})
+        self.assertEqual({x['nome']: x['stato'] for x in a.api('servizio_stato')['data']}['IA'], 'spenta')
+
+
+if __name__ == '__main__':
+    unittest.main()

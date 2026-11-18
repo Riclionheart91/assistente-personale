@@ -76,7 +76,11 @@ class MailAssistant(hass.Hass):
             self.db, self.llm, self.profile, self.make_senders(), dict(a), now=datetime.now, log=self.log)
         self._last_brief_date = None
         self._login = None
+        self._outlook_error = False
+        self.assistant.graph = self.graph
+        self.refresh_flags()
         self.listen_event(self.on_action, "mobile_app_notification_action")
+        self.listen_event(self.on_cmd, "assistente_cmd")  # comandi dal pannello
         self.run_every(self.tick, "now+5", 60)
         self.run_every(self.sync_mail, "now+30", self.ingest_minutes * 60)
         self.run_every(self.sync_todo, "now+60", int(a.get("todo_sync_minutes", 10)) * 60)
@@ -122,7 +126,7 @@ class MailAssistant(hass.Hass):
             last = self._last_brief_date or self.db.kv_get("last_brief_date")
             if isinstance(last, str):
                 last = datetime.strptime(last[:10], "%Y-%m-%d").date()
-            if core.brief_due(now, last):
+            if self.assistant.brief_enabled() and core.brief_due(now, last):
                 brief = self.assistant.build_brief(now)
                 if self.notify(brief["title"], brief["text"], tag="brief", now=now):
                     self.assistant.mark_brief_sent(now, brief.get("due_ids", []))
@@ -180,7 +184,9 @@ class MailAssistant(hass.Hass):
                     if mails:
                         self.assistant.ingest("outlook", mails)
                     self.db.kv_set("outlook_since", now_iso)
+                    self._outlook_error = False
             except Exception as e:
+                self._outlook_error = True
                 self.log("Errore sync Outlook: %s" % type(e).__name__)
         self.publish_status()
 
@@ -236,6 +242,42 @@ class MailAssistant(hass.Hass):
                 self.call_service("todo/add_item", **kw)
         except Exception as e:
             self.log("Errore sync todo: %s" % type(e).__name__)
+
+    # --- comandi dal pannello --------------------------------------------
+    def refresh_flags(self):
+        """Stato dei servizi mostrato nel pannello (nessun segreto)."""
+        try:
+            if self.graph is None:
+                outlook = "da_collegare"
+            elif self._outlook_error:
+                outlook = "errore"
+            else:
+                outlook = "collegato" if self.graph.has_token() else "da_collegare"
+            try:
+                cal = self.get_state(self.calendar_entity)
+                icloud = "errore" if cal in (None, "unavailable", "unknown") else "collegato"
+            except Exception:
+                icloud = "errore"
+            self.assistant.flags = {"outlook": outlook, "icloud": icloud, "wallet": "non_configurato",
+                                    "ia_attiva": bool(self.args.get("providers"))}
+        except Exception as e:
+            self.log("Errore stato servizi: %s" % type(e).__name__)
+
+    def on_cmd(self, event_name, data, kwargs=None):
+        data = data or {}
+        req_id = str(data.get("req_id", ""))
+        cmd = str(data.get("cmd", ""))
+        try:
+            self.refresh_flags()
+            res = self.assistant.api(cmd, data.get("args") or {})
+            if cmd == "evento" and res.get("ok") and (res.get("data") or {}).get("event"):
+                self.create_event(res["data"]["event"])
+        except Exception as e:
+            self.log("Errore comando %s: %s" % (cmd, type(e).__name__))
+            res = {"ok": False, "data": None, "error": "Errore interno."}
+        self.fire_event("assistente_reply", req_id=req_id, ok=bool(res.get("ok")),
+                        data=res.get("data"), error=res.get("error"))
+        self.publish_status()
 
     # --- azioni dalle notifiche -----------------------------------------
     def on_action(self, event_name, data, kwargs=None):
