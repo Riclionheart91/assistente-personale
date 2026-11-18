@@ -14,17 +14,18 @@ mail_assistant:
   profile_file: profilo.yaml
   # Gmail non usato: si parte solo con Outlook (Microsoft Graph).
   outlook_client_id: !secret outlook_client_id
-  # IA spenta finche' non inserisci una chiave in secrets.yaml e togli i commenti qui sotto.
-  # Senza IA l'app lavora a regole (nessun dato esce dal Raspberry).
-  providers: []
-    # - name: gemini_batch
-    #   kind: gemini
-    #   model: DA_VERIFICARE   # nome modello attuale, da scegliere insieme
-    #   api_key: !secret gemini_api_key
-    #   daily_limit: 200
-    # - name: groq
-    #   kind: openai
-    #   base_url: https://api.groq.com/openai/v1
-    #   model: llama-3.3-70b-versatile
-    #   api_key: !secret groq_api_key
-    #   daily_limit: 200
+  # IA: Gemini (principale) e Groq (riserva), entrambi con piano gratuito.
+  # Si attivano da soli quando inserisci le chiavi in secrets.yaml (i segnaposto vengono ignorati).
+  # Alla mail inviamo solo testo ripulito (niente IBAN, codici, password).
+  providers:
+    - name: gemini
+      kind: gemini
+      model: gemini-3.5-flash-lite
+      api_key: !secret gemini_api_key
+      daily_limit: 300
+    - name: groq
+      kind: openai
+      base_url: https://api.groq.com/openai/v1
+      model: openai/gpt-oss-120b
+      api_key: !secret groq_api_key
+      daily_limit: 200

@@ -72,7 +72,9 @@ class MailAssistant(hass.Hass):
         cid = a.get("outlook_client_id")
         self.graph = (sources.GraphClient(cid, os.path.join(data_dir, "token_outlook.json"))
                       if cid else None)
-        self.llm = sources.LLMRouter(a.get("providers", []), self.db)
+        provs = [p for p in (a.get("providers") or [])
+                 if p.get("api_key") and not str(p["api_key"]).startswith("CHIAVE_")]
+        self.llm = sources.LLMRouter(provs, self.db)
         self.assistant = core.Assistant(
             self.db, self.llm, self.profile, self.make_senders(), dict(a), now=datetime.now, log=self.log)
         self._last_brief_date = None
@@ -270,7 +272,7 @@ class MailAssistant(hass.Hass):
             except Exception:
                 icloud = "errore"
             self.assistant.flags = {"outlook": outlook, "icloud": icloud, "wallet": "non_configurato",
-                                    "ia_attiva": bool(self.args.get("providers"))}
+                                    "ia_attiva": bool(self.llm.providers)}
         except Exception as e:
             self.log("Errore stato servizi: %s" % type(e).__name__)
 
