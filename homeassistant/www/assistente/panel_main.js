@@ -151,7 +151,7 @@ const CSS = `
 button,input,textarea{font-family:inherit;font-size:inherit;color:inherit}
 button{cursor:pointer}
 :focus-visible{outline:3px solid var(--accent);outline-offset:2px;border-radius:8px}
-.app{height:100%;display:flex;flex-direction:column;background:var(--bg);overflow:hidden}
+.app{height:100%;padding-top:env(safe-area-inset-top,0px);display:flex;flex-direction:column;background:var(--bg);overflow:hidden}
 .scroll{flex:1;min-height:0;overflow-y:auto;-webkit-overflow-scrolling:touch;display:flex;flex-direction:column}
 .scroll>*{flex:none}
 .page{max-width:720px;margin:0 auto;padding:20px 16px 24px;display:flex;flex-direction:column;gap:18px}
