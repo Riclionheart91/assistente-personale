@@ -36,7 +36,8 @@ def map_action(action):
         return None
     prefix, _, rest = str(action).rpartition("_")
     kinds = {"SEND": "send", "EDIT": "edit", "DISCARD": "discard",
-             "EVENT": "event_add", "IGNORE": "event_ignore"}
+             "EVENT": "event_add", "IGNORE": "event_ignore",
+             "MOVE": "move", "KEEP": "keep", "TRASH": "trash"}
     if prefix in kinds and rest.isdigit():
         return kinds[prefix], int(rest)
     return None
@@ -133,6 +134,7 @@ class MailAssistant(hass.Hass):
                     self._last_brief_date = now.date()
                     self.send_proposals(now)
             self.poll_login()
+            self.assistant.auto_move_pending()
         except Exception as e:
             self.log("Errore tick: %s" % e)
 
@@ -160,6 +162,15 @@ class MailAssistant(hass.Hass):
             if self.notify("Scadenza: %s" % e["titolo"], str(e["scadenza"]), acts,
                            tag="event_%d" % e["pratica_id"], now=now):
                 self.assistant.mark_event_proposed(e["pratica_id"])
+
+        for m in self.assistant.pending_moves(2):
+            acts = [
+                {"action": "MOVE_%d" % m["pratica_id"], "title": "Sposta"},
+                {"action": "KEEP_%d" % m["pratica_id"], "title": "Lascia dov'e'"},
+            ]
+            if self.notify("Archivia: %s" % m["titolo"], "Propongo la cartella %s" % m["cartella"], acts,
+                           tag="move_%d" % m["pratica_id"], now=now):
+                self.assistant.mark_move_proposed(m["pratica_id"])
 
     # --- sync posta ------------------------------------------------------
     def sync_mail(self, kwargs=None):

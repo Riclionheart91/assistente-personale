@@ -156,6 +156,28 @@ class TestCartelle(Base):
                                             frm='Luca/Bianchi <luca@falegname.it>')])
         self.assertEqual(self.call('sposta_proponi', id=ids[0])['data']['cartella'], 'Pratiche/2026/Luca Bianchi')
 
+    def test_archivio_da_notifica(self):
+        self.call('chiudi', id=self.p1)
+        pm = self.a.pending_moves()
+        self.assertEqual([m['pratica_id'] for m in pm], [self.p1])
+        self.assertEqual(self.a.graph.calls, [])
+        self.a.mark_move_proposed(self.p1)
+        self.assertEqual(self.a.pending_moves(), [])
+        r = self.a.handle_action('MOVE_%d' % self.p1)
+        self.assertTrue(r['ok'])
+        self.assertEqual(self.a.graph.calls[-1][0], 'move')
+
+    def test_archivio_lascia_e_auto(self):
+        self.call('chiudi', id=self.p1)
+        self.assertTrue(self.a.handle_action('KEEP_%d' % self.p1)['ok'])
+        self.assertEqual(self.a.graph.calls, [])
+        self.assertEqual(self.a.pending_moves(), [])
+        self.call('chiudi', id=self.p2)
+        self.assertEqual(self.a.auto_move_pending(), 0)  # flag spento: non muove
+        self.assertEqual(self.a.graph.calls, [])
+        self.call('settings_set', key='auto_move', value=True)
+        self.assertEqual(self.a.auto_move_pending(), 1)
+
     def test_rifiuto_senza_conferma(self):
         for cmd in ('sposta', 'cestina'):
             for conf in (None, False, 'true', 1):

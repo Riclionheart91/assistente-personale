@@ -653,6 +653,59 @@ class Assistant:
     def mark_event_proposed(self, pid):
         self.db.q('UPDATE pratiche SET evento=1 WHERE id=?', (pid,))
 
+    # ----- archiviazione pratiche chiuse (sempre con conferma, salvo flag auto_move)
+    def pending_moves(self, limit=3):
+        da = (self.now() - timedelta(days=14)).isoformat(timespec='seconds')
+        out = []
+        rows = self.db.all("SELECT * FROM pratiche WHERE stato='chiusa' AND account='outlook' "
+                           "AND chiusa>=? ORDER BY chiusa, id", (da,))
+        for p in rows:
+            if self.db.kv_get('move:%d' % p['id']):
+                continue
+            gid, e = self._graph_msg(p)
+            if e:
+                continue
+            out.append({'pratica_id': p['id'], 'titolo': p['titolo'],
+                        'cartella': self.proponi_cartella(p)})
+            if len(out) >= limit:
+                break
+        return out
+
+    def mark_move_proposed(self, pid, stato='proposta'):
+        self.db.kv_set('move:%d' % pid, stato)
+
+    def auto_move_pending(self):
+        """Con il flag attivo sposta da sola le pratiche chiuse. Ritorna quante."""
+        if not self.auto_move_enabled():
+            return 0
+        n = 0
+        for m in self.pending_moves(5):
+            r = self._api_sposta({'id': m['pratica_id'], 'cartella': m['cartella'], 'conferma': True})
+            self.mark_move_proposed(m['pratica_id'], 'spostata' if r.get('ok') else 'errore')
+            n += 1 if r.get('ok') else 0
+        return n
+
+    def _action_archivio(self, name, n, res):
+        p = self.db.one('SELECT * FROM pratiche WHERE id=?', (n,))
+        if not p:
+            res['msg'] = 'Non trovo la pratica.'
+            return res
+        if name == 'KEEP':
+            self.mark_move_proposed(n, 'lasciata')
+            res.update(ok=True, msg='Resta dove si trova.')
+            return res
+        # il tocco sulla notifica e' la conferma esplicita
+        if name == 'MOVE':
+            r = self._api_sposta({'id': n, 'cartella': self.proponi_cartella(p), 'conferma': True})
+        else:
+            r = self._api_cestina({'id': n, 'conferma': True})
+        if r.get('ok'):
+            self.mark_move_proposed(n, 'fatta')
+            res.update(ok=True, msg=(r.get('data') or {}).get('msg', 'Fatto.'))
+        else:
+            res['msg'] = r.get('error') or 'Non riuscito.'
+        return res
+
     # ----- azioni dalle notifiche
     def handle_action(self, action, reply_text=None):
         res = {'ok': False, 'msg': '', 'event': None, 'draft': None}
@@ -661,6 +714,8 @@ class Assistant:
             res['msg'] = 'Azione non riconosciuta.'
             return res
         n = int(sid)
+        if name in ('MOVE', 'KEEP', 'TRASH'):
+            return self._action_archivio(name, n, res)
         if name in ('SEND', 'EDIT', 'DISCARD'):
             b = self.db.one('SELECT * FROM bozze WHERE id=?', (n,))
             if not b:
