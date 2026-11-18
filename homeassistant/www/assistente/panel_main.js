@@ -540,6 +540,21 @@ class AssistentePanel extends HTMLElement {
     if (chips.firstChild) b.appendChild(chips);
     if (c.azione) b.appendChild(h("div", { class: "card" }, h("div", { class: "lbl", text: "Cosa serve" }), h("p", { text: c.azione })));
 
+    const rs = h("section", { class: "card", "aria-label": "Riassunto" },
+      h("div", { class: "lbl", text: "Riassunto" }));
+    const rsTesto = h("p", { text: "Preparo il riassunto…" });
+    rs.appendChild(rsTesto);
+    b.appendChild(rs);
+    this.call("riassunto", { id }).then((r) => {
+      if (!rs.isConnected) return;
+      rsTesto.textContent = (r && r.testo) || "Non disponibile.";
+      const letti = ((r && r.allegati) || []).filter((a) => a.letto).map((a) => a.nome);
+      const no = ((r && r.allegati) || []).filter((a) => !a.letto).map((a) => a.nome);
+      if (letti.length) rs.appendChild(h("div", { class: "kv", text: "Allegati letti: " + letti.join(", ") }));
+      if (no.length) rs.appendChild(h("div", { class: "kv", text: "Non letti: " + no.join(", ") }));
+      if (r && r.ia === false) rs.appendChild(h("div", { class: "kv", text: "IA non disponibile: è solo l'inizio della mail." }));
+    }).catch(() => { rsTesto.textContent = "Riassunto non disponibile."; });
+
     b.appendChild(h("section", { class: "card", "aria-label": "Email originale" },
       h("div", { class: "lbl", text: "Email originale" }),
       h("div", { class: "kv", text: "Da: " + (m.da || "") + (m.da_addr ? " <" + m.da_addr + ">" : "") }),

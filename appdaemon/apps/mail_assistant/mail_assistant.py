@@ -331,27 +331,202 @@ class MailAssistant(hass.Hass):
     def _ok_testo(self, testo):
         return {"ok": True, "data": {"testo": testo}, "error": None}
 
+    # contesto breve della conversazione (ultima pratica, ultima data, ultimi scambi)
+    def _ctx(self):
+        try:
+            return json.loads(self.db.kv_get("chat_ctx") or "{}")
+        except ValueError:
+            return {}
+
+    def _ctx_set(self, **kw):
+        c = self._ctx()
+        c.update(kw)
+        self.db.kv_set("chat_ctx", json.dumps(c))
+
+    def _storia(self, u, a):
+        try:
+            h = json.loads(self.db.kv_get("chat_hist") or "[]")
+        except ValueError:
+            h = []
+        h.append([u[:200], a[:300]])
+        self.db.kv_set("chat_hist", json.dumps(h[-6:]))
+
     def chat(self, args):
         text = str(args.get("text", "")).strip()[:500]
         if not text:
             return {"ok": False, "data": None, "error": "Messaggio vuoto."}
         now = datetime.now()
         it = core.chat_intent(text, now)
+        out = self._chat_esegui(it, text, now)
+        self._storia(text, out)
+        return self._ok_testo(out)
+
+    def _chat_esegui(self, it, text, now):
         tipo = it["tipo"]
+        if tipo == "altro":
+            pend = self._pending()
+            if pend and pend.get("tipo") == "invia":
+                return self._chat_modifica_bozza(pend, text)
+            it = self._chat_pianifica(text, now) or it
+            tipo = it["tipo"]
         if tipo == "annulla":
             self.db.kv_set("chat_pending", "")
-            return self._ok_testo("Ok, lascio stare.")
+            return "Ok, lascio stare."
         if tipo == "conferma":
-            return self._ok_testo(self._chat_conferma())
+            return self._chat_conferma(it.get("invio"))
         if tipo == "promemoria":
-            return self._ok_testo(self._chat_promemoria(it))
+            return self._chat_promemoria(it)
         if tipo == "evento":
-            return self._ok_testo(self._chat_evento(it))
+            return self._chat_evento(it)
         if tipo == "agenda":
-            return self._ok_testo(self._chat_agenda(it))
+            self._ctx_set(data=it["data"].isoformat(), giorni=it["giorni"])
+            return self._chat_agenda(it)
+        if tipo == "seguito":
+            self._ctx_set(data=it["data"].isoformat(), giorni=it["giorni"])
+            return self._chat_agenda({"data": it["data"], "giorni": it["giorni"]})
         if tipo == "sospeso":
-            return self._ok_testo(self._chat_sospeso())
-        return self._ok_testo(self._chat_libera(text))
+            return self._chat_sospeso()
+        if tipo == "importi":
+            return self._chat_importi()
+        if tipo == "riassumi":
+            return self._chat_riassumi(it.get("q"))
+        if tipo == "chiudi":
+            return self._chat_chiudi(it.get("q"))
+        if tipo == "bozza":
+            return self._chat_bozza(it.get("q"))
+        if tipo == "risposta" and it.get("testo"):
+            return str(it["testo"]).strip()[:800]
+        return self._chat_libera(text)
+
+    def _pending(self):
+        try:
+            return json.loads(self.db.kv_get("chat_pending") or "{}") or {}
+        except ValueError:
+            return {}
+
+    # --- trova la pratica di cui si parla (per nome, oppure l'ultima citata)
+    def _trova_pratica(self, q):
+        if q:
+            for filtro in ("aperte", "attesa", "tutte"):
+                r = self.assistant.api("pratiche", {"filtro": filtro, "q": q, "limit": 4})
+                lista = (r.get("data") or []) if r.get("ok") else []
+                if lista:
+                    self._ctx_set(pid=lista[0]["id"])
+                    return lista[0], lista[1:]
+            return None, []
+        pid = self._ctx().get("pid")
+        if pid:
+            r = self.assistant.api("pratica", {"id": pid})
+            if r.get("ok"):
+                return r["data"]["card"], []
+        return None, []
+
+    def _chat_riassumi(self, q):
+        c, altre = self._trova_pratica(q)
+        if not c:
+            return ("Non trovo la mail di %s tra le pratiche." % q) if q else "Di quale mail parli? Dimmi il nome del mittente."
+        r = self.assistant.api("riassunto", {"id": c["id"]})
+        if not r.get("ok"):
+            return "Non riesco a leggere quella mail."
+        d = r["data"]
+        out = "«%s» (%s):\n%s" % (c["titolo"], c.get("mittente") or "mittente ignoto", d["testo"])
+        if d.get("allegati"):
+            letti = [a["nome"] for a in d["allegati"] if a["letto"]]
+            nonletti = [a["nome"] for a in d["allegati"] if not a["letto"]]
+            if letti:
+                out += "\nAllegati letti: %s." % ", ".join(letti)
+            if nonletti:
+                out += "\nNon riesco a leggere: %s." % ", ".join(nonletti)
+        if not d.get("ia"):
+            out += "\n(IA non disponibile: questo è solo l'inizio della mail.)"
+        if altre:
+            out += "\nHo trovato anche: %s." % "; ".join(a["titolo"] for a in altre[:3])
+        return out
+
+    def _chat_chiudi(self, q):
+        c, _ = self._trova_pratica(q)
+        if not c:
+            return "Quale pratica chiudo? Dimmi il nome."
+        self.db.kv_set("chat_pending", json.dumps({"tipo": "chiudi", "id": c["id"], "titolo": c["titolo"]}))
+        return "Chiudo la pratica «%s»? Rispondi sì per confermare." % c["titolo"]
+
+    def _chat_bozza(self, q):
+        c, _ = self._trova_pratica(q)
+        if not c:
+            return "A chi devo rispondere? Dimmi il nome del mittente."
+        bid = self.assistant.make_draft(c["id"])
+        if not bid:
+            return "Non riesco a scrivere la bozza adesso (IA non disponibile)."
+        b = self.db.one("SELECT testo FROM bozze WHERE id=?", (bid,))
+        self.db.kv_set("chat_pending", json.dumps({"tipo": "invia", "bozza": bid, "titolo": c["titolo"]}))
+        return ("Bozza per «%s»:\n\n%s\n\nScrivi «invia» per mandarla, oppure dimmi cosa cambiare." % (
+            c["titolo"], b["testo"]))
+
+    def _chat_modifica_bozza(self, pend, text):
+        nuovo = self.assistant.revise_draft(int(pend["bozza"]), text)
+        if not nuovo:
+            return "Non riesco a modificarla adesso. Scrivi «invia» per mandarla così com'è, oppure «no»."
+        b = self.db.one("SELECT testo FROM bozze WHERE id=?", (nuovo,))
+        self.db.kv_set("chat_pending", json.dumps({"tipo": "invia", "bozza": nuovo, "titolo": pend.get("titolo", "")}))
+        return "Ecco la nuova versione:\n\n%s\n\nScrivi «invia» per mandarla, oppure dimmi altro da cambiare." % b["testo"]
+
+    def _chat_importi(self):
+        r = self.assistant.api("pratiche", {"filtro": "aperte", "limit": 100})
+        lista = [c for c in ((r.get("data") or []) if r.get("ok") else []) if c.get("importo")]
+        if not lista:
+            return "Non risultano importi da pagare nelle pratiche aperte."
+        lista.sort(key=lambda c: (c.get("scadenza") is None, c.get("scadenza") or ""))
+        tot = sum(c["importo"] for c in lista)
+        righe = ["%s: %.2f €%s" % (c["titolo"], c["importo"], (" entro %s" % c["scadenza"]) if c.get("scadenza") else "")
+                 for c in lista[:8]]
+        return "Da pagare in tutto %.2f €:\n%s" % (tot, "\n".join(righe))
+
+    # --- l'IA, se attiva, capisce le frasi che le regole non riconoscono
+    def _chat_pianifica(self, text, now):
+        if not self.assistant.setting("usa_ia"):
+            return None
+        r = self.assistant.api("pratiche", {"filtro": "aperte", "limit": 12})
+        prat = "\n".join("- %s%s" % (c["titolo"], (" (scad. %s)" % c["scadenza"]) if c.get("scadenza") else "")
+                         for c in ((r.get("data") or []) if r.get("ok") else []))
+        try:
+            hist = json.loads(self.db.kv_get("chat_hist") or "[]")
+        except ValueError:
+            hist = []
+        storia = "\n".join("Utente: %s\nAssistente: %s" % (u, a) for u, a in hist[-3:])
+        sistema = (
+            "Sei l'assistente personale di Riccardo. Oggi è %s, %s. Capisci cosa vuole e rispondi SOLO con un oggetto JSON "
+            "con il campo \"azione\": agenda (campi data YYYY-MM-DD, giorni 1 o 7), promemoria (titolo, data, ora HH:MM), "
+            "evento (titolo, data, ora), sospeso, importi, riassumi (q = nome del mittente), chiudi (q), bozza (q), "
+            "risposta (testo = risposta breve in italiano, informale, senza emoji). Usa risposta per domande generiche e "
+            "basati solo sui dati qui sotto; non puoi controllare la casa. Non inventare.\n"
+            "Pratiche aperte:\n%s\nUltimi scambi:\n%s" % (self._data_it(now.date()), now.date().isoformat(), prat or "(nessuna)", storia))
+        out = self.assistant._gen(sistema, core.sanitize(text), True, "chat")
+        try:
+            j = json.loads(out) if out else None
+        except ValueError:
+            j = None
+        if not isinstance(j, dict):
+            return None
+        az = str(j.get("azione", ""))
+        try:
+            d = datetime.strptime(str(j.get("data", "")), "%Y-%m-%d").date() if j.get("data") else None
+        except ValueError:
+            d = None
+        try:
+            ora = datetime.strptime(str(j.get("ora", "")), "%H:%M").time() if j.get("ora") else None
+        except ValueError:
+            ora = None
+        if az == "agenda":
+            return {"tipo": "agenda", "data": d or now.date(), "giorni": 7 if j.get("giorni") == 7 else 1}
+        if az in ("promemoria", "evento") and j.get("titolo"):
+            return {"tipo": az, "titolo": str(j["titolo"])[:150], "data": d, "ora": ora}
+        if az in ("sospeso", "importi"):
+            return {"tipo": az}
+        if az in ("riassumi", "chiudi", "bozza"):
+            return {"tipo": az, "q": str(j.get("q") or "")[:60]}
+        if az == "risposta" and j.get("testo"):
+            return {"tipo": "risposta", "testo": str(j["testo"])}
+        return None
 
     def _quando(self, d, ora):
         if not d:
@@ -384,12 +559,20 @@ class MailAssistant(hass.Hass):
         return "Aggiungo «%s» al calendario%s? Rispondi sì per confermare." % (
             titolo, self._quando(it["data"], it["ora"]) or " (tutto il giorno)")
 
-    def _chat_conferma(self):
-        raw = self.db.kv_get("chat_pending")
-        if not raw:
+    def _chat_conferma(self, invio=False):
+        p = self._pending()
+        if not p:
             return "Non c'è niente da confermare."
         self.db.kv_set("chat_pending", "")
-        p = json.loads(raw)
+        tipo = p.get("tipo", "evento")
+        if tipo == "chiudi":
+            r = self.assistant.api("chiudi", {"id": p["id"]})
+            return "Fatto, pratica chiusa." if r.get("ok") else "Non sono riuscito a chiuderla."
+        if tipo == "invia":
+            r = self.assistant.api("bozza", {"azione": "send", "id": p["bozza"]})
+            return (r["data"]["msg"] if r.get("ok") else (r.get("error") or "Invio non riuscito."))
+        if invio:
+            return "Non c'è niente da inviare."
         d = datetime.strptime(p["data"], "%Y-%m-%d").date()
         if p.get("ora"):
             inizio = datetime.strptime("%s %s" % (p["data"], p["ora"]), "%Y-%m-%d %H:%M")

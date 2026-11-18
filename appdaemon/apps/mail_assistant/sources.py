@@ -5,6 +5,7 @@ Tutti i trasporti di rete sono iniettabili, così i test non toccano la rete.
 """
 from __future__ import annotations
 
+import html as html_mod
 import imaplib
 import json
 import os
@@ -451,6 +452,27 @@ class GraphClient:
             "graph_id": m.get("id"),
         }
 
+    def allegati_testo(self, graph_id: str) -> list[dict]:
+        """[{nome, testo|None, motivo}] per gli allegati di una mail (solo lettura, max 4 file)."""
+        gid = urllib.parse.quote(graph_id, safe="")
+        st, r = self._graph("GET", f"/me/messages/{gid}/attachments?$top={MAX_ALLEGATI * 2}"
+                                   "&$select=name,contentType,size,isInline,contentBytes")
+        if st != 200:
+            raise RuntimeError(f"lettura allegati fallita: {r.get('error', st)}")
+        out = []
+        for a in r.get("value", []):
+            if a.get("isInline") or len(out) >= MAX_ALLEGATI:
+                continue
+            nome = a.get("name", "") or "(senza nome)"
+            if int(a.get("size") or 0) > MAX_ALLEGATO_BYTES or not a.get("contentBytes"):
+                out.append({"nome": nome, "testo": None, "motivo": "troppo grande o non scaricabile"})
+                continue
+            import base64
+            testo = estrai_testo(nome, a.get("contentType", ""), base64.b64decode(a["contentBytes"]))
+            out.append({"nome": nome, "testo": testo,
+                        "motivo": "" if testo else "testo non leggibile (scansione o formato non gestito)"})
+        return out
+
     def reply(self, graph_id: str, comment: str) -> None:
         gid = urllib.parse.quote(graph_id, safe="")
         st, r = self._graph("POST", f"/me/messages/{gid}/reply",
@@ -571,6 +593,40 @@ def _togli_fence(testo: str) -> str:
     t = testo.strip()
     m = re.match(r"^```[a-zA-Z0-9_-]*\s*\n?(.*?)\n?```\s*$", t, re.S)
     return m.group(1).strip() if m else t
+
+
+# ---------------------------------------------------------------- allegati: testo estratto in locale
+MAX_ALLEGATO_BYTES = 4_000_000
+MAX_ALLEGATI = 4
+
+
+def estrai_testo(nome: str, ctype: str, dati: bytes) -> str | None:
+    """Testo di un allegato, in locale. None se non leggibile (scansione, formato non gestito)."""
+    n = (nome or "").lower()
+    try:
+        if n.endswith((".txt", ".csv", ".md", ".log", ".ics")) or (ctype or "").startswith("text/plain"):
+            return dati.decode("utf-8", "replace")
+        if n.endswith((".htm", ".html")):
+            return strip_html(dati.decode("utf-8", "replace"))
+        if n.endswith(".docx"):
+            import io
+            import zipfile
+            with zipfile.ZipFile(io.BytesIO(dati)) as z:
+                xml = z.read("word/document.xml").decode("utf-8", "replace")
+            xml = re.sub(r"</w:p>", "\n", xml)
+            return html_mod.unescape(re.sub(r"<[^>]+>", "", xml))
+        if n.endswith(".pdf") or ctype == "application/pdf":
+            try:
+                import io
+                import pypdf
+            except ImportError:
+                return None
+            r = pypdf.PdfReader(io.BytesIO(dati))
+            t = "\n".join((pg.extract_text() or "") for pg in r.pages[:20])
+            return t if len(t.strip()) > 20 else None
+    except Exception:
+        return None
+    return None
 
 
 class LLMRouter:

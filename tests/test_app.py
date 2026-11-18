@@ -48,12 +48,14 @@ class FakeAssistant:
     def mark_brief_sent(self, now, ids): self.briefs += 1
     def pending_drafts(self, n): return []
     def pending_events(self, n): return []
+    def setting(self, k): return getattr(self, '_ia', False)
 
 
 class FakeDB:
     def __init__(self): self.kv = {}
     def kv_get(self, k, d=None): return self.kv.get(k, d)
     def kv_set(self, k, v): self.kv[k] = v
+    def one(self, sql, params=()): return {"testo": "Ciao, ok. Riccardo"}
 
 
 def make_app():
@@ -179,6 +181,83 @@ class T(unittest.TestCase):
     def test_chat_non_capisce(self):
         app = self._app_chat()
         self.assertIn("Non ho capito", app.chat({"text": "accendi la luce"})["data"]["testo"])
+
+    def test_chat_riassumi_con_allegati(self):
+        app = self._app_chat()
+        chiamate = []
+        def api(cmd, args):
+            chiamate.append((cmd, args))
+            if cmd == "pratiche":
+                return {"ok": True, "data": [{"id": 7, "titolo": "Fattura Enel", "mittente": "Enel"}], "error": None}
+            if cmd == "pratica":
+                return {"ok": True, "data": {"card": {"id": 7, "titolo": "Fattura Enel", "mittente": "Enel"}}, "error": None}
+            if cmd == "riassunto":
+                return {"ok": True, "error": None, "data": {"testo": "Fattura da 80 euro entro il 30.", "ia": True,
+                        "allegati": [{"nome": "f.pdf", "letto": True}, {"nome": "s.pdf", "letto": False}]}}
+        app.assistant.api = api
+        t = app.chat({"text": "riassumi la mail di Enel"})["data"]["testo"]
+        self.assertIn("Fattura da 80 euro", t)
+        self.assertIn("Allegati letti: f.pdf", t)
+        self.assertIn("Non riesco a leggere: s.pdf", t)
+        self.assertEqual(chiamate[0][1]["q"], "Enel")
+        # "e l'allegato?" senza nome usa l'ultima pratica
+        t2 = app.chat({"text": "cosa dice l'allegato?"})["data"]["testo"]
+        self.assertIn("Fattura Enel", t2)
+        self.assertEqual(chiamate[-2], ("pratica", {"id": 7}))
+
+    def test_chat_chiudi_chiede_conferma(self):
+        app = self._app_chat()
+        chiuse = []
+        def api(cmd, args):
+            if cmd == "pratiche":
+                return {"ok": True, "data": [{"id": 3, "titolo": "Bolletta gas"}], "error": None}
+            if cmd == "chiudi":
+                chiuse.append(args["id"]); return {"ok": True, "data": {}, "error": None}
+        app.assistant.api = api
+        self.assertIn("Rispondi sì", app.chat({"text": "chiudi la pratica di gas"})["data"]["testo"])
+        self.assertEqual(chiuse, [])
+        self.assertIn("pratica chiusa", app.chat({"text": "sì"})["data"]["testo"])
+        self.assertEqual(chiuse, [3])
+
+    def test_chat_bozza_modifica_e_invio(self):
+        app = self._app_chat()
+        inviate = []
+        def api(cmd, args):
+            if cmd == "pratiche":
+                return {"ok": True, "data": [{"id": 5, "titolo": "Da Valentina"}], "error": None}
+            if cmd == "bozza":
+                inviate.append(args); return {"ok": True, "data": {"msg": "Inviata."}, "error": None}
+        app.assistant.api = api
+        app.assistant.make_draft = lambda pid: 11
+        app.assistant.revise_draft = lambda bid, ist: 12
+        self.assertIn("Scrivi «invia»", app.chat({"text": "prepara una risposta per Valentina"})["data"]["testo"])
+        self.assertIn("nuova versione", app.chat({"text": "più breve e più formale"})["data"]["testo"])
+        self.assertEqual(inviate, [])
+        self.assertEqual(app.chat({"text": "invia"})["data"]["testo"], "Inviata.")
+        self.assertEqual(inviate, [{"azione": "send", "id": 12}])
+
+    def test_chat_seguito_e_dopodomani(self):
+        app = self._app_chat()
+        app.call_service = lambda svc, **kw: {"result": {"calendar.personale": {"events": []}}}
+        app.chat({"text": "che appuntamenti ho domani"})
+        r = app.chat({"text": "e dopodomani?"})["data"]["testo"]
+        self.assertIn("Nessun appuntamento", r)
+
+    def test_chat_importi(self):
+        app = self._app_chat()
+        app.assistant.api = lambda cmd, args: {"ok": True, "error": None, "data": [
+            {"titolo": "Luce", "importo": 50.0, "scadenza": "2026-11-30"}, {"titolo": "Gas", "importo": 30.5, "scadenza": None}]}
+        r = app.chat({"text": "quanto devo pagare?"})["data"]["testo"]
+        self.assertIn("80.50", r)
+
+    def test_chat_pianificatore_ia(self):
+        app = self._app_chat()
+        app.assistant._ia = True
+        app.assistant._gen = lambda *a, **k: '{"azione":"agenda","data":"2026-11-21","giorni":1}'
+        app.call_service = lambda svc, **kw: {"result": {"calendar.personale": {"events": []}}}
+        self.assertIn("sabato 21 novembre", app.chat({"text": "il weekend sono libero?"})["data"]["testo"])
+        app.assistant._gen = lambda *a, **k: '{"azione":"risposta","testo":"Bevi acqua."}'
+        self.assertEqual(app.chat({"text": "consigli"})["data"]["testo"], "Bevi acqua.")
 
     def test_find_dict_forme_diverse(self):
         a = {"calendar.personale": {"events": []}}
