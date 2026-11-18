@@ -73,7 +73,7 @@ function risp(cmd) {
   const t0 = Date.now();
   // riduce il timeout solo per il test: sovrascrive il setTimeout
   const orig = globalThis.setTimeout;
-  globalThis.setTimeout = (f, ms, ...a) => orig(f, ms === 15000 ? 20 : ms, ...a);
+  globalThis.setTimeout = (f, ms, ...a) => orig(f, ms === 25000 ? 20 : ms, ...a);
   const err = await el.call("status").then(() => null, (e) => e);
   globalThis.setTimeout = orig;
   assert.ok(err && /non risponde/.test(err.message), "timeout gestito");

@@ -1,5 +1,6 @@
 """App AppDaemon: assistente personale (Fase 1). Wrapper sottile sul core."""
 import hmac
+import json
 import os
 import re
 import sys
@@ -303,7 +304,9 @@ class MailAssistant(hass.Hass):
         args = args if isinstance(args, dict) else {}
         try:
             self.refresh_flags()
-            if cmd == "ha_agenda":
+            if cmd == "chat":
+                res = self.chat(args)
+            elif cmd == "ha_agenda":
                 res = self.ha_agenda(args)
             elif cmd == "ha_chat":
                 res = self.ha_chat(args)
@@ -316,6 +319,133 @@ class MailAssistant(hass.Hass):
             res = {"ok": False, "data": None, "error": "Errore interno."}
         self.publish_status()
         return res
+
+    # --- chat: capisce a regole le richieste comuni, poi (se attiva) l'IA ----
+    GIORNI_IT = ["lunedì", "martedì", "mercoledì", "giovedì", "venerdì", "sabato", "domenica"]
+    MESI_IT = ["gennaio", "febbraio", "marzo", "aprile", "maggio", "giugno", "luglio", "agosto",
+               "settembre", "ottobre", "novembre", "dicembre"]
+
+    def _data_it(self, d):
+        return "%s %d %s" % (self.GIORNI_IT[d.weekday()], d.day, self.MESI_IT[d.month - 1])
+
+    def _ok_testo(self, testo):
+        return {"ok": True, "data": {"testo": testo}, "error": None}
+
+    def chat(self, args):
+        text = str(args.get("text", "")).strip()[:500]
+        if not text:
+            return {"ok": False, "data": None, "error": "Messaggio vuoto."}
+        now = datetime.now()
+        it = core.chat_intent(text, now)
+        tipo = it["tipo"]
+        if tipo == "annulla":
+            self.db.kv_set("chat_pending", "")
+            return self._ok_testo("Ok, lascio stare.")
+        if tipo == "conferma":
+            return self._ok_testo(self._chat_conferma())
+        if tipo == "promemoria":
+            return self._ok_testo(self._chat_promemoria(it))
+        if tipo == "evento":
+            return self._ok_testo(self._chat_evento(it))
+        if tipo == "agenda":
+            return self._ok_testo(self._chat_agenda(it))
+        if tipo == "sospeso":
+            return self._ok_testo(self._chat_sospeso())
+        return self._ok_testo(self._chat_libera(text))
+
+    def _quando(self, d, ora):
+        if not d:
+            return ""
+        return " per %s%s" % (self._data_it(d), (" alle %s" % ora.strftime("%H:%M")) if ora else "")
+
+    def _chat_promemoria(self, it):
+        titolo = it["titolo"] or "Promemoria"
+        kw = {"entity_id": self.todo_entity, "item": titolo[:200]}
+        if it["data"] and it["ora"]:
+            kw["due_datetime"] = "%s %s" % (it["data"].isoformat(), it["ora"].strftime("%H:%M:%S"))
+        elif it["data"]:
+            kw["due_date"] = it["data"].isoformat()
+        self.call_service("todo/add_item", **kw)
+        msg = "Fatto: «%s» in Promemoria%s." % (titolo, self._quando(it["data"], it["ora"]))
+        m = re.search(r"\ba\s+([A-Za-zÀ-ú]{3,})\s*$", titolo)
+        if m:
+            r = self.assistant.api("pratiche", {"filtro": "aperte", "q": m.group(1), "limit": 3})
+            trovate = (r.get("data") or []) if r.get("ok") else []
+            if trovate:
+                msg += " C'è anche una pratica aperta: «%s»." % trovate[0]["titolo"]
+        return msg
+
+    def _chat_evento(self, it):
+        if not it["data"]:
+            return "Per quando lo metto? Scrivimi il giorno, per esempio «sabato alle 10»."
+        titolo = it["titolo"] or "Appuntamento"
+        self.db.kv_set("chat_pending", json.dumps({"titolo": titolo[:120], "data": it["data"].isoformat(),
+                                                  "ora": it["ora"].strftime("%H:%M") if it["ora"] else None}))
+        return "Aggiungo «%s» al calendario%s? Rispondi sì per confermare." % (
+            titolo, self._quando(it["data"], it["ora"]) or " (tutto il giorno)")
+
+    def _chat_conferma(self):
+        raw = self.db.kv_get("chat_pending")
+        if not raw:
+            return "Non c'è niente da confermare."
+        self.db.kv_set("chat_pending", "")
+        p = json.loads(raw)
+        d = datetime.strptime(p["data"], "%Y-%m-%d").date()
+        if p.get("ora"):
+            inizio = datetime.strptime("%s %s" % (p["data"], p["ora"]), "%Y-%m-%d %H:%M")
+            self.call_service("calendar/create_event", entity_id=self.calendar_entity, summary=p["titolo"],
+                              start_date_time=inizio.strftime("%Y-%m-%d %H:%M:%S"),
+                              end_date_time=(inizio + timedelta(hours=1)).strftime("%Y-%m-%d %H:%M:%S"))
+        else:
+            self.call_service("calendar/create_event", entity_id=self.calendar_entity, summary=p["titolo"],
+                              start_date=d.isoformat(), end_date=(d + timedelta(days=1)).isoformat())
+        return "Fatto: «%s» è nel calendario." % p["titolo"]
+
+    def _chat_agenda(self, it):
+        d0 = it["data"]
+        d1 = d0 + timedelta(days=it["giorni"])
+        cal = [self.calendar_entity] + list(self.other_calendars or [])
+        r = self.ha_agenda({"entities": cal, "start": d0.isoformat() + "T00:00:00", "end": d1.isoformat() + "T00:00:00"})
+        per = (r.get("data") or {}) if r.get("ok") else {}
+        eventi = []
+        for ent, v in per.items():
+            for e in (v or {}).get("events", []):
+                st = str(e.get("start", ""))
+                eventi.append((st, e.get("summary") or "(senza titolo)", ent != self.calendar_entity))
+        eventi.sort()
+        if it["giorni"] == 1:
+            testa = self._data_it(d0)
+        else:
+            testa = "da %s a %s" % (self._data_it(d0), self._data_it(d1 - timedelta(days=1)))
+        if not eventi:
+            return "Nessun appuntamento %s." % ("il " + testa if it["giorni"] == 1 else testa)
+        righe = []
+        for st, titolo, altro in eventi:
+            quando = st[11:16] if len(st) > 10 else "tutto il giorno"
+            giorno = "" if it["giorni"] == 1 else st[8:10] + "/" + st[5:7] + " "
+            righe.append("%s%s %s%s" % (giorno, quando, titolo, " (altro calendario)" if altro else ""))
+        return "%s:\n%s" % (testa[:1].upper() + testa[1:], "\n".join(righe[:15]))
+
+    def _chat_sospeso(self):
+        r = self.assistant.api("pratiche", {"filtro": "aperte", "limit": 8})
+        lista = (r.get("data") or []) if r.get("ok") else []
+        if not lista:
+            return "Non hai niente in sospeso."
+        righe = []
+        for c in lista:
+            scad = (" entro %s" % c["scadenza"]) if c.get("scadenza") else ""
+            righe.append("%s%s" % (c["titolo"], scad))
+        return "Hai %d pratiche aperte:\n%s" % (len(lista), "\n".join(righe))
+
+    def _chat_libera(self, text):
+        sistema = ("Sei l'assistente personale di Riccardo. Rispondi in italiano, in modo breve, con tono informale e senza emoji. "
+                   "Non puoi eseguire azioni e non puoi controllare la casa: se te lo chiede, dillo. "
+                   "Puoi solo rispondere a domande. Non inventare appuntamenti, email o pratiche.")
+        out = self.assistant._gen(sistema, core.sanitize(text), False, "chat")
+        if out:
+            return str(out).strip()[:800]
+        return ("Non ho capito. Posso dirti gli appuntamenti («che appuntamenti ho domani»), "
+                "ricordarti qualcosa («ricordami di chiamare Luca domani alle 18») o dirti cosa hai in sospeso.")
 
     def ha_agenda(self, args):
         # solo i calendari noti, in sola lettura

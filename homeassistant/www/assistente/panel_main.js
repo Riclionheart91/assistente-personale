@@ -10,7 +10,7 @@ const CONFIG = {
   AGENT_ID: null, // es. "conversation.google_generative_ai"; null = agente predefinito
   CALENDAR_MAIN: "calendar.personale",
   OTHER_CALENDARS: ["calendar.home", "calendar.cuna", "calendar.kiwi", "calendar.trash_sync"],
-  TIMEOUT_MS: 15000,
+  TIMEOUT_MS: 25000,
   AGENDA_DAYS: 14,
   CMD_EVENT: "assistente_cmd",
   REPLY_EVENT: "assistente_reply",
@@ -715,12 +715,8 @@ class AssistentePanel extends HTMLElement {
       invia.disabled = true;
       disegna();
       try {
-        const msg = { type: "conversation/process", text: t, language: "it" };
-        if (CONFIG.AGENT_ID) msg.agent_id = CONFIG.AGENT_ID;
-        if (this._chatId) msg.conversation_id = this._chatId;
-        const r = await this._hass.callWS(msg);
-        this._chatId = (r && r.conversation_id) || this._chatId;
-        const parlato = r && r.response && r.response.speech && r.response.speech.plain && r.response.speech.plain.speech;
+        const r = await this.call("chat", { text: t });
+        const parlato = r && r.testo;
         this._chat.push({ da: "ai", testo: parlato || "Non ho una risposta per questo." });
       } catch (e) {
         this._chat.push({ da: "ai", errore: true, testo: "Non riesco a rispondere adesso. Riprova tra un attimo." });

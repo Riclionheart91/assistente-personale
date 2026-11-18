@@ -26,6 +26,12 @@ core.brief_due = lambda now, last: last != now.date() and (now.hour, now.minute)
 sys.modules["assistant_core"] = core
 sys.modules["sources"] = types.ModuleType("sources")
 
+import importlib.util as _iu  # noqa: E402
+_sp = _iu.spec_from_file_location("ac_reale", os.path.join(ROOT, "appdaemon", "apps", "mail_assistant", "assistant_core.py"))
+_reale = _iu.module_from_spec(_sp)
+_sp.loader.exec_module(_reale)
+core.chat_intent, core.sanitize = _reale.chat_intent, _reale.sanitize
+
 import mail_assistant as ma  # noqa: E402
 
 # Tolgo i moduli finti, cosi' gli altri test importano quelli veri.
@@ -45,7 +51,9 @@ class FakeAssistant:
 
 
 class FakeDB:
-    def kv_get(self, k): return None
+    def __init__(self): self.kv = {}
+    def kv_get(self, k, d=None): return self.kv.get(k, d)
+    def kv_set(self, k, v): self.kv[k] = v
 
 
 def make_app():
@@ -133,6 +141,44 @@ class T(unittest.TestCase):
         r, _ = app.on_http({"key": "k" * 20, "cmd": "ha_chat", "args": {"text": "ciao"}})
         self.assertTrue(r["ok"])
         self.assertEqual(app.calls[-1][0], "conversation/process")
+
+    def _app_chat(self):
+        app = self._app_http()
+        app.todo_entity = "todo.promemoria"
+        app.assistant.api = lambda cmd, args: {"ok": True, "data": [], "error": None}
+        app.assistant._gen = lambda *a, **k: None
+        return app
+
+    def test_chat_promemoria(self):
+        app = self._app_chat()
+        r = app.chat({"text": "ricordami di rispondere a Valentina domani alle 18"})
+        self.assertTrue(r["ok"])
+        svc, kw = app.calls[-1]
+        self.assertEqual(svc, "todo/add_item")
+        self.assertEqual(kw["item"], "Rispondere a Valentina")
+        self.assertTrue(kw["due_datetime"].endswith("18:00:00"))
+
+    def test_chat_agenda(self):
+        app = self._app_chat()
+        app.call_service = lambda svc, **kw: {"result": {"calendar.personale": {"events": [
+            {"start": "2026-11-20T09:30:00+01:00", "summary": "Dentista"}]}}}
+        r = app.chat({"text": "che appuntamenti ho domani"})
+        self.assertIn("09:30 Dentista", r["data"]["testo"])
+
+    def test_chat_evento_con_conferma(self):
+        app = self._app_chat()
+        r = app.chat({"text": "metti un appuntamento dal dentista sabato alle 10"})
+        self.assertIn("Rispondi sì", r["data"]["testo"])
+        self.assertFalse([c for c in app.calls if c[0] == "calendar/create_event"])
+        r = app.chat({"text": "sì"})
+        c = [c for c in app.calls if c[0] == "calendar/create_event"][0]
+        self.assertEqual(c[1]["summary"], "Dal dentista")
+        self.assertIn("10:00:00", c[1]["start_date_time"])
+        self.assertIn("Non c'è niente", app.chat({"text": "sì"})["data"]["testo"])
+
+    def test_chat_non_capisce(self):
+        app = self._app_chat()
+        self.assertIn("Non ho capito", app.chat({"text": "accendi la luce"})["data"]["testo"])
 
     def test_find_dict_forme_diverse(self):
         a = {"calendar.personale": {"events": []}}

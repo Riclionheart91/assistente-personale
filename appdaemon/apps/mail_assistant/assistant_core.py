@@ -235,6 +235,94 @@ def classify(mail, today):
             'scadenza': scadenza, 'importo': importo, 'score': score}
 
 
+# ---------------------------------------------------------------- chat (comprensione a regole)
+_GIORNI_SETT = {'lunedi': 0, 'martedi': 1, 'mercoledi': 2, 'giovedi': 3, 'venerdi': 4, 'sabato': 5, 'domenica': 6}
+_MESI_IT = {'gen': 1, 'feb': 2, 'mar': 3, 'apr': 4, 'mag': 5, 'giu': 6, 'lug': 7, 'ago': 8,
+            'set': 9, 'ott': 10, 'nov': 11, 'dic': 12}
+
+
+def _senza_accenti(t):
+    return (t or '').lower().translate(str.maketrans('àèéìòù', 'aeeiou'))
+
+
+def parse_when(text, now):
+    """(data, ora, resto) dal testo italiano: oggi, domani, dopodomani, giorno della settimana,
+    '25 novembre', '25/11', 'alle 18', 'alle 18:30'. Il resto e' il testo senza queste parole."""
+    t = ' ' + _senza_accenti(text) + ' '
+    oggi = now.date()
+    d = None
+    ora = None
+    togli = []
+    for k, n in (('dopodomani', 2), ('domani', 1), ('oggi', 0), ('stasera', 0), ('stanotte', 0)):
+        if re.search(r'\b%s\b' % k, t):
+            d = oggi + timedelta(days=n)
+            togli.append(k)
+            if k == 'stasera':
+                ora = time(20, 0)
+            break
+    if d is None:
+        for nome, wd in _GIORNI_SETT.items():
+            if re.search(r'\b%s\b' % nome, t):
+                delta = (wd - oggi.weekday()) % 7
+                if delta == 0 and re.search(r'prossim', t):
+                    delta = 7
+                d = oggi + timedelta(days=delta)
+                togli.append(nome)
+                break
+    if d is None:
+        m = re.search(r'\b(\d{1,2})\s+(gen|feb|mar|apr|mag|giu|lug|ago|set|ott|nov|dic)\w*', t)
+        m2 = re.search(r'\b(\d{1,2})/(\d{1,2})(?:/(\d{2,4}))?\b', t)
+        try:
+            if m:
+                d = date(oggi.year, _MESI_IT[m.group(2)], int(m.group(1)))
+            elif m2:
+                d = date(oggi.year, int(m2.group(2)), int(m2.group(1)))
+            if d and d < oggi:
+                d = d.replace(year=d.year + 1)
+        except ValueError:
+            d = None
+    m = re.search(r'\balle\s+(\d{1,2})(?:[:.e ]\s*(\d{2}))?\b', t)
+    if m and int(m.group(1)) < 24:
+        ora = time(int(m.group(1)), int(m.group(2) or 0))
+    resto = ' ' + (text or '') + ' '
+    for rx in (r'\b(dopodomani|domani|oggi|stasera|stanotte)\b', r'\b(lunedì|lunedi|martedì|martedi|mercoledì|mercoledi|giovedì|giovedi|venerdì|venerdi|sabato|domenica)\b',
+               r'\balle\s+\d{1,2}(?:[:.e ]\s*\d{2})?\b', r'\b\d{1,2}\s+(?:gen|feb|mar|apr|mag|giu|lug|ago|set|ott|nov|dic)\w*', r'\b\d{1,2}/\d{1,2}(?:/\d{2,4})?\b',
+               r'\b(prossimo|prossima)\b'):
+        resto = re.sub(rx, ' ', resto, flags=re.I)
+    resto = re.sub(r'\s+', ' ', resto).strip(' ,.;:')
+    while re.search(r'\s(il|lo|la|di|a|alle|entro|per|e)$', resto, re.I):
+        resto = re.sub(r'\s(il|lo|la|di|a|alle|entro|per|e)$', '', resto, flags=re.I).strip(' ,.;:')
+    return d, ora, resto
+
+
+def chat_intent(text, now):
+    """Capisce a regole le richieste piu' comuni. Ritorna {'tipo': ..., ...} oppure {'tipo': 'altro'}."""
+    raw = (text or '').strip()
+    t = _senza_accenti(raw)
+    if re.match(r'^(si|sì|ok|confermo|conferma|va bene|procedi)\W*$', t):
+        return {'tipo': 'conferma'}
+    if re.match(r'^(no|annulla|lascia stare|niente)\W*$', t):
+        return {'tipo': 'annulla'}
+    m = re.match(r'^(?:per favore |ti prego )?(?:ricordami|ricordami di|ricorda(?:mi)? di|ricorda(?:mi)? che|promemoria)\s*(?:di |che |:)?\s*(.*)$', raw, re.I)
+    if m and m.group(1).strip():
+        d, ora, resto = parse_when(m.group(1), now)
+        return {'tipo': 'promemoria', 'titolo': resto[:1].upper() + resto[1:], 'data': d, 'ora': ora}
+    if re.search(r'\b(aggiungi|metti|fissa|segna|crea|inserisci)\b.*\b(appuntament|event|calendario|riunion)', t) or \
+            re.search(r'\b(appuntamento|riunione|evento)\b.*\b(domani|oggi|lunedi|martedi|mercoledi|giovedi|venerdi|sabato|domenica|\d{1,2}/\d{1,2})', t) and \
+            re.search(r'\b(aggiungi|metti|fissa|segna|crea)\b', t):
+        d, ora, resto = parse_when(raw, now)
+        resto = re.sub(r'(?i)\b(aggiungi|metti|fissa|segna|crea|inserisci|un|uno|il|in|al|nel|calendario|appuntamento|evento|riunione|per|di)\b', ' ', resto)
+        resto = re.sub(r'\s+', ' ', resto).strip(' ,.;:')
+        return {'tipo': 'evento', 'titolo': resto[:1].upper() + resto[1:], 'data': d, 'ora': ora}
+    if re.search(r'\b(appuntament|impegn|agenda|calendario|programma)\w*', t) or re.search(r'\bche (ho|cosa ho)\b', t):
+        d, ora, _ = parse_when(raw, now)
+        sett = bool(re.search(r'\bsettimana\b', t))
+        return {'tipo': 'agenda', 'data': d or now.date(), 'giorni': 7 if sett else 1}
+    if re.search(r'\b(in sospeso|pratiche|da fare|cosa devo fare|cosa ho da fare|scadenz)', t):
+        return {'tipo': 'sospeso'}
+    return {'tipo': 'altro'}
+
+
 # ---------------------------------------------------------------- database
 
 class DB:
