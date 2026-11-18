@@ -58,7 +58,7 @@ document.getElementById("f").addEventListener("submit", (ev) => {
 async function http(cmd, args) {
   const r = await fetch(URL_API, { method: "POST",
     headers: { "Content-Type": "application/json", "x-ad-access": chiave },
-    body: JSON.stringify({ cmd, args: args || {} }) });
+    body: JSON.stringify({ cmd, args: args || {}, key: chiave }) });
   if (r.status === 401) { salva(""); chiediChiave("Chiave non valida."); throw new Error("Accesso negato."); }
   if (!r.ok && r.status !== 400) throw new Error("Errore " + r.status);
   return r.json();

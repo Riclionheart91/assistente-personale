@@ -1,4 +1,5 @@
 """App AppDaemon: assistente personale (Fase 1). Wrapper sottile sul core."""
+import hmac
 import os
 import re
 import sys
@@ -351,6 +352,11 @@ class MailAssistant(hass.Hass):
     def on_http(self, data, **kwargs):
         """Endpoint REST /api/appdaemon/assistente (protetto da api_key di AppDaemon)."""
         data = data if isinstance(data, dict) else {}
+        # La chiave viene controllata qui (non ci si affida solo ad AppDaemon): senza chiave configurata, chiuso.
+        atteso = str(self.args.get("api_token") or "")
+        dato = str(data.get("key") or "")
+        if len(atteso) < 16 or not hmac.compare_digest(dato.encode(), atteso.encode()):
+            return {"ok": False, "data": None, "error": "Accesso negato."}, 401
         cmd = str(data.get("cmd", ""))
         if not re.match(r"^[a-z_]{1,40}$", cmd):
             return {"ok": False, "data": None, "error": "Comando non valido."}, 400
