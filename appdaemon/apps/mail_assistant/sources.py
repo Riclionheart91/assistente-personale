@@ -401,6 +401,27 @@ class GraphClient:
             raise RuntimeError(f"lettura posta Graph fallita: {r.get('error', st)}")
         return [self._mail_da_graph(m) for m in r.get("value", [])]
 
+    def mail_pages(self, since_iso: str, folder: str = "inbox", top: int = 50,
+                   max_items: int = 1500) -> list[dict]:
+        """Come inbox_since, ma segue le pagine (per leggere lo storico)."""
+        params = {
+            "$filter": f"receivedDateTime ge {_utc_z(since_iso)}",
+            "$orderby": "receivedDateTime desc",
+            "$top": str(top),
+            "$select": ("id,internetMessageId,subject,from,replyTo,toRecipients,"
+                        "receivedDateTime,body,internetMessageHeaders,hasAttachments"),
+        }
+        q = urllib.parse.urlencode(params, quote_via=urllib.parse.quote)
+        url = f"/me/mailFolders/{urllib.parse.quote(folder, safe='')}/messages?{q}"
+        out: list[dict] = []
+        while url and len(out) < max_items:
+            st, r = self._graph("GET", url, extra={"Prefer": 'outlook.body-content-type="text"'})
+            if st != 200:
+                raise RuntimeError(f"lettura posta Graph fallita: {r.get('error', st)}")
+            out.extend(self._mail_da_graph(m) for m in r.get("value", []))
+            url = r.get("@odata.nextLink")
+        return out[:max_items]
+
     @staticmethod
     def _mail_da_graph(m: dict) -> dict:
         def ind(x):

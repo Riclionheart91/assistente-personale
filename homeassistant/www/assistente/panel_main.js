@@ -748,6 +748,56 @@ class AssistentePanel extends HTMLElement {
       ([s, serv], b) => this._disegnaImpostazioni(s || {}, serv, b));
   }
 
+  /* Analisi della posta passata: cerca cosa e' rimasto in sospeso. Non crea niente da sola. */
+  _sezioneStorico(b) {
+    const sec = h("section", { class: "sec" }, h("div", { class: "eyebrow", text: "Posta passata" }));
+    const corpo = h("div", { class: "list" });
+    sec.appendChild(corpo);
+    b.appendChild(sec);
+    let vivo = true;
+    const disegna = (st) => {
+      clear(corpo);
+      const stato = st && st.stato;
+      const riga = (...f) => corpo.appendChild(h("div", { class: "sw-row" }, ...f));
+      const avvia = h("button", { class: "btn primary" }, stato === "finito" ? "Rianalizza" : "Analizza gli ultimi 6 mesi");
+      avvia.addEventListener("click", () => this._azione(avvia, () => this.call("storico_avvia", { giorni: 180 }), "Ho iniziato: ci vuole qualche minuto.", () => ciclo()));
+      if (stato === "in_corso") {
+        riga(h("div", { class: "m" }, h("div", { class: "tt", text: "Sto leggendo la posta…" }), h("div", { class: "ss", text: (st.letti || 0) + " email lette finora. Puoi uscire da qui." })));
+        return;
+      }
+      if (stato === "errore") riga(h("div", { class: "m" }, h("div", { class: "tt", text: "Non sono riuscito a leggere tutto." }), h("div", { class: "ss", text: "Riprova tra poco." })));
+      if (stato === "finito") {
+        const c = st.candidati || [];
+        riga(h("div", { class: "m" }, h("div", { class: "tt", text: c.length ? "Forse hai in sospeso " + (st.totale || c.length) + " email" : "Non vedo niente in sospeso" }),
+          h("div", { class: "ss", text: (st.letti || 0) + " email lette. Non ho creato né inviato niente." })));
+        for (const x of c) {
+          const agg = h("button", { class: "btn primary" }, "Aggiungi");
+          const ign = h("button", { class: "btn plain" }, "Ignora");
+          const r = h("div", { class: "sw-row", style: "flex-direction:column;align-items:stretch" },
+            h("div", { class: "m" }, h("div", { class: "tt", text: x.titolo }),
+              h("div", { class: "ss", text: x.mittente + " · " + x.ricevuta }), h("div", { class: "ss", text: x.motivo })),
+            h("div", { class: "btn-row" }, agg, ign));
+          agg.addEventListener("click", () => this._azione(agg, () => this.call("storico_aggiungi", { key: x.key }), "Aggiunta alle pratiche.", () => r.remove()));
+          ign.addEventListener("click", () => this._azione(ign, () => this.call("storico_ignora", { key: x.key }), "Ok, la ignoro.", () => r.remove()));
+          corpo.appendChild(r);
+        }
+      } else {
+        riga(h("div", { class: "m" }, h("div", { class: "tt", text: "Cerca cosa è rimasto in sospeso" }),
+          h("div", { class: "ss", text: "Leggo tutte le cartelle e la posta inviata, solo in locale. Non risponde, non sposta e non crea niente senza di te." })));
+      }
+      riga(avvia);
+    };
+    const ciclo = async () => {
+      if (!vivo || !corpo.isConnected) return;
+      try {
+        const st = await this.call("storico_stato");
+        disegna(st);
+        if (st && st.stato === "in_corso") setTimeout(ciclo, 4000);
+      } catch (e) { clear(corpo); corpo.appendChild(this._msg(e.message, true)); }
+    };
+    ciclo();
+  }
+
   _disegnaImpostazioni(s, serv, b) {
     const voci = [
       ["Posta", [
@@ -786,6 +836,7 @@ class AssistentePanel extends HTMLElement {
       b.appendChild(h("section", { class: "sec" }, h("div", { class: "eyebrow", text: titolo }), lista));
       if (titolo === "Posta") b.appendChild(att);
     }
+    this._sezioneStorico(b);
     const coll = h("div", { class: "list" });
     const elenco = Array.isArray(serv) ? serv : [];
     if (!elenco.length) coll.appendChild(this._msg("Stato dei collegamenti non disponibile."));

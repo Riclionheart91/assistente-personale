@@ -52,6 +52,18 @@ def make(llm=None, senders=None):
     return a, sent
 
 
+class StoricoGraph(FakeGraph):
+    def __init__(self):
+        super().__init__()
+        self.cart = {'sentitems': [], 'inbox': [], 'archive': []}
+
+    def list_folders(self):
+        return [{'id': 'X1', 'nome': 'Posta inviata'}, {'id': 'X2', 'nome': 'Lavoro'}]
+
+    def mail_pages(self, da, cartella, **kw):
+        return list(self.cart.get(cartella, []))
+
+
 class Base(unittest.TestCase):
     def setUp(self):
         self.a, self.sent = make(FakeLLM())
@@ -146,6 +158,31 @@ class TestComandi(Base):
         self.assertTrue(self.call('evento', id=self.p2, azione='ignore')['ok'])
         self.assertEqual(self.call('pratica', id=self.p2)['data']['evento'], 3)
         self.assertFalse(self.call('evento', id=self.p1, azione='x')['ok'])
+
+
+class TestStorico(Base):
+    def test_scansione_trova_solo_le_senza_risposta(self):
+        g = StoricoGraph()
+        self.a.graph = g
+        a1 = mail('s1', 'Preventivo cucina', 'Puoi dirmi se va bene?', date='2026-10-01T10:00:00')
+        a2 = mail('s2', 'Orario visita', 'Mi confermi l\'orario?', date='2026-10-02T10:00:00')
+        a3 = mail('s3', 'Offerta speciale', 'Scopri', date='2026-10-03T10:00:00')
+        a3['list_unsubscribe'] = True
+        g.cart['inbox'] = [a1, a2, a3]
+        r = mail('r1', 'Re: Orario visita', 'Confermo', date='2026-10-02T15:00:00')
+        r['in_reply_to'] = '<s2@x>'
+        g.cart['sentitems'] = [r]
+        st = self.a.storico_scansiona(180)
+        self.assertEqual(st['stato'], 'finito')
+        self.assertEqual([c['titolo'] for c in st['candidati']], ['Preventivo cucina'])
+        pid = self.call('storico_aggiungi', key=st['candidati'][0]['key'])['data']['id']
+        self.assertEqual(self.call('pratica', id=pid)['data']['card']['titolo'], 'Preventivo cucina')
+        self.assertEqual(self.call('storico_stato')['data']['candidati'], [])
+        st2 = self.a.storico_scansiona(180)  # non riproporre
+        self.assertEqual(st2['candidati'], [])
+
+    def test_titolo_pulito(self):
+        self.assertEqual(ac.clean_title('Invio Bolletta 616 [102739_1027393082495677]'), 'Invio Bolletta 616')
 
 
 class TestCartelle(Base):

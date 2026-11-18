@@ -160,6 +160,13 @@ _RE_LONGNUM = re.compile(r'\d{8,}')
 MAX_CHARS = 3000
 
 
+def clean_title(t):
+    """Toglie codici tra parentesi quadre e spazi doppi dai titoli (es. '[102739_10273...]')."""
+    t = re.sub(r'\s*\[[^\]]{6,}\]', '', t or '')
+    t = re.sub(r'\s+', ' ', t).strip()
+    return t
+
+
 def sanitize(text):
     t = _RE_IBAN.sub('[IBAN]', text or '')
     t = _RE_LONGNUM.sub('[NUM]', t)
@@ -454,7 +461,7 @@ class Assistant:
             if ia.get('priorita') in ('alta', 'media', 'bassa'):
                 priorita = ia['priorita']
         if not titolo:
-            titolo = (m.get('subject') or 'Email da %s' % (m.get('from_name') or m.get('from_addr')))[:90]
+            titolo = clean_title(m.get('subject') or 'Email da %s' % (m.get('from_name') or m.get('from_addr')))[:90]
         if not azione:
             azione = ('Rispondere a %s' % (m.get('from_name') or m.get('from_addr'))) if richiede else 'Controllare'
         if not priorita:
@@ -653,6 +660,150 @@ class Assistant:
     def mark_event_proposed(self, pid):
         self.db.q('UPDATE pratiche SET evento=1 WHERE id=?', (pid,))
 
+    # ----- analisi dello storico: cerca cio' che e' rimasto in sospeso
+    CARTELLE_ESCLUSE = {'posta inviata', 'sent items', 'posta eliminata', 'deleted items',
+                        'posta indesiderata', 'junk email', 'bozze', 'drafts',
+                        'posta in uscita', 'outbox'}
+
+    def storico_stato(self):
+        try:
+            return json.loads(self.db.kv_get('storico') or '{}') or {'stato': 'mai'}
+        except ValueError:
+            return {'stato': 'mai'}
+
+    def _storico_salva(self, d):
+        self.db.kv_set('storico', json.dumps(d, ensure_ascii=False))
+
+    def storico_scansiona(self, giorni=180, max_per_cartella=1500):
+        """Legge Posta inviata + le altre cartelle e segnala le mail senza risposta.
+        Non crea pratiche, non invia nulla, non sposta nulla."""
+        g = self.graph
+        today = self.now().date()
+        da = (self.now() - timedelta(days=giorni)).isoformat(timespec='seconds')
+        st = {'stato': 'in_corso', 'letti': 0, 'inizio': self.now().isoformat(timespec='seconds'),
+              'giorni': giorni, 'candidati': []}
+        self._storico_salva(st)
+        try:
+            inviate = g.mail_pages(da, 'sentitems', max_items=max_per_cartella)
+            rif, per_oggetto = set(), {}
+            for m in inviate:
+                rif.update(re.findall(r'<[^>]+>', '%s %s' % (m.get('references', ''), m.get('in_reply_to', ''))))
+                k = normalize_subject(m.get('subject', ''))
+                per_oggetto.setdefault(k, []).append(((m.get('date') or ''), (m.get('to') or '').lower()))
+            cartelle = ['inbox', 'archive']
+            try:
+                for f in g.list_folders():
+                    if f.get('nome', '').strip().lower() not in self.CARTELLE_ESCLUSE | {'inbox', 'posta in arrivo', 'archive', 'archivio'}:
+                        cartelle.append(f['id'])
+            except Exception as e:
+                self.log('storico: elenco cartelle non riuscito: %s' % type(e).__name__)
+            cand = []
+            for cart in cartelle:
+                try:
+                    mails = g.mail_pages(da, cart, max_items=max_per_cartella)
+                except Exception as e:
+                    self.log('storico: cartella non letta: %s' % type(e).__name__)
+                    continue
+                for m in mails:
+                    st['letti'] += 1
+                    c = self._storico_valuta(m, today, rif, per_oggetto)
+                    if c:
+                        cand.append(c)
+                self._storico_salva(dict(st, candidati=[]))
+            cand.sort(key=lambda c: (c['scadenza'] or '9999', c['ricevuta']), reverse=False)
+            vistw = set()
+            finali = []
+            for c in cand:
+                if c['key'] in vistw:
+                    continue
+                vistw.add(c['key'])
+                finali.append(c)
+            st.update(stato='finito', candidati=finali[:40], totale=len(finali),
+                      fine=self.now().isoformat(timespec='seconds'))
+        except Exception as e:
+            self.log('storico errore: %s' % type(e).__name__)
+            st.update(stato='errore', candidati=[])
+        self._storico_salva(st)
+        return st
+
+    def _storico_valuta(self, m, today, rif, per_oggetto):
+        key = 'outlook:%s' % m.get('uid')
+        if self.db.one('SELECT key FROM messaggi WHERE key=?', (key,)):
+            return None
+        cl = classify(m, today)
+        if cl['categoria'] != 'pratica':
+            return None
+        if not (cl['richiede_risposta'] or cl['scadenza']):
+            return None
+        if m.get('message_id') and m['message_id'] in rif:
+            return None
+        k = normalize_subject(m.get('subject', ''))
+        for data, a in per_oggetto.get(k, []):
+            if data >= (m.get('date') or '') and (m.get('from_addr') or '?') in a:
+                return None
+        motivo = []
+        if cl['richiede_risposta']:
+            motivo.append('sembra aspettare una tua risposta')
+        if cl['scadenza']:
+            motivo.append('scadenza %s' % cl['scadenza'].isoformat())
+        meta = {'from_addr': m.get('from_addr', ''), 'reply_to': m.get('reply_to', ''),
+                'message_id': m.get('message_id', ''), 'references': m.get('references', ''),
+                'subject': m.get('subject', ''), 'graph_id': m.get('graph_id'),
+                'uid': m.get('uid'), 'to': m.get('to', ''), 'account': 'outlook'}
+        self.db.q('INSERT OR IGNORE INTO messaggi VALUES(?,?,?,?,?,?,?,?,?,?,?,?)',
+                  (key, cross_key(m), 'outlook', str(m.get('uid')), m.get('from_name', ''),
+                   m.get('from_addr', ''), m.get('subject', ''), m.get('date', ''), 'storico',
+                   sanitize(m.get('body', '')), json.dumps(meta, ensure_ascii=False), None))
+        return {'key': key, 'titolo': clean_title(m.get('subject') or '(senza oggetto)'),
+                'mittente': m.get('from_name') or m.get('from_addr') or '',
+                'ricevuta': (m.get('date') or '')[:10],
+                'scadenza': cl['scadenza'].isoformat() if cl['scadenza'] else None,
+                'motivo': ' e '.join(motivo)}
+
+    def _api_storico_avvia(self, args):
+        if self.graph is None:
+            return self._err('Outlook non collegato.')
+        if self.storico_stato().get('stato') == 'in_corso':
+            return self._ok({'stato': 'in_corso'})
+        import threading
+        giorni = args.get('giorni')
+        giorni = giorni if isinstance(giorni, int) and 7 <= giorni <= 730 else 180
+        threading.Thread(target=self.storico_scansiona, args=(giorni,), daemon=True).start()
+        return self._ok({'stato': 'in_corso'})
+
+    def _api_storico_stato(self, args):
+        return self._ok(self.storico_stato())
+
+    def _api_storico_aggiungi(self, args):
+        key = str(args.get('key') or '')
+        r = self.db.one("SELECT * FROM messaggi WHERE key=? AND categoria='storico'", (key,))
+        if not r:
+            return self._err('Non trovo questa mail.')
+        meta = json.loads(r['meta'])
+        m = {'uid': r['uid'], 'message_id': meta.get('message_id', ''), 'from_name': r['mittente'],
+             'from_addr': r['mittente_addr'], 'reply_to': meta.get('reply_to', ''),
+             'subject': r['oggetto'], 'date': r['ricevuto'], 'body': r['corpo'] or '',
+             'list_unsubscribe': False, 'references': meta.get('references', ''),
+             'in_reply_to': '', 'to': meta.get('to', ''), 'attachments': [],
+             'graph_id': meta.get('graph_id')}
+        self.db.q('DELETE FROM messaggi WHERE key=?', (key,))
+        pid = self._ingest_one('outlook', m, self.now(), self.now().date())
+        self._storico_togli(key)
+        if not pid:
+            return self._err('Non e\' diventata una pratica.')
+        return self._ok({'id': pid})
+
+    def _api_storico_ignora(self, args):
+        key = str(args.get('key') or '')
+        self.db.q("UPDATE messaggi SET categoria='info' WHERE key=? AND categoria='storico'", (key,))
+        self._storico_togli(key)
+        return self._ok({})
+
+    def _storico_togli(self, key):
+        st = self.storico_stato()
+        st['candidati'] = [c for c in st.get('candidati', []) if c.get('key') != key]
+        self._storico_salva(st)
+
     # ----- archiviazione pratiche chiuse (sempre con conferma, salvo flag auto_move)
     def pending_moves(self, limit=3):
         da = (self.now() - timedelta(days=14)).isoformat(timespec='seconds')
@@ -810,7 +961,7 @@ class Assistant:
         msg = self.db.one('SELECT mittente, mittente_addr, ricevuto FROM messaggi WHERE key=?', (p['msg_key'],)) or {}
         ha_bozza = self.db.one("SELECT 1 x FROM bozze WHERE pratica_id=? AND stato IN ('pronta','notificata')",
                                (p['id'],)) is not None
-        return {'id': p['id'], 'titolo': p['titolo'],
+        return {'id': p['id'], 'titolo': clean_title(p['titolo']),
                 'mittente': msg.get('mittente') or msg.get('mittente_addr') or '',
                 'ricevuta': msg.get('ricevuto') or p['creata'], 'scadenza': p['scadenza'],
                 'importo': p['importo'], 'stato': p['stato'], 'priorita': p['priorita'],
