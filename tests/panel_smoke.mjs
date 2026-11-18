@@ -30,7 +30,7 @@ function all(n, f, out = []) { if (f(n)) out.push(n); n.children.forEach((c) => 
 const byText = (root, t) => all(root, (n) => n.tag === "button" && n.textContent.includes(t));
 const tick = (ms = 5) => new Promise((r) => setTimeout(r, ms));
 
-await import(pathToFileURL(path.resolve("homeassistant/www/assistente/panel.js")).href);
+await import(pathToFileURL(path.resolve("homeassistant/www/assistente/panel_main.js")).href);
 const El = registry["assistente-panel"];
 assert.ok(El, "custom element registrato");
 

@@ -5,7 +5,7 @@
 <body>
 <assistente-panel id="p"></assistente-panel>
 <script type="module">
-import "../homeassistant/www/assistente/panel.js";
+import "../homeassistant/www/assistente/panel_main.js";
 const oggi = new Date(); const iso = (n) => { const d = new Date(oggi.getTime() + n * 86400000); return d.toISOString().slice(0, 10); };
 const card = (id, titolo, extra) => Object.assign({ id, titolo, mittente: "Mittente " + id, ricevuta: iso(-id), scadenza: null, importo: null, priorita: "media", stato: "aperta", ha_bozza: false }, extra);
 const pratiche = [card(1, "Invio Bolletta Conto Contrattuale", { scadenza: iso(19), importo: 84.5, priorita: "alta", ha_bozza: true, richiede_risposta: true, azione: "Pagare entro la scadenza." }), card(2, "Condominio rata", { scadenza: iso(3), importo: 320 }), card(3, "Newsletter", { priorita: "bassa" })];

@@ -6,4 +6,4 @@ panel_custom:
     sidebar_icon: mdi:account-heart
     url_path: assistente
     require_admin: true
-    module_url: /local/assistente/panel.js?v=3
+    module_url: /local/assistente/panel.js?v=4

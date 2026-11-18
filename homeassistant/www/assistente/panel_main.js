@@ -1,0 +1,802 @@
+/* Pannello "Assistente" per Home Assistant (solo admin).
+ * Custom element senza dipendenze. Parla col backend (AppDaemon) con eventi:
+ *   invio:     fire_event assistente_cmd   {req_id, cmd, args}
+ *   risposta:  evento assistente_reply     {req_id, ok, data | error}
+ * Nessun dato viene scritto nei log del browser e nessun contenuto
+ * viene inserito come HTML: tutto passa da textContent. */
+
+/* ---- Configurazione (modificabile qui) ------------------------------- */
+const CONFIG = {
+  AGENT_ID: null, // es. "conversation.google_generative_ai"; null = agente predefinito
+  CALENDAR_MAIN: "calendar.personale",
+  OTHER_CALENDARS: ["calendar.home", "calendar.cuna", "calendar.kiwi", "calendar.trash_sync"],
+  TIMEOUT_MS: 15000,
+  AGENDA_DAYS: 14,
+  CMD_EVENT: "assistente_cmd",
+  REPLY_EVENT: "assistente_reply",
+};
+
+const MESI = ["gen", "feb", "mar", "apr", "mag", "giu", "lug", "ago", "set", "ott", "nov", "dic"];
+const MESI_LUNGHI = ["gennaio", "febbraio", "marzo", "aprile", "maggio", "giugno", "luglio",
+  "agosto", "settembre", "ottobre", "novembre", "dicembre"];
+const GIORNI = ["Domenica", "Lunedì", "Martedì", "Mercoledì", "Giovedì", "Venerdì", "Sabato"];
+
+/* ---- Utilita' DOM ----------------------------------------------------- */
+const SVG_NS = "http://www.w3.org/2000/svg";
+
+function h(tag, attrs, ...kids) {
+  const e = document.createElement(tag);
+  if (attrs) {
+    for (const k of Object.keys(attrs)) {
+      const v = attrs[k];
+      if (v === null || v === undefined || v === false) continue;
+      if (k === "class") e.className = v;
+      else if (k === "text") e.textContent = String(v);
+      else if (k.slice(0, 2) === "on" && typeof v === "function") e.addEventListener(k.slice(2).toLowerCase(), v);
+      else e.setAttribute(k, v === true ? "" : String(v));
+    }
+  }
+  append(e, kids);
+  return e;
+}
+
+function append(e, kids) {
+  for (const k of kids) {
+    if (k === null || k === undefined || k === false) continue;
+    if (Array.isArray(k)) append(e, k);
+    else if (typeof k === "string" || typeof k === "number") e.appendChild(document.createTextNode(String(k)));
+    else e.appendChild(k);
+  }
+}
+
+function clear(e) {
+  while (e.firstChild) e.removeChild(e.firstChild);
+}
+
+const ICONS = {
+  oggi: ["M12 8a4 4 0 100 8 4 4 0 000-8z", "M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"],
+  posta: ["M22 12h-6l-2 3h-4l-2-3H2", "M5.5 5.1L2 12v6a2 2 0 002 2h16a2 2 0 002-2v-6l-3.5-6.9A2 2 0 0016.8 4H7.2a2 2 0 00-1.7 1.1z"],
+  agenda: ["M5 4h14a2 2 0 012 2v14a2 2 0 01-2 2H5a2 2 0 01-2-2V6a2 2 0 012-2z", "M16 2v4M8 2v4M3 10h18"],
+  chat: ["M21 12a8 8 0 01-11.6 7.1L4 20l1-4.6A8 8 0 1121 12z"],
+  impostazioni: ["M12 9a3 3 0 100 6 3 3 0 000-6z", "M19.4 15a1.7 1.7 0 00.3 1.8l.1.1a2 2 0 11-2.8 2.8l-.1-.1a1.7 1.7 0 00-1.8-.3 1.7 1.7 0 00-1 1.5V21a2 2 0 11-4 0v-.1a1.7 1.7 0 00-1.1-1.5 1.7 1.7 0 00-1.8.3l-.1.1a2 2 0 11-2.8-2.8l.1-.1a1.7 1.7 0 00.3-1.8 1.7 1.7 0 00-1.5-1H3a2 2 0 110-4h.1a1.7 1.7 0 001.5-1.1 1.7 1.7 0 00-.3-1.8l-.1-.1a2 2 0 112.8-2.8l.1.1a1.7 1.7 0 001.8.3H9a1.7 1.7 0 001-1.5V3a2 2 0 114 0v.1a1.7 1.7 0 001 1.5 1.7 1.7 0 001.8-.3l.1-.1a2 2 0 112.8 2.8l-.1.1a1.7 1.7 0 00-.3 1.8V9a1.7 1.7 0 001.5 1H21a2 2 0 110 4h-.1a1.7 1.7 0 00-1.5 1z"],
+  indietro: ["M15 18l-6-6 6-6"],
+  invia: ["M22 2L11 13", "M22 2l-7 20-4-9-9-4 20-7z"],
+};
+
+function icon(name, size) {
+  const s = document.createElementNS(SVG_NS, "svg");
+  s.setAttribute("aria-hidden", "true");
+  s.setAttribute("width", String(size || 24));
+  s.setAttribute("height", String(size || 24));
+  s.setAttribute("viewBox", "0 0 24 24");
+  s.setAttribute("fill", "none");
+  s.setAttribute("stroke", "currentColor");
+  s.setAttribute("stroke-width", "1.8");
+  s.setAttribute("stroke-linecap", "round");
+  s.setAttribute("stroke-linejoin", "round");
+  for (const d of ICONS[name] || []) {
+    const p = document.createElementNS(SVG_NS, "path");
+    p.setAttribute("d", d);
+    s.appendChild(p);
+  }
+  return s;
+}
+
+/* ---- Utilita' date ---------------------------------------------------- */
+function parseData(s) {
+  if (!s) return null;
+  const str = String(s);
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(str);
+  if (m) return new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+  const d = new Date(str);
+  return isNaN(d.getTime()) ? null : d;
+}
+
+function giornoChiave(d) {
+  return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
+}
+
+function dataBreve(s) {
+  const d = parseData(s);
+  return d ? d.getDate() + " " + MESI[d.getMonth()] : "";
+}
+
+function dataLunga(s) {
+  const d = parseData(s) || new Date();
+  return GIORNI[d.getDay()] + " " + d.getDate() + " " + MESI_LUNGHI[d.getMonth()];
+}
+
+function oraBreve(d) {
+  return String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0");
+}
+
+function giorniA(s) {
+  const d = parseData(s);
+  if (!d) return null;
+  const oggi = new Date();
+  const a = new Date(oggi.getFullYear(), oggi.getMonth(), oggi.getDate());
+  const b = new Date(d.getFullYear(), d.getMonth(), d.getDate());
+  return Math.round((b - a) / 86400000);
+}
+
+function euro(n) {
+  if (n === null || n === undefined || n === "") return "";
+  const v = Number(n);
+  if (isNaN(v)) return "";
+  return v.toLocaleString("it-IT", { style: "currency", currency: "EUR" });
+}
+
+function listaDa(r) {
+  if (Array.isArray(r)) return r;
+  if (r && Array.isArray(r.pratiche)) return r.pratiche;
+  if (r && Array.isArray(r.items)) return r.items;
+  return [];
+}
+
+/* ---- Stili ------------------------------------------------------------ */
+const CSS = `
+:host{display:block;height:100vh;height:100dvh;overflow:hidden;
+  --bg:#F2F2F7;--card:#FFFFFF;--text:#1C1C1E;--sub:#6C6C70;--accent:#0A60D6;--sep:#E5E5EA;
+  --tint-bg:#E6EFFC;--tint-fg:#0A4FAE;--warn-bg:#FFF0DC;--warn-fg:#9A4400;
+  --danger-bg:#FBE9E7;--danger-fg:#A52A1E;--ok-bg:#E3F3E7;--ok-fg:#1B6B34;
+  --chip:#E9E9EE;--chip-fg:#3C3C43;--field:#EEF0F5;--overlay:rgba(0,0,0,.4);--tabbar:#FFFFFF;--tabsep:#D1D1D6;
+  font-family:-apple-system,"SF Pro Text",Inter,system-ui,sans-serif;color:var(--text)}
+@media (prefers-color-scheme: dark){:host{
+  --bg:#000000;--card:#1C1C1E;--text:#F2F2F7;--sub:#A1A1A6;--accent:#4C9AFF;--sep:#38383A;
+  --tint-bg:#162A47;--tint-fg:#8CBBFF;--warn-bg:#3A2A12;--warn-fg:#FFB866;
+  --danger-bg:#3B1F1C;--danger-fg:#FF8A7D;--ok-bg:#16301F;--ok-fg:#7BD99A;
+  --chip:#2C2C2E;--chip-fg:#D1D1D6;--field:#2C2C2E;--overlay:rgba(0,0,0,.6);--tabbar:#1C1C1E;--tabsep:#38383A}}
+@media (max-width:870px){:host{position:fixed;inset:0;height:auto}}
+*{box-sizing:border-box}
+button,input,textarea{font-family:inherit;font-size:inherit;color:inherit}
+button{cursor:pointer}
+:focus-visible{outline:3px solid var(--accent);outline-offset:2px;border-radius:8px}
+.app{height:100%;display:flex;flex-direction:column;background:var(--bg);overflow:hidden}
+.scroll{flex:1;min-height:0;overflow-y:auto;-webkit-overflow-scrolling:touch;display:flex;flex-direction:column}
+.scroll>*{flex:none}
+.page{max-width:720px;margin:0 auto;padding:20px 16px 24px;display:flex;flex-direction:column;gap:18px}
+.narrow .page{padding-top:12px}
+.head{display:flex;align-items:center;justify-content:space-between;gap:8px;width:100%;position:sticky;top:0;z-index:3;background:var(--bg);padding:8px 0}
+.head .t{flex:1}
+.head .t{display:flex;flex-direction:column;gap:2px;min-width:0}
+.eyebrow{font-size:13px;font-weight:600;letter-spacing:.04em;color:var(--sub);text-transform:uppercase}
+h1{margin:0;font-size:30px;line-height:36px;font-weight:700;letter-spacing:-.01em}
+h2{margin:0;font-size:20px;font-weight:700}
+.icon-btn{width:44px;height:44px;border:none;background:var(--card);color:var(--accent);border-radius:22px;
+  display:flex;align-items:center;justify-content:center;flex:none;padding:0}
+.back{display:flex;align-items:center;gap:2px;min-height:44px;border:none;background:none;color:var(--accent);
+  font-size:17px;padding:0 4px 0 0;align-self:flex-start}
+.card{background:var(--card);border-radius:16px;padding:14px 16px;display:flex;flex-direction:column;gap:8px}
+.card .lbl{font-size:13px;font-weight:600;color:var(--accent)}
+.card p{margin:0;font-size:15px;line-height:22px;white-space:pre-wrap;overflow-wrap:anywhere}
+.sec{display:flex;flex-direction:column;gap:8px}
+.sec-h{display:flex;justify-content:space-between;align-items:baseline;padding:0 4px}
+.link{border:none;background:none;color:var(--accent);font-size:15px;min-height:44px;padding:0 4px}
+.list{background:var(--card);border-radius:16px;display:flex;flex-direction:column;overflow:hidden}
+.row{display:flex;align-items:center;gap:12px;padding:12px 16px;min-height:56px;border:none;border-bottom:1px solid var(--sep);
+  background:transparent;text-align:left;width:100%}
+.row:last-child{border-bottom:none}
+.dot{width:12px;height:12px;border-radius:6px;background:var(--sub);flex:none}
+.dot.alta{background:#E5484D}.dot.media{background:#F5A524}.dot.bassa{background:#34C759}
+.row .m{flex:1;min-width:0;display:flex;flex-direction:column;gap:1px}
+.row .tt{font-size:16px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.row .ss{font-size:13px;color:var(--sub);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.badge{font-size:12px;font-weight:600;border-radius:8px;padding:4px 8px;background:var(--chip);color:var(--chip-fg);white-space:nowrap}
+.badge.warn{background:var(--warn-bg);color:var(--warn-fg)}
+.badge.danger{background:var(--danger-bg);color:var(--danger-fg)}
+.badge.ok{background:var(--ok-bg);color:var(--ok-fg)}
+.badge.tint{background:var(--tint-bg);color:var(--tint-fg)}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.seg{display:flex;gap:6px;overflow-x:auto;padding-bottom:2px}
+.pill{min-height:44px;padding:0 16px;border:none;border-radius:22px;background:var(--chip);color:var(--chip-fg);font-size:14px;font-weight:600;white-space:nowrap}
+.pill[aria-pressed="true"]{background:var(--accent);color:#fff}
+.search{min-height:44px;border:none;border-radius:12px;background:var(--card);padding:0 14px;font-size:16px;width:100%}
+.btns{display:flex;flex-direction:column;gap:8px}
+.btn-row{display:grid;grid-template-columns:repeat(auto-fit,minmax(110px,1fr));gap:8px}
+.btn{min-height:44px;border:none;border-radius:12px;padding:0 14px;font-size:15px;font-weight:600;background:var(--tint-bg);color:var(--tint-fg)}
+.btn.primary{background:var(--accent);color:#fff}
+.btn.danger{background:var(--danger-bg);color:var(--danger-fg)}
+.btn.plain{background:transparent;border:1.5px solid var(--tabsep);color:var(--text)}
+.btn[disabled]{opacity:.5;cursor:default}
+.note{font-size:13px;color:var(--sub);line-height:18px}
+.msg{font-size:15px;color:var(--sub);text-align:center;padding:24px 8px;line-height:22px}
+.msg.err{color:var(--danger-fg)}
+.spin{display:flex;justify-content:center;padding:24px}
+.spin i{width:24px;height:24px;border-radius:50%;border:3px solid var(--sep);border-top-color:var(--accent);animation:r 1s linear infinite}
+@keyframes r{to{transform:rotate(360deg)}}
+@media (prefers-reduced-motion: reduce){.spin i{animation:none}}
+.body{margin:0;font:14px/21px inherit;white-space:pre-wrap;overflow-wrap:anywhere;max-height:300px;overflow:auto;color:var(--text)}
+.kv{font-size:13px;color:var(--sub);overflow-wrap:anywhere}
+.field{width:100%;min-height:44px;border:none;border-radius:12px;background:var(--field);padding:10px 12px;font-size:16px;resize:vertical}
+.tabbar{flex:none;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px;background:var(--tabbar);
+  border-top:1px solid var(--tabsep);padding:8px 8px calc(8px + env(safe-area-inset-bottom,0px))}
+.tab{min-height:44px;border:none;background:none;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;
+  font-size:11px;font-weight:500;color:var(--sub)}
+.tab[aria-current="page"]{color:var(--accent);font-weight:600}
+.day{display:flex;flex-direction:column;gap:6px}
+.day h3{margin:0;font-size:15px;font-weight:700;padding:0 4px}
+.ev{display:flex;gap:10px;padding:10px 16px;border-bottom:1px solid var(--sep);align-items:flex-start}
+.ev:last-child{border-bottom:none}
+.ev .h{width:52px;flex:none;font-size:13px;color:var(--sub);padding-top:2px}
+.ev .m{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px;overflow-wrap:anywhere}
+.scroll>.chat{flex:1 1 auto;min-height:0;display:flex;flex-direction:column;overflow:hidden}
+.chat .log{flex:1;min-height:0;overflow-y:auto}
+.bubbles{max-width:720px;margin:0 auto;padding:16px;display:flex;flex-direction:column;gap:8px}
+.b{max-width:82%;padding:10px 14px;border-radius:18px;font-size:16px;line-height:22px;white-space:pre-wrap;overflow-wrap:anywhere}
+.b.me{align-self:flex-end;background:var(--accent);color:#fff;border-bottom-right-radius:6px}
+.b.ai{align-self:flex-start;background:var(--card);border-bottom-left-radius:6px}
+.composer{flex:none;max-width:720px;width:100%;margin:0 auto;display:flex;gap:8px;padding:8px 16px 12px;background:var(--bg)}
+.btn-row{position:sticky;bottom:0;background:var(--card);padding:8px 0;z-index:2}
+.btns{position:sticky;bottom:0;background:var(--bg);padding:8px 0;z-index:2}
+.composer .field{flex:1;min-height:44px;resize:none}
+.sw-row{display:flex;align-items:center;gap:12px;padding:12px 16px;min-height:56px;border-bottom:1px solid var(--sep)}
+.sw-row:last-child{border-bottom:none}
+.sw-row .m{flex:1;min-width:0}
+.sw-row .tt{font-size:16px;font-weight:500}
+.sw-row .ss{font-size:13px;line-height:18px;color:var(--sub)}
+.sw{width:51px;height:31px;border-radius:16px;border:none;background:#D1D1D6;position:relative;flex:none;padding:0}
+.sw::after{content:"";position:absolute;top:2px;left:2px;width:27px;height:27px;border-radius:50%;background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.3);transition:left .15s}
+.sw[aria-checked="true"]{background:#34C759}
+.sw[aria-checked="true"]::after{left:22px}
+.sw[disabled]{opacity:.5}
+.modal{position:absolute;inset:0;background:var(--overlay);display:flex;align-items:flex-end;justify-content:center;z-index:10}
+.sheet{background:var(--card);width:100%;max-width:520px;border-radius:20px 20px 0 0;padding:20px 16px calc(16px + env(safe-area-inset-bottom,0px));
+  display:flex;flex-direction:column;gap:12px}
+@media (min-width:700px){.modal{align-items:center}.sheet{border-radius:20px}}
+.sheet h2{font-size:19px}
+.sheet p{margin:0;font-size:15px;line-height:22px;color:var(--text)}
+.toast{position:absolute;left:50%;bottom:100px;transform:translateX(-50%);background:#1C1C1E;color:#fff;border-radius:14px;
+  padding:10px 16px;font-size:14px;max-width:90%;z-index:20;text-align:center}
+`;
+
+/* ---- Pannello --------------------------------------------------------- */
+class AssistentePanel extends HTMLElement {
+  constructor() {
+    super();
+    this._hass = null;
+    this._narrow = false;
+    this._tab = "oggi";
+    this._filtro = "aperte";
+    this._q = "";
+    this._detailId = null;
+    this._showSettings = false;
+    this._pending = new Map();
+    this._subscribing = null;
+    this._reqSeq = 0;
+    this._chat = [];
+    this._chatId = null;
+    this._gen = 0; // evita aggiornamenti di schermate ormai chiuse
+    this._built = false;
+    this.attachShadow({ mode: "open" });
+  }
+
+  set hass(v) {
+    const prima = this._hass;
+    this._hass = v;
+    if (!this._built) {
+      this._built = true;
+      this._build();
+      this._go(this._tab);
+    }
+    void prima;
+  }
+  get hass() { return this._hass; }
+  set narrow(v) { this._narrow = !!v; if (this._app) this._app.classList.toggle("narrow", this._narrow); }
+  get narrow() { return this._narrow; }
+  set panel(v) { this._panelCfg = v; }
+  get panel() { return this._panelCfg; }
+
+  disconnectedCallback() {
+    if (this._unsub) { try { this._unsub(); } catch (e) { /* niente */ } this._unsub = null; }
+    this._subscribing = null;
+  }
+
+  /* -- backend ---------------------------------------------------------- */
+  _ensureSub() {
+    if (this._subscribing) return this._subscribing;
+    this._subscribing = Promise.resolve(
+      this._hass.connection.subscribeEvents((ev) => this._onReply(ev), CONFIG.REPLY_EVENT)
+    ).then((u) => { this._unsub = u; }, (e) => { this._subscribing = null; throw e; });
+    return this._subscribing;
+  }
+
+  _onReply(ev) {
+    const d = (ev && ev.data) || {};
+    const p = this._pending.get(d.req_id);
+    if (!p) return;
+    this._pending.delete(d.req_id);
+    clearTimeout(p.timer);
+    if (d.ok === false || d.error) {
+      p.reject(new Error(typeof d.error === "string" && d.error ? d.error : "Qualcosa non ha funzionato."));
+    } else {
+      p.resolve(d.data !== undefined ? d.data : d.result !== undefined ? d.result : {});
+    }
+  }
+
+  call(cmd, args) {
+    return this._ensureSub().then(() => new Promise((resolve, reject) => {
+      this._reqSeq += 1;
+      const req_id = "p" + Date.now().toString(36) + this._reqSeq + Math.random().toString(36).slice(2, 6);
+      const timer = setTimeout(() => {
+        this._pending.delete(req_id);
+        reject(new Error("L'assistente non risponde. Controlla che AppDaemon sia acceso e riprova."));
+      }, CONFIG.TIMEOUT_MS);
+      this._pending.set(req_id, { resolve, reject, timer });
+      this._hass.callWS({ type: "fire_event", event_type: CONFIG.CMD_EVENT,
+        event_data: { req_id, cmd, args: args || {} } }).catch((e) => {
+        if (this._pending.has(req_id)) {
+          this._pending.delete(req_id);
+          clearTimeout(timer);
+          reject(new Error("Non riesco a contattare Home Assistant."));
+        }
+        void e;
+      });
+    }));
+  }
+
+  /* -- struttura -------------------------------------------------------- */
+  _build() {
+    const root = this.shadowRoot;
+    clear(root);
+    const style = document.createElement("style");
+    style.textContent = CSS;
+    this._content = h("div", { class: "scroll", role: "main" });
+    this._tabbar = h("nav", { class: "tabbar", "aria-label": "Schede" });
+    this._overlay = h("div");
+    this._app = h("div", { class: "app" + (this._narrow ? " narrow" : "") }, this._content, this._tabbar, this._overlay);
+    root.appendChild(style);
+    root.appendChild(this._app);
+    this._drawTabs();
+  }
+
+  _drawTabs() {
+    clear(this._tabbar);
+    const voci = [["oggi", "Oggi"], ["posta", "Posta"], ["agenda", "Agenda"], ["chat", "Chat"]];
+    for (const [id, nome] of voci) {
+      const attivo = !this._showSettings && !this._detailId && this._tab === id;
+      this._tabbar.appendChild(h("button", {
+        class: "tab", "aria-label": nome, "aria-current": attivo ? "page" : null,
+        onclick: () => { this._showSettings = false; this._detailId = null; this._go(id); },
+      }, icon(id), nome));
+    }
+  }
+
+  _go(tab) {
+    this._tab = tab;
+    this._gen += 1;
+    this._drawTabs();
+    clear(this._content);
+    this._content.scrollTop = 0;
+    if (this._showSettings) return this._viewImpostazioni();
+    if (this._detailId !== null) return this._viewDettaglio(this._detailId);
+    if (tab === "oggi") this._viewOggi();
+    else if (tab === "posta") this._viewPosta();
+    else if (tab === "agenda") this._viewAgenda();
+    else this._viewChat();
+  }
+
+  _apriDettaglio(id) { this._detailId = id; this._showSettings = false; this._go(this._tab); }
+  _chiudiDettaglio() { this._detailId = null; this._go(this._tab); }
+  _apriImpostazioni() { this._showSettings = true; this._detailId = null; this._go(this._tab); }
+
+  /* -- pezzi comuni ----------------------------------------------------- */
+  _head(eyebrow, titolo, conImpostazioni) {
+    return h("header", { class: "head" },
+      h("div", { class: "t" }, eyebrow ? h("div", { class: "eyebrow", text: eyebrow }) : null, h("h1", { text: titolo })),
+      conImpostazioni ? h("button", { class: "icon-btn", "aria-label": "Impostazioni", onclick: () => this._apriImpostazioni() }, icon("impostazioni", 22)) : null);
+  }
+
+  _spinner() { return h("div", { class: "spin", role: "status", "aria-label": "Caricamento" }, h("i")); }
+  _msg(testo, errore) { return h("div", { class: "msg" + (errore ? " err" : ""), role: errore ? "alert" : null, text: testo }); }
+
+  /* Carica dati dentro un contenitore, con caricamento / errore / vuoto. */
+  _carica(box, fn, disegna) {
+    const gen = this._gen;
+    clear(box);
+    box.appendChild(this._spinner());
+    return fn().then((dati) => {
+      if (gen !== this._gen) return;
+      clear(box);
+      disegna(dati, box);
+    }, (e) => {
+      if (gen !== this._gen) return;
+      clear(box);
+      box.appendChild(this._msg(e.message, true));
+      box.appendChild(h("button", { class: "btn plain", onclick: () => this._carica(box, fn, disegna) }, "Riprova"));
+    });
+  }
+
+  _toast(testo) {
+    const t = h("div", { class: "toast", role: "status", text: testo });
+    this._overlay.appendChild(t);
+    setTimeout(() => { if (t.parentNode) t.parentNode.removeChild(t); }, 3200);
+  }
+
+  /* Conferma esplicita: nessuna azione parte senza un tocco su "Conferma". */
+  _conferma({ titolo, testo, dettagli, conferma, pericolo }) {
+    const text = testo;
+    return new Promise((resolve) => {
+      const chiudi = (v) => { clear(this._overlay); resolve(v); };
+      const annulla = h("button", { class: "btn plain", onclick: () => chiudi(false) }, "Annulla");
+      const ok = h("button", { class: "btn " + (pericolo ? "danger" : "primary"), onclick: () => chiudi(true) }, conferma);
+      const sheet = h("div", { class: "sheet", role: "alertdialog", "aria-modal": "true", "aria-label": titolo },
+        h("h2", { text: titolo }), h("p", { text }),
+        (dettagli || []).map((d) => h("div", { class: "kv", text: d })),
+        h("div", { class: "btn-row" }, annulla, ok));
+      clear(this._overlay);
+      this._overlay.appendChild(h("div", { class: "modal", onclick: (ev) => { if (ev.target === ev.currentTarget) chiudi(false); } }, sheet));
+      annulla.focus();
+    });
+  }
+
+  _riga(card, onApri) {
+    const g = giorniA(card.scadenza);
+    let badge = null;
+    if (card.scadenza) {
+      const cls = g !== null && g < 0 ? "danger" : g !== null && g <= 7 ? "warn" : "";
+      badge = h("span", { class: "badge " + cls, text: dataBreve(card.scadenza) });
+    }
+    const sotto = [card.mittente, card.ricevuta ? dataBreve(card.ricevuta) : null,
+      card.importo !== null && card.importo !== undefined && card.importo !== "" ? euro(card.importo) : null].filter(Boolean).join(" · ");
+    return h("button", { class: "row", "aria-label": "Apri la pratica " + (card.titolo || ""), onclick: onApri },
+      h("span", { class: "dot " + (card.priorita || ""), "aria-hidden": "true" }),
+      h("span", { class: "m" }, h("span", { class: "tt", text: card.titolo || "(senza titolo)" }), h("span", { class: "ss", text: sotto })),
+      card.ha_bozza ? h("span", { class: "badge tint", text: "Bozza" }) : null,
+      badge);
+  }
+
+  /* -- Oggi ------------------------------------------------------------- */
+  _viewOggi() {
+    const box = h("div", { class: "page" });
+    this._content.appendChild(box);
+    this._carica(box,
+      () => Promise.all([this.call("today"), this.call("status").catch(() => null)]),
+      ([t, st], b) => {
+        t = t || {};
+        b.appendChild(this._head(dataLunga(t.data), (t.saluto_ora || "Ciao") + (t.nome ? ", " + t.nome : ""), true));
+        if (st && st.outlook_collegato === false) {
+          b.appendChild(h("div", { class: "card", role: "status" }, h("div", { class: "lbl", text: "Outlook non collegato" }),
+            h("p", { text: "Finché non lo colleghi non leggo la posta. Controlla la notifica con il codice sull'iPhone." })));
+        }
+        if (t.briefing && (t.briefing.text || t.briefing.title)) {
+          b.appendChild(h("section", { class: "card" }, h("div", { class: "lbl", text: t.briefing.title || "Briefing" }), h("p", { text: t.briefing.text || "" })));
+        }
+        if (t.bozze_pronte) {
+          b.appendChild(h("button", { class: "btn", onclick: () => { this._filtro = "aperte"; this._go("posta"); } },
+            t.bozze_pronte === 1 ? "C'è 1 bozza da confermare" : "Ci sono " + t.bozze_pronte + " bozze da confermare"));
+        }
+        const urgenti = t.urgenti || [];
+        const scadenze = t.scadenze || [];
+        b.appendChild(h("section", { class: "sec" },
+          h("div", { class: "sec-h" }, h("h2", { text: "Da fare" }), h("button", { class: "link", onclick: () => this._go("posta") }, "Tutte")),
+          urgenti.length ? h("div", { class: "list" }, urgenti.map((c) => this._riga(c, () => this._apriDettaglio(c.id)))) : this._msg("Niente di urgente oggi.")));
+        if (scadenze.length) {
+          b.appendChild(h("section", { class: "sec" }, h("div", { class: "sec-h" }, h("h2", { text: "Scadenze" })),
+            h("div", { class: "list" }, scadenze.map((c) => this._riga(c, () => this._apriDettaglio(c.id))))));
+        }
+      });
+  }
+
+  /* -- Posta ------------------------------------------------------------ */
+  _viewPosta() {
+    const page = h("div", { class: "page" });
+    const lista = h("div");
+    const filtri = [["aperte", "Aperte"], ["in_attesa", "In attesa"], ["chiuse", "Chiuse"], ["tutte", "Tutte"]];
+    const seg = h("div", { class: "seg", role: "group", "aria-label": "Filtro pratiche" });
+    const disegnaSeg = () => {
+      clear(seg);
+      for (const [id, nome] of filtri) {
+        seg.appendChild(h("button", { class: "pill", "aria-pressed": this._filtro === id ? "true" : "false",
+          onclick: () => { this._filtro = id; disegnaSeg(); carica(); } }, nome));
+      }
+    };
+    const carica = () => this._carica(lista,
+      () => this.call("pratiche", { filtro: this._filtro, q: this._q, limit: 50 }),
+      (r, b) => {
+        const el = listaDa(r);
+        if (!el.length) { b.appendChild(this._msg(this._q ? "Nessuna pratica corrisponde alla ricerca." : "Nessuna pratica qui. Bene così.")); return; }
+        b.appendChild(h("div", { class: "list" }, el.map((c) => this._riga(c, () => this._apriDettaglio(c.id)))));
+      });
+    let timer = null;
+    const cerca = h("input", { class: "search", type: "search", placeholder: "Cerca nelle pratiche", "aria-label": "Cerca nelle pratiche", value: this._q });
+    cerca.value = this._q;
+    cerca.addEventListener("input", () => {
+      clearTimeout(timer);
+      timer = setTimeout(() => { this._q = cerca.value.trim(); carica(); }, 300);
+    });
+    disegnaSeg();
+    page.appendChild(this._head(null, "Posta", true));
+    page.appendChild(cerca);
+    page.appendChild(seg);
+    page.appendChild(lista);
+    this._content.appendChild(page);
+    carica();
+  }
+
+  /* -- Dettaglio pratica ------------------------------------------------ */
+  _viewDettaglio(id) {
+    const box = h("div", { class: "page" });
+    this._content.appendChild(box);
+    const ricarica = () => this._carica(box, () => this.call("pratica", { id }), (p, b) => this._disegnaPratica(p || {}, b, id, ricarica));
+    ricarica();
+  }
+
+  _azione(btn, fn, okMsg, dopo) {
+    btn.disabled = true;
+    return fn().then(() => { if (okMsg) this._toast(okMsg); if (dopo) dopo(); },
+      (e) => { btn.disabled = false; this._toast(e.message); });
+  }
+
+  _disegnaPratica(p, b, id, ricarica) {
+    const c = p.card || {};
+    const m = p.messaggio || {};
+    b.appendChild(h("button", { class: "back", "aria-label": "Torna all'elenco", onclick: () => this._chiudiDettaglio() }, icon("indietro", 22), "Indietro"));
+    b.appendChild(h("header", { class: "head" }, h("div", { class: "t" }, h("div", { class: "eyebrow", text: c.stato ? c.stato.replace("_", " ") : "Pratica" }), h("h1", { text: c.titolo || "(senza titolo)" }))));
+    const chips = h("div", { class: "chips" });
+    if (c.scadenza) chips.appendChild(h("span", { class: "badge warn", text: "Scadenza " + dataBreve(c.scadenza) }));
+    if (c.importo !== null && c.importo !== undefined && c.importo !== "") chips.appendChild(h("span", { class: "badge", text: euro(c.importo) }));
+    if (c.priorita) chips.appendChild(h("span", { class: "badge", text: "Priorità " + c.priorita }));
+    if (c.richiede_risposta) chips.appendChild(h("span", { class: "badge tint", text: "Chiede una risposta" }));
+    if (chips.firstChild) b.appendChild(chips);
+    if (c.azione) b.appendChild(h("div", { class: "card" }, h("div", { class: "lbl", text: "Cosa serve" }), h("p", { text: c.azione })));
+
+    b.appendChild(h("section", { class: "card", "aria-label": "Email originale" },
+      h("div", { class: "lbl", text: "Email originale" }),
+      h("div", { class: "kv", text: "Da: " + (m.da || "") + (m.da_addr ? " <" + m.da_addr + ">" : "") }),
+      h("div", { class: "kv", text: "Oggetto: " + (m.oggetto || "") }),
+      m.ricevuto ? h("div", { class: "kv", text: "Ricevuta: " + dataBreve(m.ricevuto) }) : null,
+      h("pre", { class: "body", text: m.corpo || "(corpo non disponibile)" })));
+
+    const pronte = (p.bozze || []).filter((x) => x.stato === "pronta" || x.stato === "notificata");
+    for (const bz of pronte) b.appendChild(this._cardBozza(bz, m, id, ricarica));
+
+    const az = h("div", { class: "btns" });
+    const ev = p.evento;
+    const evStato = ev && typeof ev === "object" ? ev.stato : ev;
+    if (c.scadenza && (evStato === undefined || evStato === null || evStato === 0 || evStato === 1)) {
+      const aggiungi = h("button", { class: "btn" }, "Aggiungi al calendario");
+      const ignora = h("button", { class: "btn plain" }, "Ignora la scadenza");
+      aggiungi.addEventListener("click", () => this._azione(aggiungi, () => this.call("evento", { id, azione: "add" }), "Aggiunta al calendario.", ricarica));
+      ignora.addEventListener("click", () => this._azione(ignora, () => this.call("evento", { id, azione: "ignore" }), "Ok, niente evento.", ricarica));
+      az.appendChild(h("div", { class: "btn-row" }, aggiungi, ignora));
+    }
+    const sposta = h("button", { class: "btn" }, p.cartella_proposta ? "Sposta in " + p.cartella_proposta : "Proponi una cartella");
+    sposta.addEventListener("click", async () => {
+      let cartella = p.cartella_proposta;
+      if (!cartella) {
+        sposta.disabled = true;
+        try {
+          const r = await this.call("sposta_proponi", { id });
+          cartella = r && (r.cartella || r.cartella_proposta);
+        } catch (e) { sposta.disabled = false; this._toast(e.message); return; }
+        sposta.disabled = false;
+        if (!cartella) { this._toast("Non ho una cartella da proporre per questa pratica."); return; }
+      }
+      const si = await this._conferma({ titolo: "Spostare l'email?", pericolo: false, conferma: "Sposta",
+        testo: "L'email e le risposte collegate vanno nella cartella «" + cartella + "» di Outlook. Si può recuperare da Outlook in qualsiasi momento.",
+        dettagli: ["Pratica: " + (c.titolo || ""), "Cartella: " + cartella] });
+      if (si) this._azione(sposta, () => this.call("sposta", { id, cartella, conferma: true }), "Email spostata.", ricarica);
+    });
+    const cestina = h("button", { class: "btn danger" }, "Sposta nel cestino");
+    cestina.addEventListener("click", async () => {
+      const si = await this._conferma({ titolo: "Spostare nel cestino?", pericolo: true, conferma: "Sposta nel cestino",
+        testo: "L'email va in «Posta eliminata» di Outlook. Non viene cancellata per sempre: la puoi recuperare da Outlook.",
+        dettagli: ["Pratica: " + (c.titolo || ""), "Da: " + (m.da || "")] });
+      if (si) this._azione(cestina, () => this.call("cestina", { id, conferma: true }), "Email nel cestino.", () => this._chiudiDettaglio());
+    });
+    az.appendChild(h("div", { class: "btn-row" }, sposta, cestina));
+    if (c.stato !== "chiusa") {
+      const chiudi = h("button", { class: "btn plain" }, "Chiudi la pratica");
+      chiudi.addEventListener("click", () => this._azione(chiudi, () => this.call("chiudi", { id }), "Pratica chiusa.", () => this._chiudiDettaglio()));
+      az.appendChild(chiudi);
+    }
+    b.appendChild(az);
+  }
+
+  _cardBozza(bz, m, id, ricarica) {
+    const istr = h("textarea", { class: "field", rows: "2", placeholder: "Cosa vuoi cambiare? Es. più breve, dai del lei", "aria-label": "Istruzione per modificare la bozza" });
+    const invia = h("button", { class: "btn primary" }, "Invia");
+    const modifica = h("button", { class: "btn" }, "Modifica");
+    const scarta = h("button", { class: "btn danger" }, "Scarta");
+    invia.addEventListener("click", async () => {
+      const si = await this._conferma({ titolo: "Inviare la risposta?", pericolo: false, conferma: "Invia",
+        testo: "La risposta parte da Outlook a " + (m.da_addr || m.da || "il mittente") + ". Non si può annullare.", dettagli: [bz.testo || ""] });
+      if (si) this._azione(invia, () => this.call("bozza", { id: bz.id, azione: "send" }), "Risposta inviata.", ricarica);
+    });
+    modifica.addEventListener("click", () => {
+      const t = istr.value.trim();
+      if (!t) { this._toast("Scrivimi cosa cambiare."); istr.focus(); return; }
+      this._azione(modifica, () => this.call("bozza", { id: bz.id, azione: "edit", istruzione: t }), "Ho rifatto la bozza.", ricarica);
+    });
+    scarta.addEventListener("click", () => this._azione(scarta, () => this.call("bozza", { id: bz.id, azione: "discard" }), "Bozza scartata.", ricarica));
+    return h("section", { class: "card", "aria-label": "Bozza di risposta" },
+      h("div", { class: "lbl", text: "Bozza di risposta" }), h("p", { text: bz.testo || "" }),
+      h("div", { class: "note", text: "Parte da Outlook solo dopo il tuo tocco su Invia." }),
+      istr, h("div", { class: "btn-row" }, invia, modifica, scarta));
+  }
+
+  /* -- Agenda ----------------------------------------------------------- */
+  _viewAgenda() {
+    const box = h("div", { class: "page" });
+    this._content.appendChild(box);
+    box.appendChild(this._head(null, "Agenda", true));
+    const corpo = h("div");
+    box.appendChild(corpo);
+    this._carica(corpo, () => this._datiAgenda(), (d, b) => this._disegnaAgenda(d, b));
+  }
+
+  async _datiAgenda() {
+    const ora = new Date();
+    const inizio = new Date(ora.getFullYear(), ora.getMonth(), ora.getDate());
+    const fine = new Date(inizio.getTime() + CONFIG.AGENDA_DAYS * 86400000);
+    const iso = (d) => giornoChiave(d) + "T" + oraBreve(d) + ":00";
+    const cal = (CONFIG.CALENDAR_MAIN ? [CONFIG.CALENDAR_MAIN] : []).concat(CONFIG.OTHER_CALENDARS);
+    let risp;
+    try {
+      risp = await this._hass.callWS({ type: "call_service", domain: "calendar", service: "get_events",
+        target: { entity_id: cal }, service_data: { start_date_time: iso(inizio), end_date_time: iso(fine) }, return_response: true });
+    } catch (e) { throw new Error("Non riesco a leggere i calendari."); }
+    const per = (risp && risp.response) || {};
+    const eventi = [];
+    for (const entita of cal) {
+      const lista = (per[entita] && per[entita].events) || [];
+      for (const e of lista) {
+        const tuttoGiorno = typeof e.start === "string" && e.start.length <= 10;
+        const s = parseData(e.start), f = parseData(e.end);
+        if (!s) continue;
+        eventi.push({ titolo: e.summary || "(senza titolo)", s, f, tuttoGiorno, altri: entita !== CONFIG.CALENDAR_MAIN, cal: entita });
+      }
+    }
+    let scadenze = [];
+    try { scadenze = listaDa(await this.call("pratiche", { filtro: "aperte", q: "", limit: 100 })).filter((c) => c.scadenza); } catch (e) { /* l'agenda resta utile anche senza */ }
+    return { eventi, scadenze, inizio };
+  }
+
+  _disegnaAgenda(d, b) {
+    const giorni = new Map();
+    const voce = (k) => { if (!giorni.has(k)) giorni.set(k, { eventi: [], scadenze: [] }); return giorni.get(k); };
+    for (const e of d.eventi) voce(giornoChiave(e.s)).eventi.push(e);
+    for (const s of d.scadenze) { const dt = parseData(s.scadenza); if (dt) voce(giornoChiave(dt)).scadenze.push(s); }
+    const chiavi = Array.from(giorni.keys()).sort();
+    if (!chiavi.length) { b.appendChild(this._msg("Niente in agenda nei prossimi " + CONFIG.AGENDA_DAYS + " giorni.")); return; }
+    b.appendChild(h("div", { class: "note", text: "I calendari degli altri sono solo in lettura e servono a segnalare conflitti." }));
+    for (const k of chiavi) {
+      const g = giorni.get(k);
+      g.eventi.sort((a, c) => a.s - c.s);
+      const nAltri = g.eventi.filter((e) => e.altri).length;
+      const righe = [];
+      for (const s of g.scadenze) {
+        righe.push(h("button", { class: "ev", style: null, "aria-label": "Apri la pratica " + (s.titolo || ""), onclick: () => this._apriDettaglio(s.id) },
+          h("span", { class: "h", text: "Scade" }),
+          h("span", { class: "m" }, h("span", { class: "tt", text: s.titolo || "" }),
+            g.eventi.length ? h("span", { class: "badge warn", text: "Stesso giorno di " + g.eventi.length + (g.eventi.length === 1 ? " impegno" : " impegni") }) : null)));
+      }
+      g.eventi.forEach((e, i) => {
+        let sovr = null;
+        if (!e.tuttoGiorno) {
+          for (let j = 0; j < g.eventi.length; j++) {
+            const o = g.eventi[j];
+            if (j === i || o.tuttoGiorno || o.altri === e.altri) continue;
+            if (o.s < (e.f || e.s) && e.s < (o.f || o.s)) { sovr = o.titolo; break; }
+          }
+        }
+        righe.push(h("div", { class: "ev" },
+          h("span", { class: "h", text: e.tuttoGiorno ? "Tutto il giorno" : oraBreve(e.s) }),
+          h("span", { class: "m" }, h("span", { class: "tt", text: e.titolo }),
+            e.altri ? h("span", { class: "badge", text: "altri" }) : null,
+            sovr ? h("span", { class: "badge danger", text: "Si sovrappone a: " + sovr }) : null)));
+      });
+      void nAltri;
+      b.appendChild(h("section", { class: "day" }, h("h3", { text: dataLunga(k) }), h("div", { class: "list" }, righe)));
+    }
+  }
+
+  /* -- Chat ------------------------------------------------------------- */
+  _viewChat() {
+    const log = h("div", { class: "log", role: "log", "aria-live": "polite" });
+    const bolle = h("div", { class: "bubbles" });
+    log.appendChild(bolle);
+    const campo = h("textarea", { class: "field", rows: "1", placeholder: "Scrivi all'assistente", "aria-label": "Messaggio per l'assistente" });
+    const invia = h("button", { class: "btn primary", "aria-label": "Invia il messaggio" }, icon("invia", 20));
+    invia.style.width = "52px";
+    const disegna = () => {
+      clear(bolle);
+      if (!this._chat.length) bolle.appendChild(this._msg("Chiedimi cosa hai in sospeso, di spostare un appuntamento o di ricordarti qualcosa."));
+      for (const m of this._chat) bolle.appendChild(h("div", { class: "b " + (m.da === "io" ? "me" : "ai"), text: m.testo, role: m.errore ? "alert" : null }));
+      if (this._scrivendo) bolle.appendChild(h("div", { class: "b ai", role: "status", text: "Sta scrivendo…" }));
+      log.scrollTop = log.scrollHeight;
+    };
+    const manda = async () => {
+      const t = campo.value.trim();
+      if (!t || this._scrivendo) return;
+      campo.value = "";
+      this._chat.push({ da: "io", testo: t });
+      this._scrivendo = true;
+      invia.disabled = true;
+      disegna();
+      try {
+        const msg = { type: "conversation/process", text: t, language: "it" };
+        if (CONFIG.AGENT_ID) msg.agent_id = CONFIG.AGENT_ID;
+        if (this._chatId) msg.conversation_id = this._chatId;
+        const r = await this._hass.callWS(msg);
+        this._chatId = (r && r.conversation_id) || this._chatId;
+        const parlato = r && r.response && r.response.speech && r.response.speech.plain && r.response.speech.plain.speech;
+        this._chat.push({ da: "ai", testo: parlato || "Non ho una risposta per questo." });
+      } catch (e) {
+        this._chat.push({ da: "ai", errore: true, testo: "Non riesco a rispondere adesso. Riprova tra un attimo." });
+      }
+      this._scrivendo = false;
+      invia.disabled = false;
+      if (this._tab === "chat" && !this._detailId && !this._showSettings) disegna();
+    };
+    invia.addEventListener("click", manda);
+    campo.addEventListener("keydown", (ev) => { if (ev.key === "Enter" && !ev.shiftKey) { ev.preventDefault(); manda(); } });
+    this._content.appendChild(h("div", { class: "chat" },
+      h("div", { class: "page", style: null }, this._head(null, "Chat", true)), log, h("div", { class: "composer" }, campo, invia)));
+    disegna();
+  }
+
+  /* -- Impostazioni ----------------------------------------------------- */
+  _viewImpostazioni() {
+    const box = h("div", { class: "page" });
+    this._content.appendChild(box);
+    box.appendChild(h("button", { class: "back", "aria-label": "Torna indietro", onclick: () => { this._showSettings = false; this._go(this._tab); } }, icon("indietro", 22), "Indietro"));
+    box.appendChild(h("header", { class: "head" }, h("div", { class: "t" }, h("h1", { text: "Impostazioni" }))));
+    const corpo = h("div", { class: "page", style: null });
+    box.appendChild(corpo);
+    this._carica(corpo, () => Promise.all([this.call("settings_get"), this.call("servizio_stato").catch(() => [])]),
+      ([s, serv], b) => this._disegnaImpostazioni(s || {}, serv, b));
+  }
+
+  _disegnaImpostazioni(s, serv, b) {
+    const voci = [
+      ["Posta", [
+        ["auto_move", "Sposta da sola le pratiche chiuse", "Spento: ti chiedo conferma per ogni spostamento. Resta recuperabile da Outlook."],
+        ["bozze", "Proponi bozze di risposta", "Partono solo dopo il tuo tocco su Invia."]]],
+      ["Notifiche", [
+        ["briefing", "Briefing del mattino", "7:30 da lunedì a giovedì, 8:30 il venerdì, 9:00 nel fine settimana."],
+        ["promemoria", "Promemoria sulle pratiche aperte", "A intervalli crescenti, mai dalle 22 alle 7:30."]]],
+      ["Privacy", [
+        ["usa_ia", "Usa l'IA per le bozze", "Il testo esce ripulito da nomi, numeri e indirizzi."],
+        ["impara_inviata", "Impara dalla posta inviata", "Solo in locale sul Raspberry, senza IA esterna."]]],
+    ];
+    const att = h("div", { class: "note", role: "note", text: "Attenzione: se lo accendi, sposto da sola le email delle pratiche chiuse. Ti lascio un riepilogo nel briefing e puoi sempre recuperarle da Outlook." });
+    att.hidden = !s.auto_move;
+    for (const [titolo, righe] of voci) {
+      const lista = h("div", { class: "list" });
+      for (const [chiave, nome, desc] of righe) {
+        const sw = h("button", { class: "sw", role: "switch", "aria-checked": s[chiave] ? "true" : "false", "aria-label": nome });
+        sw.addEventListener("click", async () => {
+          const nuovo = sw.getAttribute("aria-checked") !== "true";
+          if (chiave === "auto_move" && nuovo) {
+            const si = await this._conferma({ titolo: "Attivare lo spostamento automatico?", pericolo: false, conferma: "Attiva",
+              testo: "Da ora sposto da sola le email delle pratiche chiuse nelle cartelle che ti avevo proposto. Non cancello niente e puoi recuperare tutto da Outlook." });
+            if (!si) return;
+          }
+          sw.disabled = true;
+          try {
+            await this.call("settings_set", { key: chiave, value: nuovo });
+            sw.setAttribute("aria-checked", nuovo ? "true" : "false");
+            if (chiave === "auto_move") att.hidden = !nuovo;
+          } catch (e) { this._toast(e.message); }
+          sw.disabled = false;
+        });
+        lista.appendChild(h("div", { class: "sw-row" }, h("div", { class: "m" }, h("div", { class: "tt", text: nome }), h("div", { class: "ss", text: desc })), sw));
+      }
+      b.appendChild(h("section", { class: "sec" }, h("div", { class: "eyebrow", text: titolo }), lista));
+      if (titolo === "Posta") b.appendChild(att);
+    }
+    const coll = h("div", { class: "list" });
+    const elenco = Array.isArray(serv) ? serv : [];
+    if (!elenco.length) coll.appendChild(this._msg("Stato dei collegamenti non disponibile."));
+    for (const x of elenco) {
+      const ok = /^(ok|collegato|attivo|connesso)$/i.test(String(x.stato));
+      coll.appendChild(h("div", { class: "sw-row" }, h("div", { class: "m" }, h("div", { class: "tt", text: x.nome })),
+        h("span", { class: "badge " + (ok ? "ok" : "warn"), text: String(x.stato) })));
+    }
+    b.appendChild(h("section", { class: "sec" }, h("div", { class: "eyebrow", text: "Collegamenti" }), coll,
+      h("div", { class: "note", text: "Password e chiavi non si inseriscono qui. Restano nel file dei segreti di Home Assistant, che modifichi solo tu." })));
+  }
+}
+
+if (!customElements.get("assistente-panel")) customElements.define("assistente-panel", AssistentePanel);
