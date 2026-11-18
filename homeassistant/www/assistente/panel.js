@@ -135,7 +135,7 @@ function listaDa(r) {
 
 /* ---- Stili ------------------------------------------------------------ */
 const CSS = `
-:host{display:block;height:100%;
+:host{display:block;height:100vh;height:100dvh;overflow:hidden;
   --bg:#F2F2F7;--card:#FFFFFF;--text:#1C1C1E;--sub:#6C6C70;--accent:#0A60D6;--sep:#E5E5EA;
   --tint-bg:#E6EFFC;--tint-fg:#0A4FAE;--warn-bg:#FFF0DC;--warn-fg:#9A4400;
   --danger-bg:#FBE9E7;--danger-fg:#A52A1E;--ok-bg:#E3F3E7;--ok-fg:#1B6B34;
