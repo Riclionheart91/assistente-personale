@@ -813,6 +813,32 @@ class WalletClient:
         return out
 
 
+# ---------------------------------------------------------------- Splitwise: SOLA LETTURA
+class SplitwiseClient:
+    """API Splitwise con chiave personale (Bearer). Nessuna scrittura da qui."""
+    BASE = "https://secure.splitwise.com/api/v3.0"
+
+    def __init__(self, token: str, http=None):
+        self._token = token
+        self._http = http or _http_default
+
+    def _get(self, path: str, params: dict | None = None) -> dict:
+        q = ("?" + urllib.parse.urlencode(params)) if params else ""
+        st, r = self._http("GET", self.BASE + path + q,
+                           headers={"Authorization": "Bearer " + self._token, "Accept": "application/json"})
+        if st == 429:
+            raise RuntimeError("Splitwise: troppe richieste, riprovo piu' tardi")
+        if st != 200:
+            raise RuntimeError("Splitwise: errore %s" % st)
+        return r
+
+    def friends(self) -> list[dict]:
+        return self._get("/get_friends").get("friends", [])
+
+    def expenses(self, limit: int = 20) -> list[dict]:
+        return self._get("/get_expenses", {"limit": limit}).get("expenses", [])
+
+
 class LLMRouter:
     def __init__(self, providers, db, today=date.today, http_post=None, log=print):
         self.providers = list(providers)

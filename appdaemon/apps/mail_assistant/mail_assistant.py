@@ -104,6 +104,8 @@ class MailAssistant(hass.Hass):
         self._outlook_error = False
         self.assistant.graph = self.graph
         tok = str(self.args.get("wallet_token") or "").strip()
+        stok = str(self.args.get("splitwise_token") or "").strip()
+        self.assistant.splitwise = sources.SplitwiseClient(stok) if (len(stok) >= 20 and not stok.startswith("CHIAVE_")) else None
         self.assistant.wallet = sources.WalletClient(tok) if (len(tok) >= 20 and not tok.startswith("CHIAVE_")) else None
         self.refresh_flags()
         self.listen_event(self.on_action, "mobile_app_notification_action")
@@ -297,6 +299,7 @@ class MailAssistant(hass.Hass):
             except Exception:
                 icloud = "errore"
             self.assistant.flags = {"outlook": outlook, "icloud": icloud, "wallet": "collegato" if self.assistant.wallet else "non_configurato",
+                                    "splitwise": "collegato" if self.assistant.splitwise else "non_configurato",
                                     "ia_attiva": bool(self.llm.providers)}
         except Exception as e:
             self.log("Errore stato servizi: %s" % type(e).__name__)
@@ -394,6 +397,8 @@ class MailAssistant(hass.Hass):
             return self._chat_spese(it)
         if tipo == "condominio":
             return self._chat_condominio()
+        if tipo == "splitwise":
+            return self._chat_splitwise(it)
         if tipo == "riassumi":
             return self._chat_riassumi(it.get("q"))
         if tipo == "chiudi":
@@ -497,6 +502,26 @@ class MailAssistant(hass.Hass):
             return "Nessuna spesa a %s." % nome
         righe = ["%s: %s" % (c["nome"], self._eur(c["importo"])) for c in d["categorie"][:6]]
         return "Spese di %s: %s in %d movimenti.\n%s" % (nome, self._eur(d["totale"]), d["n"], "\n".join(righe))
+
+    def _chat_splitwise(self, it):
+        if it.get("tricount"):
+            return "Tricount non ha un collegamento: per ora lo gestisci a mano."
+        if not self.assistant.splitwise:
+            return "Splitwise non è ancora collegato."
+        r = self.assistant.api("splitwise", {})
+        if not r.get("ok"):
+            return r.get("error") or "Non riesco a leggere Splitwise."
+        d = r["data"]
+        if not d["ti_devono"] and not d["devi"]:
+            return "Su Splitwise sei in pari con tutti."
+        out = []
+        if d["ti_devono"]:
+            out.append("Ti devono %s:\n%s" % (self._eur(d["totale_credito"]),
+                       "\n".join("%s: %s" % (x["nome"], self._eur(x["importo"])) for x in d["ti_devono"][:8])))
+        if d["devi"]:
+            out.append("Devi %s:\n%s" % (self._eur(d["totale_debito"]),
+                       "\n".join("%s: %s" % (x["nome"], self._eur(x["importo"])) for x in d["devi"][:8])))
+        return "\n\n".join(out)
 
     def _chat_condominio(self):
         if not self.assistant.wallet:

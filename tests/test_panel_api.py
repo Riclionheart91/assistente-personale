@@ -411,3 +411,20 @@ class TestCestinaMail(unittest.TestCase):
         self.assertEqual(r['data']['cestinate'], 1)
         self.assertEqual(a.graph.calls, [('trash', 'G3')])
         self.assertFalse([x for x in a.api('mail', {})['data']['mail'] if x['key'] == k])
+
+
+class TestSplitwise(unittest.TestCase):
+    def test_saldi(self):
+        a, _ = make()
+        self.assertFalse(a.api('splitwise', {})['ok'])
+
+        class FS:
+            def friends(self):
+                return [{'first_name': 'Marco', 'last_name': 'R', 'balance': [{'currency_code': 'EUR', 'amount': '25.5'}]},
+                        {'first_name': 'Anna', 'balance': [{'currency_code': 'EUR', 'amount': '-10.0'}]},
+                        {'first_name': 'Zero', 'balance': [{'currency_code': 'EUR', 'amount': '0.0'}]}]
+        a.splitwise = FS()
+        d = a.api('splitwise', {})['data']
+        self.assertEqual((d['totale_credito'], d['totale_debito']), (25.5, 10.0))
+        self.assertEqual(d['ti_devono'][0]['nome'], 'Marco R')
+        self.assertEqual(ac.chat_intent('chi mi deve dei soldi?', NOW)['tipo'], 'splitwise')

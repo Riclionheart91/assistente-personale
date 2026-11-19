@@ -369,6 +369,8 @@ def chat_intent(text, now):
         return {'tipo': 'bozza', 'q': nome}
     if re.search(r'\b(quanto (devo|ho da|c.?e da) pagare|da pagare|importi|quanto devo)\b', t):
         return {'tipo': 'importi'}
+    if re.search(r'\b(splitwise|tricount|chi mi deve|mi devono|devo dei soldi|quanto devo a|debiti|crediti)\b', t):
+        return {'tipo': 'splitwise', 'tricount': 'tricount' in t}
     if re.search(r'\b(rata|condomini\w*|salvadanaio)\b', t) and not re.search(r'\bricord', t):
         return {'tipo': 'condominio'}
     if re.search(r'\b(quanto ho speso|spese|speso|spendo|spendi)\b', t) and not re.search(r'\bricord', t):
@@ -512,6 +514,7 @@ class Assistant:
         # Impostati dal wrapper: client Graph (solo Outlook) e stato dei servizi.
         self.graph = None
         self.wallet = None
+        self.splitwise = None
         self.flags = {}
 
     # ----- impostazioni (pannello)
@@ -1503,6 +1506,33 @@ class Assistant:
         return {'accantonato': accantonato, 'versamento_mensile': mensile,
                 'ultimo_rilascio': ({'data': rilasci[0][0], 'importo': rilasci[0][1]} if rilasci else None),
                 'da_rilasciare': pagate}
+
+    def _api_splitwise(self, args):
+        """Saldi con gli amici. Positivo = ti devono, negativo = devi tu (convenzione Splitwise)."""
+        if getattr(self, 'splitwise', None) is None:
+            return self._err('Splitwise non collegato.')
+        try:
+            amici = self._wallet_cache('splitwise_amici', 1, lambda: self.splitwise.friends())
+        except Exception as e:
+            self.log('splitwise errore: %s' % e)
+            return self._err('Splitwise non raggiungibile adesso.')
+        crediti, debiti = [], []
+        for f in amici:
+            nome = ('%s %s' % (f.get('first_name') or '', f.get('last_name') or '')).strip() or 'Amico'
+            for b in f.get('balance') or []:
+                try:
+                    v = float(b.get('amount'))
+                except (TypeError, ValueError):
+                    continue
+                if abs(v) < 0.005:
+                    continue
+                riga = {'nome': nome, 'importo': round(abs(v), 2), 'valuta': b.get('currency_code') or 'EUR'}
+                (crediti if v > 0 else debiti).append(riga)
+        crediti.sort(key=lambda x: -x['importo'])
+        debiti.sort(key=lambda x: -x['importo'])
+        return self._ok({'ti_devono': crediti, 'devi': debiti,
+                         'totale_credito': round(sum(x['importo'] for x in crediti if x['valuta'] == 'EUR'), 2),
+                         'totale_debito': round(sum(x['importo'] for x in debiti if x['valuta'] == 'EUR'), 2)})
 
     def _api_wallet(self, args):
         if not self._wallet_ok():
