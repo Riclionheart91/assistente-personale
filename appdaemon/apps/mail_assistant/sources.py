@@ -600,30 +600,109 @@ MAX_ALLEGATO_BYTES = 4_000_000
 MAX_ALLEGATI = 4
 
 
+def _zip_xml(dati, nomi, limite=20_000_000):
+    """Testo dei file XML indicati dentro uno zip (docx/xlsx/pptx/odt), senza decomprimere file enormi."""
+    import io
+    import zipfile
+    out = []
+    with zipfile.ZipFile(io.BytesIO(dati)) as z:
+        info = {i.filename: i for i in z.infolist()}
+        for n in nomi(list(info)):
+            if info[n].file_size > limite:
+                continue
+            out.append(z.read(n).decode("utf-8", "replace"))
+    return out
+
+
+def _xml_testo(xml, fine_riga):
+    xml = re.sub(fine_riga, "\n", xml)
+    return html_mod.unescape(re.sub(r"<[^>]+>", " ", xml))
+
+
+def _pdf_testo_semplice(dati: bytes) -> str | None:
+    """Estrazione minima senza librerie: solo PDF con testo normale (non scansioni, non font speciali)."""
+    import zlib
+    pezzi = []
+    for m in re.finditer(rb"stream\r?\n(.*?)\r?\nendstream", dati, re.S):
+        raw = m.group(1)
+        try:
+            raw = zlib.decompress(raw)
+        except Exception:
+            pass
+        if b"BT" not in raw:
+            continue
+        for bt in re.findall(rb"BT(.*?)ET", raw, re.S):
+            riga = []
+            for t in re.finditer(rb"\((?:\\.|[^\\)])*\)|\[(?:.|\n)*?\]\s*TJ|T\*|Td|TD|'", bt):
+                tok = t.group(0)
+                if tok in (b"T*", b"Td", b"TD", b"'"):
+                    riga.append("\n")
+                    continue
+                for sm in re.finditer(rb"\(((?:\\.|[^\\)])*)\)", tok):
+                    v = sm.group(1)
+                    v = re.sub(rb"\\([nrtbf()\\])", lambda x: {b"n": b"\n", b"r": b"", b"t": b" ", b"b": b"", b"f": b""}.get(x.group(1), x.group(1)), v)
+                    riga.append(v.decode("latin-1"))
+            pezzi.append("".join(riga))
+    t = re.sub(r"[ \t]+", " ", "\n".join(pezzi))
+    return t if len(re.sub(r"\s", "", t)) > 20 else None
+
+
 def estrai_testo(nome: str, ctype: str, dati: bytes) -> str | None:
-    """Testo di un allegato, in locale. None se non leggibile (scansione, formato non gestito)."""
+    """Testo di un allegato, in locale. None se non leggibile (scansione, immagine, formato non gestito)."""
     n = (nome or "").lower()
+    ct = (ctype or "").lower()
     try:
-        if n.endswith((".txt", ".csv", ".md", ".log", ".ics")) or (ctype or "").startswith("text/plain"):
+        if n.endswith((".txt", ".csv", ".tsv", ".md", ".log", ".ics", ".json", ".vcf")) or ct.startswith("text/plain"):
             return dati.decode("utf-8", "replace")
         if n.endswith((".htm", ".html")):
             return strip_html(dati.decode("utf-8", "replace"))
-        if n.endswith(".docx"):
-            import io
-            import zipfile
-            with zipfile.ZipFile(io.BytesIO(dati)) as z:
-                xml = z.read("word/document.xml").decode("utf-8", "replace")
-            xml = re.sub(r"</w:p>", "\n", xml)
-            return html_mod.unescape(re.sub(r"<[^>]+>", "", xml))
-        if n.endswith(".pdf") or ctype == "application/pdf":
+        if n.endswith(".xml"):
+            return _xml_testo(dati.decode("utf-8", "replace"), r"</[^>]+>")
+        if n.endswith((".docx", ".dotx")):
+            return _xml_testo("".join(_zip_xml(dati, lambda l: [x for x in l if x == "word/document.xml"])), r"</w:p>")
+        if n.endswith((".pptx",)):
+            xs = _zip_xml(dati, lambda l: sorted((x for x in l if re.match(r"ppt/slides/slide\d+\.xml$", x)),
+                                                 key=lambda x: int(re.findall(r"\d+", x)[0]))[:40])
+            return "\n".join(_xml_testo(x, r"</a:p>") for x in xs)
+        if n.endswith(".xlsx"):
+            ss = _zip_xml(dati, lambda l: [x for x in l if x == "xl/sharedStrings.xml"])
+            fogli = _zip_xml(dati, lambda l: sorted(x for x in l if re.match(r"xl/worksheets/sheet\d+\.xml$", x))[:4])
+            stringhe = [html_mod.unescape(re.sub(r"<[^>]+>", "", x)) for x in re.findall(r"<si>(.*?)</si>", ss[0], re.S)] if ss else []
+            righe = []
+            for f in fogli:
+                for riga in re.findall(r"<row[^>]*>(.*?)</row>", f, re.S)[:300]:
+                    celle = []
+                    for attr, val in re.findall(r"<c([^>]*)>(?:.*?)<v>(.*?)</v>", riga, re.S):
+                        celle.append(stringhe[int(val)] if 't="s"' in attr and val.isdigit() and int(val) < len(stringhe) else val)
+                    if celle:
+                        righe.append(" | ".join(celle))
+            return "\n".join(righe)
+        if n.endswith((".odt", ".ods", ".odp")):
+            return _xml_testo("".join(_zip_xml(dati, lambda l: [x for x in l if x == "content.xml"])), r"</text:p>|</table:table-row>")
+        if n.endswith(".rtf"):
+            t = dati.decode("latin-1")
+            t = re.sub(r"\\'([0-9a-f]{2})", lambda m: bytes.fromhex(m.group(1)).decode("cp1252", "replace"), t)
+            t = re.sub(r"\\par[d]?", "\n", t)
+            return re.sub(r"\\[a-z]+-?\d* ?|[{}]", "", t)
+        if n.endswith(".eml") or ct == "message/rfc822":
+            import email
+            from email import policy
+            msg = email.message_from_bytes(dati, policy=policy.default)
+            parte = msg.get_body(preferencelist=("plain", "html"))
+            t = parte.get_content() if parte else ""
+            return "Oggetto: %s\n%s" % (msg.get("subject", ""), strip_html(t) if "<" in t[:200] else t)
+        if n.endswith(".pdf") or ct == "application/pdf":
+            testo = None
             try:
                 import io
                 import pypdf
-            except ImportError:
-                return None
-            r = pypdf.PdfReader(io.BytesIO(dati))
-            t = "\n".join((pg.extract_text() or "") for pg in r.pages[:20])
-            return t if len(t.strip()) > 20 else None
+                r = pypdf.PdfReader(io.BytesIO(dati))
+                testo = "\n".join((pg.extract_text() or "") for pg in r.pages[:20])
+            except Exception:  # libreria assente o PDF che non digerisce: provo senza librerie
+                testo = None
+            if not testo or len(testo.strip()) <= 20:
+                testo = _pdf_testo_semplice(dati)
+            return testo if testo and len(testo.strip()) > 20 else None
     except Exception:
         return None
     return None

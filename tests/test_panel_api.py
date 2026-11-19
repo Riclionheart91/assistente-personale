@@ -329,3 +329,25 @@ class TestImpostazioni(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class TestSemafori(unittest.TestCase):
+    def test_mail_con_semafori(self):
+        a, _ = make()
+        fn = lambda acc, m: a.ingest(acc, [m])
+        fn('outlook', mail('1', 'Fattura luce da pagare entro il 30 novembre', 'Importo 80,00 euro. Puoi confermare?'))
+        fn('outlook', mail('2', 'Ciao, come stai', 'Ci vediamo sabato.'))
+        fn('outlook', mail('3', 'Black Friday: sconto 50%', 'Offerta', frm='Shop <promo@shop.it>'))
+        fn('outlook', mail('4', 'Hai vinto un premio! Clicca qui', 'x', frm='Boh <x@y.it>'))
+        fn('outlook', mail('5', 'Notifica accesso', 'x', frm='Banca <noreply@banca.it>'))
+        r = a.api('mail', {})['data']
+        sem = {x['titolo']: x['semaforo'] for x in r['mail']}
+        self.assertEqual(sem['Fattura luce da pagare entro il 30 novembre'], 'rosso')
+        self.assertEqual(sem['Ciao, come stai'], 'leggere')
+        self.assertEqual(sem['Black Friday: sconto 50%'], 'pub')
+        self.assertEqual(sem['Hai vinto un premio! Clicca qui'], 'spam')
+        self.assertEqual(sem['Notifica accesso'], 'auto')
+        self.assertEqual(r['mail'][0]['semaforo'], 'rosso')
+        scarta = a.api('mail', {'filtro': 'scartare'})['data']['mail']
+        self.assertEqual(len(scarta), 3)
+        self.assertFalse(a.api('mail', {'filtro': 'xx'})['ok'])

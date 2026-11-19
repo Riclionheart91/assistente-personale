@@ -203,6 +203,46 @@ _ASK = re.compile(r'(fammi sapere|facci sapere|fammi avere|mi puoi|puoi |potrest
                   r'confermami|conferma\b|let me know|can you|could you|please confirm|please reply)', re.I)
 
 
+_RE_SPAM = re.compile(
+    r'(hai vinto|vincita|lotteria|bitcoin|criptovalut|conto (sospeso|bloccato|limitato)|verifica (il tuo |i tuoi )?(account|dati)|'
+    r'clicca (qui|subito|ora)|eredit[aà]|prestito (immediato|facile)|viagra|casin[oò]|you have won|verify your account|'
+    r'account (suspended|locked)|urgent action|aggiorna (i tuoi )?dati (della )?carta)', re.I)
+_RE_PROMO = re.compile(
+    r'(sconto|saldi|offert[ae]|promo\w*|-\s?\d{1,2}\s?%|coupon|black friday|cyber monday|solo oggi|ultimi giorni|'
+    r'spedizione gratuit\w*|gratis|novit[aà]|nuova collezione|iscriviti|newsletter|\bsale\b|discount|\bdeals?\b|'
+    r'risparmia|premio|concorso)', re.I)
+
+
+def is_spam(oggetto, mittente=''):
+    return bool(_RE_SPAM.search(oggetto or ''))
+
+
+def semaforo(msg, pratica, today):
+    """(codice, emoji, etichetta, ordine) per una mail: cosa guardare, cosa scartare."""
+    cat = msg.get('categoria')
+    if pratica:
+        st = pratica.get('stato')
+        if st == 'chiusa':
+            return ('fatto', '\u2705', 'Chiusa', 6)
+        if st == 'in_attesa':
+            return ('attesa', '\u23f3', 'In attesa di risposta', 3)
+        d = _pdate(pratica.get('scadenza'))
+        if pratica.get('priorita') == 'alta' or pratica.get('richiede_risposta') or (d and (d - today).days <= 7):
+            return ('rosso', '\U0001f534', 'Da vedere subito', 1)
+        return ('arancio', '\U0001f7e0', 'Da gestire', 2)
+    if is_spam(msg.get('oggetto')):
+        return ('spam', '\U0001f6ab', 'Sembra spam', 9)
+    if cat == 'newsletter':
+        if _RE_PROMO.search(msg.get('oggetto') or ''):
+            return ('pub', '\U0001f4e2', 'Pubblicit\u00e0', 8)
+        return ('auto', '\u2699\ufe0f', 'Notifica automatica', 7)
+    if cat == 'info':
+        if _RE_PROMO.search(msg.get('oggetto') or ''):
+            return ('pub', '\U0001f4e2', 'Pubblicit\u00e0', 8)
+        return ('leggere', '\U0001f7e1', 'Da leggere', 4)
+    return ('altro', '\u26aa', 'Altro', 7)
+
+
 def _is_noreply(addr):
     return bool(_RE_NOREPLY.search(addr or ''))
 
@@ -218,8 +258,8 @@ def classify(mail, today):
     kw = sum(1 for rx in _STRONG if rx.search(blob))
     noreply = _is_noreply(mail.get('from_addr', ''))
     unsub = bool(mail.get('list_unsubscribe'))
-    newsletter = noreply or unsub
-    if newsletter and kw < 2:
+    newsletter = noreply or unsub or is_spam(subj)
+    if newsletter and (kw < 2 or is_spam(subj)):
         return {'categoria': 'newsletter', 'richiede_risposta': False,
                 'scadenza': None, 'importo': None, 'score': 0}
     richiede = (not noreply and not unsub) and ('?' in blob or bool(_ASK.search(blob)))
@@ -1330,6 +1370,50 @@ class Assistant:
         if not res['ok']:
             return self._err(res['msg'])
         return self._ok({'msg': res['msg'], 'draft': res['draft']})
+
+    SEMAFORI_FILTRI = {'vedere': ('rosso', 'arancio', 'attesa'), 'leggere': ('leggere',),
+                       'scartare': ('pub', 'auto', 'spam'), 'pubblicita': ('pub',), 'spam': ('spam',),
+                       'chiuse': ('fatto',)}
+
+    def _api_mail(self, args):
+        """Tutte le mail lette, ognuna con il suo semaforo. Filtri: tutte, vedere, leggere, scartare, spam, chiuse."""
+        filtro = str(args.get('filtro', 'tutte'))
+        if filtro != 'tutte' and filtro not in self.SEMAFORI_FILTRI:
+            return self._err('Filtro non valido.')
+        try:
+            limit = max(1, min(int(args.get('limit', 80)), 200))
+        except (TypeError, ValueError):
+            return self._err('Limite non valido.')
+        today = self.now().date()
+        q = str(args.get('q') or '').strip()
+        sql = ("SELECT * FROM messaggi WHERE categoria NOT IN ('duplicato','storico','cestinata')")
+        par = []
+        if q:
+            sql += ' AND (oggetto LIKE ? OR mittente LIKE ? OR mittente_addr LIKE ?)'
+            par += ['%' + q + '%'] * 3
+        sql += ' ORDER BY ricevuto DESC LIMIT 600'
+        righe, conteggi = [], {}
+        pcache = {}
+        for m in self.db.all(sql, tuple(par)):
+            p = None
+            if m['pratica_id']:
+                if m['pratica_id'] not in pcache:
+                    pcache[m['pratica_id']] = self.db.one('SELECT * FROM pratiche WHERE id=?', (m['pratica_id'],))
+                p = pcache[m['pratica_id']]
+            cod, emo, eti, ordine = semaforo(m, p, today)
+            conteggi[cod] = conteggi.get(cod, 0) + 1
+            if filtro != 'tutte' and cod not in self.SEMAFORI_FILTRI[filtro]:
+                continue
+            righe.append({'key': m['key'], 'pratica_id': p['id'] if p else None,
+                          'titolo': clean_title(m['oggetto']) or '(senza oggetto)',
+                          'mittente': m['mittente'] or m['mittente_addr'] or '', 'ricevuta': m['ricevuto'],
+                          'semaforo': cod, 'emoji': emo, 'etichetta': eti, 'ordine': ordine,
+                          'scadenza': p['scadenza'] if p else None, 'importo': p['importo'] if p else None})
+        righe.sort(key=lambda r: (r['ordine'], '' if not r['ricevuta'] else r['ricevuta']), reverse=False)
+        # dentro ogni semaforo: prima le piu' recenti
+        righe.sort(key=lambda r: r['ricevuta'] or '', reverse=True)
+        righe.sort(key=lambda r: r['ordine'])
+        return self._ok({'mail': righe[:limit], 'conteggi': conteggi, 'totale': len(righe)})
 
     def _api_riassunto(self, args):
         p, err = self._pid(args)

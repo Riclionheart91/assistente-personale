@@ -181,6 +181,7 @@ h2{margin:0;font-size:20px;font-weight:700}
 .row .m{flex:1;min-width:0;display:flex;flex-direction:column;gap:1px}
 .row .tt{font-size:16px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .row .ss{font-size:13px;color:var(--sub);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.emo{flex:none;width:28px;text-align:center;font-size:20px;line-height:1}
 .badge{font-size:12px;font-weight:600;border-radius:8px;padding:4px 8px;background:var(--chip);color:var(--chip-fg);white-space:nowrap}
 .badge.warn{background:var(--warn-bg);color:var(--warn-fg)}
 .badge.danger{background:var(--danger-bg);color:var(--danger-fg)}
@@ -256,7 +257,7 @@ class AssistentePanel extends HTMLElement {
     this._hass = null;
     this._narrow = false;
     this._tab = "oggi";
-    this._filtro = "aperte";
+    this._filtro = "vedere";
     this._q = "";
     this._detailId = null;
     this._showSettings = false;
@@ -462,7 +463,7 @@ class AssistentePanel extends HTMLElement {
           b.appendChild(h("section", { class: "card" }, h("div", { class: "lbl", text: t.briefing.title || "Briefing" }), h("p", { text: t.briefing.text || "" })));
         }
         if (t.bozze_pronte) {
-          b.appendChild(h("button", { class: "btn", onclick: () => { this._filtro = "aperte"; this._go("posta"); } },
+          b.appendChild(h("button", { class: "btn", onclick: () => { this._filtro = "vedere"; this._go("posta"); } },
             t.bozze_pronte === 1 ? "C'è 1 bozza da confermare" : "Ci sono " + t.bozze_pronte + " bozze da confermare"));
         }
         const urgenti = t.urgenti || [];
@@ -481,8 +482,10 @@ class AssistentePanel extends HTMLElement {
   _viewPosta() {
     const page = h("div", { class: "page" });
     const lista = h("div");
-    const filtri = [["aperte", "Aperte"], ["in_attesa", "In attesa"], ["chiuse", "Chiuse"], ["tutte", "Tutte"]];
-    const seg = h("div", { class: "seg", role: "group", "aria-label": "Filtro pratiche" });
+    const filtri = [["vedere", "\u{1F534} Da vedere"], ["leggere", "\u{1F7E1} Da leggere"], ["scartare", "\u{1F4E2} Da scartare"],
+      ["chiuse", "\u2705 Chiuse"], ["tutte", "Tutte"]];
+    const seg = h("div", { class: "seg", role: "group", "aria-label": "Filtro mail" });
+    const riepilogo = h("div", { class: "kv", "aria-live": "polite" });
     const disegnaSeg = () => {
       clear(seg);
       for (const [id, nome] of filtri) {
@@ -490,15 +493,28 @@ class AssistentePanel extends HTMLElement {
           onclick: () => { this._filtro = id; disegnaSeg(); carica(); } }, nome));
       }
     };
+    const SEM = [["rosso", "\u{1F534}"], ["arancio", "\u{1F7E0}"], ["attesa", "\u23F3"], ["leggere", "\u{1F7E1}"],
+      ["pub", "\u{1F4E2}"], ["auto", "\u2699\uFE0F"], ["spam", "\u{1F6AB}"]];
+    const rigaMail = (x) => {
+      const sotto = [x.etichetta, x.mittente, x.ricevuta ? dataBreve(x.ricevuta) : null,
+        x.importo !== null && x.importo !== undefined && x.importo !== "" ? euro(x.importo) : null].filter(Boolean).join(" \u00B7 ");
+      const apri = x.pratica_id ? () => this._apriDettaglio(x.pratica_id) : () => this._toast("Non serve fare niente: " + x.etichetta.toLowerCase() + ".");
+      return h("button", { class: "row", "aria-label": x.etichetta + ": " + x.titolo, onclick: apri },
+        h("span", { class: "emo", "aria-hidden": "true", text: x.emoji }),
+        h("span", { class: "m" }, h("span", { class: "tt", text: x.titolo }), h("span", { class: "ss", text: sotto })),
+        x.scadenza ? h("span", { class: "badge", text: dataBreve(x.scadenza) }) : null);
+    };
     const carica = () => this._carica(lista,
-      () => this.call("pratiche", { filtro: this._filtro, q: this._q, limit: 50 }),
+      () => this.call("mail", { filtro: this._filtro, q: this._q, limit: 100 }),
       (r, b) => {
-        const el = listaDa(r);
-        if (!el.length) { b.appendChild(this._msg(this._q ? "Nessuna pratica corrisponde alla ricerca." : "Nessuna pratica qui. Bene così.")); return; }
-        b.appendChild(h("div", { class: "list" }, el.map((c) => this._riga(c, () => this._apriDettaglio(c.id)))));
+        const c = (r && r.conteggi) || {};
+        riepilogo.textContent = SEM.filter(([k]) => c[k]).map(([k, e]) => e + " " + c[k]).join("   ");
+        const el = (r && r.mail) || [];
+        if (!el.length) { b.appendChild(this._msg(this._q ? "Nessuna mail corrisponde alla ricerca." : "Niente qui. Bene così.")); return; }
+        b.appendChild(h("div", { class: "list" }, el.map(rigaMail)));
       });
     let timer = null;
-    const cerca = h("input", { class: "search", type: "search", placeholder: "Cerca nelle pratiche", "aria-label": "Cerca nelle pratiche", value: this._q });
+    const cerca = h("input", { class: "search", type: "search", placeholder: "Cerca nelle mail", "aria-label": "Cerca nelle mail", value: this._q });
     cerca.value = this._q;
     cerca.addEventListener("input", () => {
       clearTimeout(timer);
@@ -508,6 +524,7 @@ class AssistentePanel extends HTMLElement {
     page.appendChild(this._head(null, "Posta", true));
     page.appendChild(cerca);
     page.appendChild(seg);
+    page.appendChild(riepilogo);
     page.appendChild(lista);
     this._content.appendChild(page);
     carica();
