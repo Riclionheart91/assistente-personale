@@ -647,6 +647,60 @@ def _pdf_testo_semplice(dati: bytes) -> str | None:
     return t if len(re.sub(r"\s", "", t)) > 20 else None
 
 
+def _ocr_disponibile() -> bool:
+    import shutil
+    return shutil.which("tesseract") is not None
+
+
+def _tesseract(percorso: str, timeout: int = 25) -> str:
+    import subprocess
+    for lingue in ("ita+eng", "eng"):
+        r = subprocess.run(["tesseract", percorso, "stdout", "-l", lingue],
+                           capture_output=True, text=True, timeout=timeout)
+        if r.returncode == 0 and r.stdout.strip():
+            return r.stdout
+    return ""
+
+
+def ocr_immagine(dati: bytes, estensione: str = ".png") -> str | None:
+    """OCR locale (Tesseract) di un'immagine. None se Tesseract non c'e' o non legge nulla."""
+    if not _ocr_disponibile():
+        return None
+    import os
+    import tempfile
+    try:
+        with tempfile.TemporaryDirectory() as d:
+            f = os.path.join(d, "img" + estensione)
+            with open(f, "wb") as fh:
+                fh.write(dati)
+            t = _tesseract(f)
+        return t if len(t.strip()) > 10 else None
+    except Exception:
+        return None
+
+
+def ocr_pdf(dati: bytes, pagine: int = 3) -> str | None:
+    """OCR locale delle prime pagine di un PDF scansionato (serve pdftoppm + tesseract)."""
+    import shutil
+    if not (_ocr_disponibile() and shutil.which("pdftoppm")):
+        return None
+    import glob
+    import os
+    import subprocess
+    import tempfile
+    try:
+        with tempfile.TemporaryDirectory() as d:
+            f = os.path.join(d, "doc.pdf")
+            with open(f, "wb") as fh:
+                fh.write(dati)
+            subprocess.run(["pdftoppm", "-r", "150", "-f", "1", "-l", str(pagine), "-png", f, os.path.join(d, "p")],
+                           capture_output=True, timeout=40)
+            testo = "\n".join(_tesseract(x, 25) for x in sorted(glob.glob(os.path.join(d, "p*.png")))[:pagine])
+        return testo if len(testo.strip()) > 20 else None
+    except Exception:
+        return None
+
+
 def estrai_testo(nome: str, ctype: str, dati: bytes) -> str | None:
     """Testo di un allegato, in locale. None se non leggibile (scansione, immagine, formato non gestito)."""
     n = (nome or "").lower()
@@ -702,7 +756,11 @@ def estrai_testo(nome: str, ctype: str, dati: bytes) -> str | None:
                 testo = None
             if not testo or len(testo.strip()) <= 20:
                 testo = _pdf_testo_semplice(dati)
-            return testo if testo and len(testo.strip()) > 20 else None
+            if testo and len(testo.strip()) > 20:
+                return testo
+            return ocr_pdf(dati)  # probabile scansione
+        if n.endswith((".jpg", ".jpeg", ".png", ".tif", ".tiff", ".bmp", ".gif", ".webp")) or ct.startswith("image/"):
+            return ocr_immagine(dati, os.path.splitext(n)[1] or ".png")
     except Exception:
         return None
     return None

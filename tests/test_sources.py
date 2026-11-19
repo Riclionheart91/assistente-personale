@@ -464,3 +464,21 @@ class TestRouter(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestAllegati(unittest.TestCase):
+    def test_formati_e_ocr(self):
+        import io
+        import zipfile
+        from unittest import mock
+        import sources as s
+        b = io.BytesIO()
+        with zipfile.ZipFile(b, 'w') as z:
+            z.writestr('word/document.xml', '<w:p><w:t>Ciao</w:t></w:p>')
+        self.assertIn('Ciao', s.estrai_testo('a.docx', '', b.getvalue()))
+        self.assertIsNone(s.estrai_testo('a.zip', '', b'x'))
+        with mock.patch.object(s, '_ocr_disponibile', return_value=False):
+            self.assertIsNone(s.estrai_testo('foto.jpg', 'image/jpeg', b'x'))
+        with mock.patch.object(s, '_ocr_disponibile', return_value=True), \
+                mock.patch.object(s, '_tesseract', return_value='Fattura 80 euro entro il 30'):
+            self.assertIn('Fattura', s.estrai_testo('scan.png', 'image/png', b'x'))
