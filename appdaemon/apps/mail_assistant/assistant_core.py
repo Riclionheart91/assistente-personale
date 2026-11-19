@@ -137,6 +137,9 @@ def extract_amounts(text):
                 v = _to_float(m.group(1))
             except ValueError:
                 continue
+            # numeri lunghi senza separatori (contratti, codici) o fuori scala non sono importi
+            if re.fullmatch(r'\d{6,}', m.group(1)) or v >= 1000000:
+                continue
             if v not in out:
                 out.append(v)
     return out

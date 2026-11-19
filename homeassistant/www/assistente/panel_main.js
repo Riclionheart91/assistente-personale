@@ -151,10 +151,10 @@ const CSS = `
 button,input,textarea{font-family:inherit;font-size:inherit;color:inherit}
 button{cursor:pointer}
 :focus-visible{outline:3px solid var(--accent);outline-offset:2px;border-radius:8px}
-.app{height:100%;padding-top:env(safe-area-inset-top,0px);display:flex;flex-direction:column;background:var(--bg);overflow:hidden}
-.scroll{flex:1;min-height:0;overflow-y:auto;-webkit-overflow-scrolling:touch;display:flex;flex-direction:column}
+.app{width:100%;max-width:100vw;box-sizing:border-box;overflow-x:hidden;height:100%;padding-top:env(safe-area-inset-top,0px);display:flex;flex-direction:column;background:var(--bg);overflow:hidden}
+.scroll{flex:1;min-height:0;overflow-y:auto;overflow-x:hidden;max-width:100%;-webkit-overflow-scrolling:touch;display:flex;flex-direction:column}
 .scroll>*{flex:none}
-.page{max-width:720px;margin:0 auto;padding:20px 16px 24px;display:flex;flex-direction:column;gap:18px}
+.page{width:100%;min-width:0;box-sizing:border-box;max-width:720px;margin:0 auto;padding:20px 16px 24px;display:flex;flex-direction:column;gap:18px}
 .narrow .page{padding-top:12px}
 .head{display:flex;align-items:center;justify-content:space-between;gap:8px;width:100%;position:sticky;top:0;z-index:3;background:var(--bg);padding:8px 0}
 .head .t{flex:1}
@@ -173,7 +173,7 @@ h2{margin:0;font-size:20px;font-weight:700}
 .sec-h{display:flex;justify-content:space-between;align-items:baseline;padding:0 4px}
 .link{border:none;background:none;color:var(--accent);font-size:15px;min-height:44px;padding:0 4px}
 .list{background:var(--card);border-radius:16px;display:flex;flex-direction:column;overflow:hidden}
-.row{display:flex;align-items:center;gap:12px;padding:12px 16px;min-height:56px;border:none;border-bottom:1px solid var(--sep);
+.row{min-width:0;max-width:100%;box-sizing:border-box;display:flex;align-items:center;gap:12px;padding:12px 16px;min-height:56px;border:none;border-bottom:1px solid var(--sep);
   background:transparent;text-align:left;width:100%}
 .row:last-child{border-bottom:none}
 .dot{width:12px;height:12px;border-radius:6px;background:var(--sub);flex:none}
@@ -187,8 +187,8 @@ h2{margin:0;font-size:20px;font-weight:700}
 .badge.ok{background:var(--ok-bg);color:var(--ok-fg)}
 .badge.tint{background:var(--tint-bg);color:var(--tint-fg)}
 .chips{display:flex;flex-wrap:wrap;gap:6px}
-.seg{display:flex;gap:6px;overflow-x:auto;padding-bottom:2px}
-.pill{min-height:44px;padding:0 16px;border:none;border-radius:22px;background:var(--chip);color:var(--chip-fg);font-size:14px;font-weight:600;white-space:nowrap}
+.seg{display:flex;flex-wrap:wrap;gap:6px;max-width:100%}
+.pill{min-height:44px;padding:0 14px;flex:1 1 auto;border:none;border-radius:22px;background:var(--chip);color:var(--chip-fg);font-size:14px;font-weight:600;white-space:nowrap}
 .pill[aria-pressed="true"]{background:var(--accent);color:#fff}
 .search{min-height:44px;border:none;border-radius:12px;background:var(--card);padding:0 14px;font-size:16px;width:100%}
 .btns{display:flex;flex-direction:column;gap:8px}
