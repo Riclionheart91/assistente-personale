@@ -1523,6 +1523,65 @@ class Assistant:
             self.log('wallet errore: %s' % e)
             return self._err('Wallet non raggiungibile adesso.')
 
+    def _msg_graph(self, m):
+        if not m or m['account'] != 'outlook' or self.graph is None:
+            return None
+        try:
+            return json.loads(m['meta']).get('graph_id')
+        except ValueError:
+            return None
+
+    def _api_mail_dettaglio(self, args):
+        m = self.db.one('SELECT * FROM messaggi WHERE key=?', (str(args.get('key') or ''),))
+        if not m:
+            return self._err('Non trovo la mail.')
+        p = self.db.one('SELECT * FROM pratiche WHERE id=?', (m['pratica_id'],)) if m['pratica_id'] else None
+        cod, emo, eti, _o = semaforo(m, p, self.now().date())
+        corpo = m['corpo'] or ''
+        gid = self._msg_graph(m)
+        if not corpo and gid:
+            try:
+                corpo = self.graph.message_body(gid)
+            except Exception as ex:
+                self.log('mail_dettaglio errore: %s' % type(ex).__name__)
+        return self._ok({'key': m['key'], 'pratica_id': p['id'] if p else None, 'da': m['mittente'] or '',
+                         'da_addr': m['mittente_addr'] or '', 'oggetto': m['oggetto'] or '',
+                         'ricevuta': m['ricevuto'], 'semaforo': cod, 'emoji': emo, 'etichetta': eti,
+                         'corpo': (corpo or '(testo non disponibile)')[:6000]})
+
+    def _api_mail_cestina(self, args):
+        """Sposta in Posta eliminata (recuperabile) una o piu' mail. Mai cancellazione definitiva."""
+        if args.get('conferma') is not True:
+            return self._err('Serve la tua conferma esplicita.')
+        keys = args.get('keys') if isinstance(args.get('keys'), list) else [args.get('key')]
+        keys = [str(k) for k in keys if k][:100]
+        if not keys:
+            return self._err('Nessuna mail selezionata.')
+        if self.graph is None:
+            return self._err('Outlook non e\' collegato.')
+        fatte = errori = 0
+        for k in keys:
+            m = self.db.one('SELECT * FROM messaggi WHERE key=?', (k,))
+            gid = self._msg_graph(m)
+            if not gid:
+                errori += 1
+                continue
+            try:
+                self.graph.trash_message(gid)
+            except Exception as ex:
+                self.log('cestina errore: %s' % type(ex).__name__)
+                errori += 1
+                continue
+            self.db.q("UPDATE messaggi SET categoria='cestinata' WHERE key=?", (k,))
+            if m['pratica_id']:
+                self.close_pratica(m['pratica_id'])
+                self._annota(m['pratica_id'], 'cestinata')
+            fatte += 1
+        if not fatte:
+            return self._err('Non sono riuscito a spostare nessuna mail.')
+        msg = '%d mail in Posta eliminata.' % fatte + ((' %d non riuscite.' % errori) if errori else '')
+        return self._ok({'cestinate': fatte, 'errori': errori, 'msg': msg})
+
     def _api_riassunto(self, args):
         p, err = self._pid(args)
         if err:

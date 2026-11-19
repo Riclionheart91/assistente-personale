@@ -535,6 +535,17 @@ class GraphClient:
         if st not in (200, 201):
             raise RuntimeError(f"spostamento fallito: {r.get('error', st)}")
 
+    def message_body(self, graph_id: str) -> str:
+        """Testo di una mail (solo lettura), senza salvarlo."""
+        gid = urllib.parse.quote(graph_id, safe="")
+        st, r = self._graph("GET", f"/me/messages/{gid}?$select=body",
+                            extra={"Prefer": 'outlook.body-content-type="text"'})
+        if st != 200:
+            raise RuntimeError(f"lettura mail fallita: {r.get('error', st)}")
+        b = r.get("body") or {}
+        t = b.get("content", "") or ""
+        return strip_html(t) if (b.get("contentType", "text").lower() == "html") else t.strip()
+
     def trash_message(self, graph_id: str) -> None:
         """Sposta in Posta eliminata (recuperabile). Mai cancellazione definitiva."""
         self.move_message(graph_id, "deleteditems")

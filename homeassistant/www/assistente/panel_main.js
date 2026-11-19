@@ -369,6 +369,7 @@ class AssistentePanel extends HTMLElement {
     clear(this._content);
     this._content.scrollTop = 0;
     if (this._showSettings) return this._viewImpostazioni();
+    if (typeof this._detailId === "string" && this._detailId.startsWith("m:")) return this._viewMail(this._detailId.slice(2));
     if (this._detailId !== null) return this._viewDettaglio(this._detailId);
     if (tab === "oggi") this._viewOggi();
     else if (tab === "posta") this._viewPosta();
@@ -498,7 +499,7 @@ class AssistentePanel extends HTMLElement {
     const rigaMail = (x) => {
       const sotto = [x.etichetta, x.mittente, x.ricevuta ? dataBreve(x.ricevuta) : null,
         x.importo !== null && x.importo !== undefined && x.importo !== "" ? euro(x.importo) : null].filter(Boolean).join(" \u00B7 ");
-      const apri = x.pratica_id ? () => this._apriDettaglio(x.pratica_id) : () => this._toast("Non serve fare niente: " + x.etichetta.toLowerCase() + ".");
+      const apri = x.pratica_id ? () => this._apriDettaglio(x.pratica_id) : () => this._apriDettaglio("m:" + x.key);
       return h("button", { class: "row", "aria-label": x.etichetta + ": " + x.titolo, onclick: apri },
         h("span", { class: "emo", "aria-hidden": "true", text: x.emoji }),
         h("span", { class: "m" }, h("span", { class: "tt", text: x.titolo }), h("span", { class: "ss", text: sotto })),
@@ -511,6 +512,16 @@ class AssistentePanel extends HTMLElement {
         riepilogo.textContent = SEM.filter(([k]) => c[k]).map(([k, e]) => e + " " + c[k]).join("   ");
         const el = (r && r.mail) || [];
         if (!el.length) { b.appendChild(this._msg(this._q ? "Nessuna mail corrisponde alla ricerca." : "Niente qui. Bene così.")); return; }
+        if (this._filtro === "scartare") {
+          const tutte = h("button", { class: "btn danger" }, "Cestina tutte (" + el.length + ")");
+          tutte.addEventListener("click", async () => {
+            const si = await this._conferma({ titolo: "Cestinare " + el.length + " mail?", pericolo: true, conferma: "Sposta nel cestino",
+              testo: "Pubblicità, notifiche automatiche e spam che vedi qui vanno in «Posta eliminata» di Outlook. Non vengono cancellate per sempre: le puoi recuperare da Outlook.",
+              dettagli: el.slice(0, 8).map((x) => x.emoji + " " + x.titolo).concat(el.length > 8 ? ["… e altre " + (el.length - 8)] : []) });
+            if (si) this._azione(tutte, () => this.call("mail_cestina", { keys: el.map((x) => x.key), conferma: true }), "Mail nel cestino.", carica);
+          });
+          b.appendChild(h("div", { class: "btn-row" }, tutte));
+        }
         b.appendChild(h("div", { class: "list" }, el.map(rigaMail)));
       });
     let timer = null;
@@ -536,6 +547,30 @@ class AssistentePanel extends HTMLElement {
     this._content.appendChild(box);
     const ricarica = () => this._carica(box, () => this.call("pratica", { id }), (p, b) => this._disegnaPratica(p || {}, b, id, ricarica));
     ricarica();
+  }
+
+  /* -- Dettaglio di una mail che non e' una pratica ------------------------ */
+  _viewMail(key) {
+    const box = h("div", { class: "page" });
+    this._content.appendChild(box);
+    this._carica(box, () => this.call("mail_dettaglio", { key }), (m, b) => {
+      m = m || {};
+      b.appendChild(h("button", { class: "back", "aria-label": "Torna all'elenco", onclick: () => this._chiudiDettaglio() }, icon("indietro", 22), "Indietro"));
+      b.appendChild(h("h1", { text: m.oggetto || "(senza oggetto)" }));
+      b.appendChild(h("div", { class: "chips" }, h("span", { class: "badge tint", text: (m.emoji || "") + " " + (m.etichetta || "") })));
+      b.appendChild(h("section", { class: "card", "aria-label": "Email" },
+        h("div", { class: "kv", text: "Da: " + (m.da || "") + (m.da_addr ? " <" + m.da_addr + ">" : "") }),
+        m.ricevuta ? h("div", { class: "kv", text: "Ricevuta: " + dataBreve(m.ricevuta) }) : null,
+        h("pre", { class: "body", text: m.corpo || "(testo non disponibile)" })));
+      const cestina = h("button", { class: "btn danger" }, "Sposta nel cestino");
+      cestina.addEventListener("click", async () => {
+        const si = await this._conferma({ titolo: "Spostare nel cestino?", pericolo: true, conferma: "Sposta nel cestino",
+          testo: "L'email va in «Posta eliminata» di Outlook. Non viene cancellata per sempre: la puoi recuperare da Outlook.",
+          dettagli: ["Da: " + (m.da || ""), "Oggetto: " + (m.oggetto || "")] });
+        if (si) this._azione(cestina, () => this.call("mail_cestina", { keys: [key], conferma: true }), "Email nel cestino.", () => this._chiudiDettaglio());
+      });
+      b.appendChild(h("div", { class: "btns" }, h("div", { class: "btn-row" }, cestina)));
+    });
   }
 
   _azione(btn, fn, okMsg, dopo) {

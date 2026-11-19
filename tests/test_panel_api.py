@@ -395,3 +395,19 @@ class TestWallet(unittest.TestCase):
         self.assertEqual((i['tipo'], i['mese_n']), ('spese', 10))
         self.assertEqual(ac.chat_intent('a che punto è la rata del condominio', NOW)['tipo'], 'condominio')
         self.assertEqual(ac.chat_intent('ricordami di pagare la rata domani', NOW)['tipo'], 'promemoria')
+
+
+class TestCestinaMail(unittest.TestCase):
+    def test_dettaglio_e_cestina(self):
+        a, _ = make()
+        a.graph.message_body = lambda gid: 'Testo della newsletter'
+        a.ingest('outlook', [mail('3', 'Black Friday: sconto 50%', 'Offerta', frm='Shop <noreply@shop.it>')])
+        k = [x for x in a.api('mail', {})['data']['mail'] if x['semaforo'] == 'pub'][0]['key']
+        d = a.api('mail_dettaglio', {'key': k})['data']
+        self.assertIn('newsletter', d['corpo'])
+        self.assertFalse(a.api('mail_cestina', {'keys': [k]})['ok'])  # senza conferma
+        self.assertEqual(a.graph.calls, [])
+        r = a.api('mail_cestina', {'keys': [k], 'conferma': True})
+        self.assertEqual(r['data']['cestinate'], 1)
+        self.assertEqual(a.graph.calls, [('trash', 'G3')])
+        self.assertFalse([x for x in a.api('mail', {})['data']['mail'] if x['key'] == k])
