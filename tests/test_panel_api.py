@@ -351,3 +351,47 @@ class TestSemafori(unittest.TestCase):
         scarta = a.api('mail', {'filtro': 'scartare'})['data']['mail']
         self.assertEqual(len(scarta), 3)
         self.assertFalse(a.api('mail', {'filtro': 'xx'})['ok'])
+
+
+class FakeWallet:
+    def accounts(self):
+        return [{'id': 'B', 'name': 'CONTO BBVA', 'balance': {'currentBalance': 100}},
+                {'id': 'S', 'name': 'Home - Condominio', 'balance': {'currentBalance': -668.92}},
+                {'id': 'X', 'name': 'Investimenti', 'excludeFromStats': True, 'balance': {'currentBalance': 5}}]
+
+    def records(self, dal, al, **f):
+        acc = f.get('accountId')
+        if acc == 'S':
+            return [{'recordDate': '2026-08-24T10:00:00Z', 'amount': {'value': 751.6}, 'note': 'Rata 4'},
+                    {'recordDate': '2026-10-28T10:00:00Z', 'amount': {'value': -200}},
+                    {'recordDate': '2026-09-28T10:00:00Z', 'amount': {'value': -200}}]
+        if acc == 'B':
+            return [{'recordDate': '2026-11-10T10:00:00Z', 'amount': {'value': -751.6}, 'accountName': 'CONTO BBVA',
+                     'counterParty': 'Bonifico Condominio Lunigiana', 'category': {'name': 'Spese condominiali'}}]
+        return [{'accountId': 'B', 'amount': {'value': -50}, 'category': {'name': 'Groceries'}},
+                {'accountId': 'B', 'amount': {'value': -25}, 'category': {'name': 'Groceries'}},
+                {'accountId': 'B', 'amount': {'value': -10}, 'category': {'name': 'Altro'}, 'transfer': {'type': 'paired'}},
+                {'accountId': 'S', 'amount': {'value': -200}, 'category': {'name': 'Transfer'}},
+                {'accountId': 'X', 'amount': {'value': -99}, 'category': {'name': 'Fondo'}},
+                {'accountId': 'B', 'amount': {'value': 300}, 'category': {'name': 'Stipendio'}}]
+
+
+class TestWallet(unittest.TestCase):
+    def test_spese_e_condominio(self):
+        a, _ = make()
+        self.assertFalse(a.api('wallet', {})['ok'])
+        a.wallet = FakeWallet()
+        d = a.api('wallet', {})['data']
+        self.assertEqual(d['totale'], 75.0)
+        self.assertEqual(d['categorie'][0], {'nome': 'Groceries', 'importo': 75.0})
+        c = a.api('wallet', {'cosa': 'condominio'})['data']
+        self.assertEqual(c['accantonato'], 668.92)
+        self.assertEqual(c['versamento_mensile'], 200)
+        self.assertEqual(c['da_rilasciare'][0]['importo'], 751.6)
+        self.assertFalse(a.api('wallet', {'mese': '2026-13'})['ok'])
+
+    def test_intenti_wallet(self):
+        i = ac.chat_intent('quanto ho speso a ottobre?', NOW)
+        self.assertEqual((i['tipo'], i['mese_n']), ('spese', 10))
+        self.assertEqual(ac.chat_intent('a che punto è la rata del condominio', NOW)['tipo'], 'condominio')
+        self.assertEqual(ac.chat_intent('ricordami di pagare la rata domani', NOW)['tipo'], 'promemoria')

@@ -103,6 +103,8 @@ class MailAssistant(hass.Hass):
         self._login = None
         self._outlook_error = False
         self.assistant.graph = self.graph
+        tok = str(self.args.get("wallet_token") or "").strip()
+        self.assistant.wallet = sources.WalletClient(tok) if (len(tok) >= 20 and not tok.startswith("CHIAVE_")) else None
         self.refresh_flags()
         self.listen_event(self.on_action, "mobile_app_notification_action")
         self.listen_event(self.on_cmd, "assistente_cmd")  # comandi dal pannello in Home Assistant
@@ -294,7 +296,7 @@ class MailAssistant(hass.Hass):
                 icloud = "errore" if cal in (None, "unavailable", "unknown") else "collegato"
             except Exception:
                 icloud = "errore"
-            self.assistant.flags = {"outlook": outlook, "icloud": icloud, "wallet": "non_configurato",
+            self.assistant.flags = {"outlook": outlook, "icloud": icloud, "wallet": "collegato" if self.assistant.wallet else "non_configurato",
                                     "ia_attiva": bool(self.llm.providers)}
         except Exception as e:
             self.log("Errore stato servizi: %s" % type(e).__name__)
@@ -388,6 +390,10 @@ class MailAssistant(hass.Hass):
             return self._chat_sospeso()
         if tipo == "importi":
             return self._chat_importi()
+        if tipo == "spese":
+            return self._chat_spese(it)
+        if tipo == "condominio":
+            return self._chat_condominio()
         if tipo == "riassumi":
             return self._chat_riassumi(it.get("q"))
         if tipo == "chiudi":
@@ -469,6 +475,48 @@ class MailAssistant(hass.Hass):
         b = self.db.one("SELECT testo FROM bozze WHERE id=?", (nuovo,))
         self.db.kv_set("chat_pending", json.dumps({"tipo": "invia", "bozza": nuovo, "titolo": pend.get("titolo", "")}))
         return "Ecco la nuova versione:\n\n%s\n\nScrivi «invia» per mandarla, oppure dimmi altro da cambiare." % b["testo"]
+
+    @staticmethod
+    def _eur(v):
+        return ("%.2f" % v).replace(".", ",") + " €"
+
+    def _chat_spese(self, it):
+        if not self.assistant.wallet:
+            return "Wallet non è ancora collegato."
+        oggi = datetime.now().date()
+        args = {"mese": "scorso"} if it.get("scorso") else {}
+        if it.get("mese_n"):
+            anno = oggi.year if it["mese_n"] <= oggi.month else oggi.year - 1
+            args = {"mese": "%04d-%02d" % (anno, it["mese_n"])}
+        r = self.assistant.api("wallet", args)
+        if not r.get("ok"):
+            return r.get("error") or "Non riesco a leggere Wallet."
+        d = r["data"]
+        nome = self.MESI_IT[int(d["mese"][5:7]) - 1]
+        if not d["n"]:
+            return "Nessuna spesa a %s." % nome
+        righe = ["%s: %s" % (c["nome"], self._eur(c["importo"])) for c in d["categorie"][:6]]
+        return "Spese di %s: %s in %d movimenti.\n%s" % (nome, self._eur(d["totale"]), d["n"], "\n".join(righe))
+
+    def _chat_condominio(self):
+        if not self.assistant.wallet:
+            return "Wallet non è ancora collegato."
+        r = self.assistant.api("wallet", {"cosa": "condominio"})
+        if not r.get("ok"):
+            return r.get("error") or "Non riesco a leggere Wallet."
+        d = r["data"]
+        if not d:
+            return "Non trovo il salvadanaio «Home - Condominio»."
+        out = "Nel salvadanaio condominio hai %s." % self._eur(d["accantonato"])
+        if d.get("versamento_mensile"):
+            out += " Versi %s al mese." % self._eur(d["versamento_mensile"])
+        if d.get("ultimo_rilascio"):
+            u = d["ultimo_rilascio"]
+            out += " Ultima rata rilasciata: %s il %s." % (self._eur(u["importo"]), u["data"][8:10] + "/" + u["data"][5:7])
+        for p in d.get("da_rilasciare", []):
+            out += ("\nHai pagato %s il %s da %s e non l'ho trovata nel salvadanaio: va rilasciata."
+                    % (self._eur(p["importo"]), p["data"][8:10] + "/" + p["data"][5:7], p["conto"]))
+        return out
 
     def _chat_importi(self):
         r = self.assistant.api("pratiche", {"filtro": "aperte", "limit": 100})

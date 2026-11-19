@@ -766,6 +766,42 @@ def estrai_testo(nome: str, ctype: str, dati: bytes) -> str | None:
     return None
 
 
+# ---------------------------------------------------------------- Wallet (BudgetBakers): SOLA LETTURA
+class WalletClient:
+    """API REST di Wallet con token a sola lettura. Nessuna scrittura da qui."""
+    BASE = "https://rest.budgetbakers.com/wallet"
+
+    def __init__(self, token: str, http=None):
+        self._token = token
+        self._http = http or _http_default
+
+    def _get(self, path: str, params: dict | None = None) -> dict:
+        q = ("?" + urllib.parse.urlencode(params, doseq=True, quote_via=urllib.parse.quote)) if params else ""
+        st, r = self._http("GET", self.BASE + path + q,
+                           headers={"Authorization": "Bearer " + self._token, "Accept": "application/json"})
+        if st == 429:
+            raise RuntimeError("Wallet: troppe richieste, riprovo piu' tardi")
+        if st != 200:
+            raise RuntimeError("Wallet: errore %s" % st)
+        return r
+
+    def accounts(self) -> list[dict]:
+        return self._get("/v1/api/accounts", {"limit": 200}).get("accounts", [])
+
+    def records(self, dal: str, al: str, max_pages: int = 8, **filtri) -> list[dict]:
+        """Movimenti con recordDate in [dal, al) (YYYY-MM-DD)."""
+        out, offset = [], 0
+        for _ in range(max_pages):
+            params = {"limit": 200, "offset": offset, "recordDate": ["gte." + dal, "lt." + al]}
+            params.update({k: v for k, v in filtri.items() if v})
+            r = self._get("/v1/api/records", params)
+            out.extend(r.get("records", []))
+            if r.get("nextOffset") is None:
+                break
+            offset = r["nextOffset"]
+        return out
+
+
 class LLMRouter:
     def __init__(self, providers, db, today=date.today, http_post=None, log=print):
         self.providers = list(providers)

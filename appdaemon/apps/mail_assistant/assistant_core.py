@@ -369,6 +369,14 @@ def chat_intent(text, now):
         return {'tipo': 'bozza', 'q': nome}
     if re.search(r'\b(quanto (devo|ho da|c.?e da) pagare|da pagare|importi|quanto devo)\b', t):
         return {'tipo': 'importi'}
+    if re.search(r'\b(rata|condomini\w*|salvadanaio)\b', t) and not re.search(r'\bricord', t):
+        return {'tipo': 'condominio'}
+    if re.search(r'\b(quanto ho speso|spese|speso|spendo|spendi)\b', t) and not re.search(r'\bricord', t):
+        mese = None
+        for k, v in _MESI_IT.items():
+            if re.search(r'\b%s\w*' % k, t):
+                mese = v
+        return {'tipo': 'spese', 'scorso': bool(re.search(r'\b(scorso|precedente)\b', t)), 'mese_n': mese}
     m = re.match(r'^e\s+(.+)$', t)
     if m and len(t) < 60:
         d, ora, _ = parse_when(raw, now)
@@ -503,6 +511,7 @@ class Assistant:
         self.log = log
         # Impostati dal wrapper: client Graph (solo Outlook) e stato dei servizi.
         self.graph = None
+        self.wallet = None
         self.flags = {}
 
     # ----- impostazioni (pannello)
@@ -1414,6 +1423,105 @@ class Assistant:
         righe.sort(key=lambda r: r['ricevuta'] or '', reverse=True)
         righe.sort(key=lambda r: r['ordine'])
         return self._ok({'mail': righe[:limit], 'conteggi': conteggi, 'totale': len(righe)})
+
+    # ----- Wallet (sola lettura)
+    WALLET_SALVADANAI = ('home - condominio', 'home fund', 'home - spese fisse')
+
+    def _wallet_ok(self):
+        return getattr(self, 'wallet', None) is not None
+
+    def _wallet_cache(self, chiave, ore, fn):
+        raw = self.db.kv_get('wcache:' + chiave)
+        if raw:
+            try:
+                c = json.loads(raw)
+                if (self.now() - datetime.fromisoformat(c['t'])).total_seconds() < ore * 3600:
+                    return c['d']
+            except (ValueError, KeyError):
+                pass
+        d = fn()
+        self.db.kv_set('wcache:' + chiave, json.dumps({'t': self.now().isoformat(timespec='seconds'), 'd': d}))
+        return d
+
+    def _wallet_conti(self):
+        return self._wallet_cache('conti', 3, lambda: [
+            {'id': a['id'], 'nome': a.get('name', ''), 'stat': not a.get('excludeFromStats'),
+             'arch': bool(a.get('archived')), 'saldo': (a.get('balance') or {}).get('currentBalance')}
+            for a in self.wallet.accounts()])
+
+    def wallet_spese(self, anno, mese):
+        """Spese del mese per categoria, solo conti reali (niente salvadanai, giroconti, conti esclusi)."""
+        conti = self._wallet_conti()
+        reali = {c['id'] for c in conti if c['stat'] and not c['arch'] and c['nome'].lower() not in self.WALLET_SALVADANAI}
+        dal = date(anno, mese, 1)
+        al = date(anno + (mese == 12), mese % 12 + 1, 1)
+        recs = self._wallet_cache('rec%04d%02d' % (anno, mese), 1 if (anno, mese) == (self.now().year, self.now().month) else 24,
+                                  lambda: self.wallet.records(dal.isoformat(), al.isoformat()))
+        cat, tot, n = {}, 0.0, 0
+        for r in recs:
+            v = (r.get('amount') or {}).get('value') or 0
+            if r.get('accountId') not in reali or r.get('transfer') or v >= 0:
+                continue
+            nome = (r.get('category') or {}).get('name') or 'Senza categoria'
+            cat[nome] = cat.get(nome, 0.0) + (-v)
+            tot += -v
+            n += 1
+        top = sorted(cat.items(), key=lambda x: -x[1])
+        return {'mese': '%04d-%02d' % (anno, mese), 'totale': round(tot, 2), 'n': n,
+                'categorie': [{'nome': k, 'importo': round(v, 2)} for k, v in top]}
+
+    def wallet_condominio(self):
+        """Stato del salvadanaio condominio e rate pagate da BBVA/ISP non ancora 'rilasciate'."""
+        conti = self._wallet_conti()
+        salv = next((c for c in conti if c['nome'].lower() == 'home - condominio'), None)
+        if not salv:
+            return None
+        # segno invertito: il saldo e' negativo quando nel salvadanaio c'e' denaro vero
+        accantonato = round(-(salv['saldo'] or 0), 2)
+        oggi = self.now().date()
+        dal = (oggi - timedelta(days=200)).isoformat()
+        al = (oggi + timedelta(days=1)).isoformat()
+        sr = self._wallet_cache('rec_salv', 3, lambda: self.wallet.records(dal, al, accountId=salv['id']))
+        rilasci = sorted(((r['recordDate'][:10], r['amount']['value'], r.get('note') or '') for r in sr
+                          if r['amount']['value'] > 0), reverse=True)
+        versamenti = [-r['amount']['value'] for r in sr if r['amount']['value'] < 0]
+        mensile = sorted(versamenti)[len(versamenti) // 2] if versamenti else None
+        banche = [c['id'] for c in conti if c['nome'].upper() in ('CONTO BBVA', 'ISP')]
+        dal2 = (oggi - timedelta(days=45)).isoformat()
+        br = self._wallet_cache('rec_banche', 3, lambda: [
+            x for b in banche for x in self.wallet.records(dal2, al, accountId=b)])
+        pagate = []
+        for r in br:
+            testo = ((r.get('counterParty') or '') + ' ' + (r.get('note') or '')).lower()
+            v = r['amount']['value']
+            if v < 0 and 'condomin' in testo and (r.get('category') or {}).get('name') != 'Transfer':
+                d = r['recordDate'][:10]
+                gia = any(abs(rv - (-v)) < 1.0 and abs((date.fromisoformat(rd) - date.fromisoformat(d)).days) <= 10
+                          for rd, rv, _n in rilasci)
+                if not gia:
+                    pagate.append({'data': d, 'importo': round(-v, 2), 'conto': r.get('accountName', '')})
+        return {'accantonato': accantonato, 'versamento_mensile': mensile,
+                'ultimo_rilascio': ({'data': rilasci[0][0], 'importo': rilasci[0][1]} if rilasci else None),
+                'da_rilasciare': pagate}
+
+    def _api_wallet(self, args):
+        if not self._wallet_ok():
+            return self._err('Wallet non collegato.')
+        try:
+            if args.get('cosa') == 'condominio':
+                return self._ok(self.wallet_condominio() or {})
+            oggi = self.now().date()
+            anno, mese = oggi.year, oggi.month
+            if args.get('mese') == 'scorso':
+                anno, mese = (anno - (mese == 1), 12 if mese == 1 else mese - 1)
+            elif re.match(r'^\d{4}-\d{2}$', str(args.get('mese') or '')):
+                anno, mese = int(args['mese'][:4]), int(args['mese'][5:7])
+                if not 1 <= mese <= 12:
+                    return self._err('Mese non valido.')
+            return self._ok(self.wallet_spese(anno, mese))
+        except Exception as e:
+            self.log('wallet errore: %s' % e)
+            return self._err('Wallet non raggiungibile adesso.')
 
     def _api_riassunto(self, args):
         p, err = self._pid(args)
