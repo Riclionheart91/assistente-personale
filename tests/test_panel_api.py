@@ -428,3 +428,19 @@ class TestSplitwise(unittest.TestCase):
         self.assertEqual((d['totale_credito'], d['totale_debito']), (25.5, 10.0))
         self.assertEqual(d['ti_devono'][0]['nome'], 'Marco R')
         self.assertEqual(ac.chat_intent('chi mi deve dei soldi?', NOW)['tipo'], 'splitwise')
+
+
+class TestSplitwiseWallet(unittest.TestCase):
+    def test_da_wallet(self):
+        a, _ = make()
+
+        class FW:
+            def accounts(self):
+                return [{'id': 'SP', 'name': 'SPLITWISE - OTHERS', 'balance': {'currentBalance': -41.4}}]
+
+            def records(self, dal, al, **f):
+                return [{'recordDate': '2026-11-13T11:00:00Z', 'amount': {'value': 4.25}, 'note': 'Apple'}]
+        a.wallet = FW()
+        d = a.api('splitwise', {})['data']
+        self.assertEqual((d['fonte'], d['saldo']), ('wallet', -41.4))
+        self.assertEqual(d['ultimi'][0]['nota'], 'Apple')

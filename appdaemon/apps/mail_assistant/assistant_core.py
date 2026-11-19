@@ -1507,9 +1507,29 @@ class Assistant:
                 'ultimo_rilascio': ({'data': rilasci[0][0], 'importo': rilasci[0][1]} if rilasci else None),
                 'da_rilasciare': pagate}
 
+    def _splitwise_da_wallet(self):
+        """Splitwise letto dal conto di Wallet «SPLITWISE - OTHERS» (nessuna API Splitwise, serve il Pro)."""
+        try:
+            conti = self._wallet_conti()
+            c = next((x for x in conti if x['nome'].lower() == 'splitwise - others' and not x['arch']), None)
+            if not c:
+                return self._err('Non trovo il conto «SPLITWISE - OTHERS» in Wallet.')
+            oggi = self.now().date()
+            recs = self._wallet_cache('rec_splitwise', 3, lambda: self.wallet.records(
+                (oggi - timedelta(days=60)).isoformat(), (oggi + timedelta(days=1)).isoformat(), accountId=c['id']))
+        except Exception as e:
+            self.log('splitwise/wallet errore: %s' % e)
+            return self._err('Wallet non raggiungibile adesso.')
+        ult = sorted(recs, key=lambda r: r.get('recordDate') or '', reverse=True)[:5]
+        return self._ok({'fonte': 'wallet', 'saldo': c['saldo'],
+                         'ultimi': [{'data': (r.get('recordDate') or '')[:10], 'importo': (r.get('amount') or {}).get('value'),
+                                     'nota': (r.get('note') or r.get('counterParty') or '')[:40]} for r in ult]})
+
     def _api_splitwise(self, args):
         """Saldi con gli amici. Positivo = ti devono, negativo = devi tu (convenzione Splitwise)."""
         if getattr(self, 'splitwise', None) is None:
+            if self._wallet_ok():
+                return self._splitwise_da_wallet()
             return self._err('Splitwise non collegato.')
         try:
             amici = self._wallet_cache('splitwise_amici', 1, lambda: self.splitwise.friends())

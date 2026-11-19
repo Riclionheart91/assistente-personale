@@ -506,12 +506,18 @@ class MailAssistant(hass.Hass):
     def _chat_splitwise(self, it):
         if it.get("tricount"):
             return "Tricount non ha un collegamento: per ora lo gestisci a mano."
-        if not self.assistant.splitwise:
+        if not self.assistant.splitwise and not self.assistant.wallet:
             return "Splitwise non è ancora collegato."
         r = self.assistant.api("splitwise", {})
         if not r.get("ok"):
             return r.get("error") or "Non riesco a leggere Splitwise."
         d = r["data"]
+        if d.get("fonte") == "wallet":
+            out = "Il conto Splitwise in Wallet ha un saldo di %s." % self._eur(d["saldo"] or 0)
+            if d.get("ultimi"):
+                out += "\nUltimi movimenti:\n" + "\n".join(
+                    "%s/%s %s %s" % (x["data"][8:10], x["data"][5:7], self._eur(x["importo"] or 0), x["nota"]) for x in d["ultimi"])
+            return out
         if not d["ti_devono"] and not d["devi"]:
             return "Su Splitwise sei in pari con tutti."
         out = []
