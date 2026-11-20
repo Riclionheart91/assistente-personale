@@ -503,3 +503,12 @@ class TestMascheraEWalletCategorie(unittest.TestCase):
         self.assertEqual(patched, [])
         self.assertEqual(a.api('wallet_categorie_applica', {'conferma': True})['data']['applicate'], 1)
         self.assertEqual(patched, [{'id': 'R1', 'categoryId': 'C1'}])
+
+
+class TestHome(unittest.TestCase):
+    def test_home_unisce_oggi_e_stato(self):
+        a, _ = make()
+        d = a.api('home', {})['data']
+        self.assertIn('today', d)
+        self.assertIn('status', d)
+        self.assertIn('briefing', d['today'])

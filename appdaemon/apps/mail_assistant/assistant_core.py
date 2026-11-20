@@ -1345,6 +1345,10 @@ class Assistant:
         st['ia_attiva'] = bool((self.flags or {}).get('ia_attiva') and self.setting('usa_ia'))
         return self._ok(st)
 
+    def _api_home(self, args):
+        """Schermata Oggi in una sola richiesta: briefing e stato dei servizi."""
+        return self._ok({'today': self._api_today(args)['data'], 'status': self._api_status(args)['data']})
+
     def _api_today(self, args):
         now = self.now()
         today = now.date()

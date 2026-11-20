@@ -53,7 +53,7 @@ function nuovo({ rispondi = true, timeout } = {}) {
 }
 const card = { id: 1, titolo: "Bolletta", mittente: "Ente", ricevuta: "2026-11-10", scadenza: "2026-12-07", priorita: "alta" };
 function risp(cmd) {
-  if (cmd === "today") return { data: "2026-11-18", urgenti: [card], scadenze: [], briefing: null };
+  if (cmd === "home") return { today: { data: "2026-11-18", urgenti: [card], scadenze: [], briefing: null }, status: { outlook_collegato: true } };
   if (cmd === "pratiche") return [card];
   if (cmd === "pratica") return { card, messaggio: { da: "Ente", corpo: "<b>x</b>" }, bozze: [], cartella_proposta: "Bollette" };
   return {};
@@ -63,7 +63,7 @@ function risp(cmd) {
 {
   const { el, sent } = nuovo();
   await tick(30);
-  assert.equal(sent[0].cmd, "today");
+  assert.equal(sent[0].cmd, "home");
   assert.ok(el.shadowRoot.textContent.includes("Bolletta"), "mostra la pratica");
 }
 

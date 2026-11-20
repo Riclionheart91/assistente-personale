@@ -277,3 +277,30 @@ class T(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestVelocita(unittest.TestCase):
+    def _app(self):
+        app = make_app()
+        app.args = {}
+        app.calls_flags = 0
+        app.calls_pub = 0
+        app.refresh_flags = lambda: setattr(app, "calls_flags", app.calls_flags + 1)
+        app.publish_status = lambda: setattr(app, "calls_pub", app.calls_pub + 1)
+        app.assistant.api = lambda cmd, args: {"ok": True, "data": {}, "error": None}
+        return app
+
+    def test_comandi_di_lettura_non_aggiornano_il_sensore(self):
+        app = self._app()
+        for _ in range(3):
+            app.run_cmd("pratiche", {})
+        self.assertEqual(app.calls_pub, 0)
+        self.assertEqual(app.calls_flags, 1)  # stato dei servizi rinnovato una sola volta
+        app.run_cmd("chiudi", {"id": 1})
+        self.assertEqual(app.calls_pub, 1)
+
+    def test_home_e_status_rinnovano_lo_stato(self):
+        app = self._app()
+        app.run_cmd("home", {})
+        app.run_cmd("home", {})
+        self.assertEqual(app.calls_flags, 2)

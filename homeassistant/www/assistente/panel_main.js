@@ -392,19 +392,30 @@ class AssistentePanel extends HTMLElement {
   _msg(testo, errore) { return h("div", { class: "msg" + (errore ? " err" : ""), role: errore ? "alert" : null, text: testo }); }
 
   /* Carica dati dentro un contenitore, con caricamento / errore / vuoto. */
-  _carica(box, fn, disegna) {
+  _carica(box, fn, disegna, cacheKey) {
+    // Mostra subito l'ultimo risultato salvato sul telefono (se c'e'), poi lo aggiorna con quello fresco.
     const gen = this._gen;
+    const chiave = cacheKey ? "assistente_cache_" + cacheKey : null;
+    let vecchio = null;
+    if (chiave) {
+      try { vecchio = JSON.parse(localStorage.getItem(chiave) || "null"); } catch (e) { vecchio = null; }
+    }
     clear(box);
-    box.appendChild(this._spinner());
+    if (vecchio && vecchio.d !== undefined) disegna(vecchio.d, box);
+    else box.appendChild(this._spinner());
+    const testoVecchio = vecchio ? JSON.stringify(vecchio.d) : null;
     return fn().then((dati) => {
       if (gen !== this._gen) return;
+      if (chiave) { try { localStorage.setItem(chiave, JSON.stringify({ t: Date.now(), d: dati })); } catch (e) { /* ignora */ } }
+      if (testoVecchio !== null && testoVecchio === JSON.stringify(dati)) return;  // niente da cambiare
       clear(box);
       disegna(dati, box);
     }, (e) => {
       if (gen !== this._gen) return;
+      if (vecchio) return;  // resta quello che si vede
       clear(box);
       box.appendChild(this._msg(e.message, true));
-      box.appendChild(h("button", { class: "btn plain", onclick: () => this._carica(box, fn, disegna) }, "Riprova"));
+      box.appendChild(h("button", { class: "btn plain", onclick: () => this._carica(box, fn, disegna, cacheKey) }, "Riprova"));
     });
   }
 
@@ -452,9 +463,10 @@ class AssistentePanel extends HTMLElement {
     const box = h("div", { class: "page" });
     this._content.appendChild(box);
     this._carica(box,
-      () => Promise.all([this.call("today"), this.call("status").catch(() => null)]),
-      ([t, st], b) => {
-        t = t || {};
+      () => this.call("home"),
+      (home, b) => {
+        const t = (home && home.today) || {};
+        const st = (home && home.status) || null;
         b.appendChild(this._head(dataLunga(t.data), (t.saluto_ora || "Ciao") + (t.nome ? ", " + t.nome : ""), true));
         if (st && st.outlook_collegato === false) {
           b.appendChild(h("div", { class: "card", role: "status" }, h("div", { class: "lbl", text: "Outlook non collegato" }),
@@ -476,7 +488,7 @@ class AssistentePanel extends HTMLElement {
           b.appendChild(h("section", { class: "sec" }, h("div", { class: "sec-h" }, h("h2", { text: "Scadenze" })),
             h("div", { class: "list" }, scadenze.map((c) => this._riga(c, () => this._apriDettaglio(c.id))))));
         }
-      });
+      }, "oggi");
   }
 
   /* -- Posta ------------------------------------------------------------ */
@@ -523,7 +535,7 @@ class AssistentePanel extends HTMLElement {
           b.appendChild(h("div", { class: "btn-row" }, tutte));
         }
         b.appendChild(h("div", { class: "list" }, el.map(rigaMail)));
-      });
+      }, this._q ? null : "posta_" + this._filtro);
     let timer = null;
     const cerca = h("input", { class: "search", type: "search", placeholder: "Cerca nelle mail", "aria-label": "Cerca nelle mail", value: this._q });
     cerca.value = this._q;

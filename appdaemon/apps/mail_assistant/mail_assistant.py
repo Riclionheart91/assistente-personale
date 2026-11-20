@@ -3,6 +3,7 @@ import hmac
 import json
 import os
 import re
+import time
 import sys
 from datetime import datetime, timedelta
 
@@ -304,11 +305,20 @@ class MailAssistant(hass.Hass):
         except Exception as e:
             self.log("Errore stato servizi: %s" % type(e).__name__)
 
+    # comandi di sola lettura: niente aggiornamento del sensore in Home Assistant
+    READ_CMDS = frozenset(("status", "today", "home", "pratiche", "pratica", "mail", "mail_dettaglio", "riassunto",
+                           "settings_get", "servizio_stato", "ha_agenda", "wallet", "wallet_categorie", "splitwise",
+                           "sposta_proponi", "storico_stato"))
+
     def run_cmd(self, cmd, args):
         """Esegue un comando del pannello (da evento HA o da richiesta HTTP). Ritorna {ok,data,error}."""
         args = args if isinstance(args, dict) else {}
+        t0 = time.monotonic()
         try:
-            self.refresh_flags()
+            # lo stato dei servizi costa una chiamata a Home Assistant: lo rinnovo al massimo ogni 30 secondi
+            if cmd in ("status", "home", "servizio_stato") or t0 - getattr(self, "_flags_t", 0) > 30:
+                self.refresh_flags()
+                self._flags_t = t0
             if cmd == "chat":
                 res = self.chat(args)
             elif cmd == "ha_agenda":
@@ -322,7 +332,11 @@ class MailAssistant(hass.Hass):
         except Exception as e:
             self.log("Errore comando %s: %s" % (cmd, type(e).__name__))
             res = {"ok": False, "data": None, "error": "Errore interno."}
-        self.publish_status()
+        if cmd not in self.READ_CMDS:
+            self.publish_status()
+        ms = int((time.monotonic() - t0) * 1000)
+        if ms >= 400:
+            self.log("Comando %s: %d ms" % (cmd, ms))
         return res
 
     # --- chat: capisce a regole le richieste comuni, poi (se attiva) l'IA ----
