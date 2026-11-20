@@ -307,7 +307,7 @@ class MailAssistant(hass.Hass):
 
     # comandi di sola lettura: niente aggiornamento del sensore in Home Assistant
     READ_CMDS = frozenset(("status", "today", "home", "pratiche", "pratica", "mail", "mail_dettaglio", "riassunto",
-                           "settings_get", "servizio_stato", "ha_agenda", "wallet", "wallet_scheda", "wallet_verifica", "wallet_categorie", "splitwise",
+                           "settings_get", "servizio_stato", "ha_agenda", "wallet", "bollette", "bollette_confronta", "stile_stato", "wallet_scheda", "wallet_verifica", "wallet_categorie", "splitwise",
                            "sposta_proponi", "storico_stato"))
 
     def run_cmd(self, cmd, args):
@@ -418,6 +418,8 @@ class MailAssistant(hass.Hass):
             return self._chat_condominio()
         if tipo == "splitwise":
             return self._chat_splitwise(it)
+        if tipo == "bollette":
+            return self._chat_bollette()
         if tipo == "riassumi":
             return self._chat_riassumi(it.get("q"))
         if tipo == "chiudi":
@@ -560,6 +562,26 @@ class MailAssistant(hass.Hass):
         righe = ["%s: %s" % (c["nome"], self._eur(c["importo"])) for c in d["categorie"][:6]]
         return "Spese %s: %s in %d movimenti.\n%s" % (nome, self._eur(d["totale"]), d["n"], "\n".join(righe))
 
+    def _chat_bollette(self):
+        r = self.assistant.api("bollette", {})
+        if not r.get("ok"):
+            return r.get("error") or "Non riesco a leggere le bollette."
+        d = r["data"]
+        da_pagare = [b for b in d["bollette"] if b["stato"] == "da_pagare"]
+        if not da_pagare:
+            if d["scansione"].get("stato") in (None, "mai"):
+                return "Non ho ancora cercato le bollette nella posta: dalla scheda Wallet puoi avviare la ricerca."
+            return "Nessuna bolletta da pagare."
+        righe = []
+        for b in sorted(da_pagare, key=lambda x: x["scadenza"] or "9999")[:8]:
+            sc = (" entro il %s" % self._data_it(date.fromisoformat(b["scadenza"]))) if b["scadenza"] else ""
+            righe.append("%s %s: %s%s" % (b["tipo"].capitalize(), b["fornitore"], self._eur(b["importo"] or 0), sc))
+        rie = d["riepilogo"]
+        testa = "Da pagare %s in %d bollette" % (self._eur(rie["da_pagare"]), rie["n_da_pagare"])
+        if rie["scadute"]:
+            testa += " (%d già scadute)" % rie["scadute"]
+        return testa + ":\n" + "\n".join(righe)
+
     def _chat_splitwise(self, it):
         if it.get("tricount"):
             return "Tricount non ha un collegamento: per ora lo gestisci a mano."
@@ -635,7 +657,7 @@ class MailAssistant(hass.Hass):
             "evento (titolo, data, ora), sospeso, importi (importi da pagare nelle pratiche), riassumi (q = nome del mittente), "
             "chiudi (q), bozza (q), categorizza (movimenti Wallet senza categoria da proporre), spese (riepilogo spese di un "
             "mese: mese = YYYY-MM oppure vuoto per il corrente), condominio (salvadanaio e rata condominio), splitwise "
-            "(chi deve cosa), risposta (testo = risposta breve in italiano, informale, senza emoji). "
+            "(chi deve cosa), bollette (bollette e fatture da pagare, scadenze), risposta (testo = risposta breve in italiano, informale, senza emoji). "
             "Scegli l'azione dal significato della frase, non dalle singole parole. Usa risposta per domande generiche e "
             "basati solo sui dati qui sotto; non puoi controllare la casa. Non inventare.\n"
             "Pratiche aperte:\n%s\nUltimi scambi:\n%s" % (self._data_it(now.date()), now.date().isoformat(), prat or "(nessuna)", storia))
@@ -659,7 +681,7 @@ class MailAssistant(hass.Hass):
             return {"tipo": "agenda", "data": d or now.date(), "giorni": 7 if j.get("giorni") == 7 else 1}
         if az in ("promemoria", "evento") and j.get("titolo"):
             return {"tipo": az, "titolo": str(j["titolo"])[:150], "data": d, "ora": ora}
-        if az in ("sospeso", "importi", "categorizza", "condominio", "splitwise"):
+        if az in ("sospeso", "importi", "categorizza", "condominio", "splitwise", "bollette"):
             return {"tipo": az}
         if az == "spese":
             mm = str(j.get("mese") or "")

@@ -8,6 +8,7 @@ import json
 import re
 import sqlite3
 import threading
+import extra
 from datetime import date, datetime, time, timedelta
 
 # ---------------------------------------------------------------- orari
@@ -400,6 +401,8 @@ def chat_intent(text, now):
     if re.search(r'\b(bozza|prepara\w* (la |una )?risposta|rispondi\w*|scrivi\w* (a|la risposta))\b', t) and \
             not re.search(r'\bricord', t):
         return {'tipo': 'bozza', 'q': nome}
+    if re.search(r'\b(bollett\w*|fattur\w*|utenze)\b', t) and not re.search(r'\bricord', t):
+        return {'tipo': 'bollette'}
     if re.search(r'\b(quanto (devo|ho da|c.?e da) pagare|da pagare|importi|quanto devo)\b', t):
         return {'tipo': 'importi'}
     if re.search(r'categorizz|categorie|senza categoria|da classificare|da codificare|codific', t):
@@ -466,6 +469,11 @@ class DB:
             CREATE TABLE IF NOT EXISTS llm_uso(
                 giorno TEXT, provider TEXT, n INTEGER DEFAULT 0,
                 PRIMARY KEY(giorno, provider));
+            CREATE TABLE IF NOT EXISTS bollette(
+                id INTEGER PRIMARY KEY AUTOINCREMENT, uid TEXT UNIQUE, msg_key TEXT, graph_id TEXT,
+                oggetto TEXT, ricevuta TEXT, tipo TEXT, fornitore TEXT, importo REAL, scadenza TEXT,
+                periodo_dal TEXT, periodo_al TEXT, consumo REAL, unita TEXT, costo_unitario REAL,
+                stato TEXT DEFAULT 'da_pagare', archiviata TEXT, creata TEXT);
             CREATE TABLE IF NOT EXISTS coda(
                 id INTEGER PRIMARY KEY AUTOINCREMENT, titolo TEXT, testo TEXT, creata TEXT);
             """)
@@ -623,6 +631,10 @@ class Assistant:
                 continue
             if pid:
                 nuove.append(pid)
+            try:
+                self._bolletta_da_mail(m, True)
+            except Exception as e:
+                self.log('bolletta errore: %s' % type(e).__name__)
         return nuove
 
     def _ingest_one(self, account, m, now, today):
@@ -737,7 +749,7 @@ class Assistant:
                 'Chiudi con la firma: %s. %s Rispondi solo con il testo della mail, senza oggetto ne\' commenti.'
                 % (self._nome(), pr.get('tono', 'informale'),
                    'inglese' if lang == 'en' else 'italiano',
-                   pr.get('firma', self._nome()), pr.get('note_stile', '')))
+                   pr.get('firma', self._nome()), (pr.get('note_stile', '') + ' ' + self._stile_testo()).strip()))
 
     def make_draft(self, pid):
         p, msg = self._pratica_msg(pid)
@@ -1800,6 +1812,224 @@ class Assistant:
         if re.match(r'^\d{4}-\d{2}$', v) and 1 <= int(v[5:7]) <= 12:
             return int(v[:4]), int(v[5:7])
         return a, m
+
+    # ----- stile di scrittura imparato dalla posta inviata (tutto in locale)
+    def stile_stato(self):
+        try:
+            return json.loads(self.db.kv_get('stile_stato') or '{}') or {'stato': 'mai'}
+        except ValueError:
+            return {'stato': 'mai'}
+
+    def _stile_testo(self):
+        if not self.setting('impara_inviata'):
+            return ''
+        try:
+            return extra.descrivi_stile(json.loads(self.db.kv_get('stile') or 'null'))
+        except ValueError:
+            return ''
+
+    def stile_impara(self, giorni=240, massimo=400):
+        """Legge la Posta inviata (sola lettura), ricava lo stile e lo salva. Nulla viene inviato fuori."""
+        if self.graph is None:
+            return {'stato': 'errore', 'errore': 'Outlook non collegato.'}
+        st = {'stato': 'in_corso', 'inizio': self.now().isoformat(timespec='seconds')}
+        self.db.kv_set('stile_stato', json.dumps(st))
+        try:
+            da = (self.now() - timedelta(days=giorni)).isoformat(timespec='seconds')
+            mails = self.graph.mail_pages(da, 'sentitems', max_items=massimo)
+            testi = []
+            for m in mails:
+                if m.get('list_unsubscribe'):
+                    continue
+                t = extra.pulisci_inviata(m.get('body', ''))
+                if t:
+                    testi.append(t)
+            stile = extra.analizza_stile(testi)
+            if stile is None:
+                st = {'stato': 'poche', 'lette': len(mails), 'adatte': len(testi)}
+            else:
+                self.db.kv_set('stile', json.dumps(stile, ensure_ascii=False))
+                st = {'stato': 'finito', 'lette': len(mails), 'adatte': stile['n'],
+                      'quando': self.now().isoformat(timespec='seconds')}
+        except Exception as e:
+            self.log('stile errore: %s' % type(e).__name__)
+            st = {'stato': 'errore', 'errore': 'Non riesco a leggere la posta inviata adesso.'}
+        self.db.kv_set('stile_stato', json.dumps(st))
+        return st
+
+    def _api_stile_stato(self, args):
+        try:
+            stile = json.loads(self.db.kv_get('stile') or 'null')
+        except ValueError:
+            stile = None
+        r = dict(self.stile_stato())
+        if stile:
+            r['stile'] = {k: stile[k] for k in ('saluti', 'chiusure', 'firma', 'parole_medie', 'informale', 'emoji') if k in stile}
+        return self._ok(r)
+
+    def _api_stile_impara(self, args):
+        if self.graph is None:
+            return self._err('Outlook non collegato.')
+        if self.stile_stato().get('stato') == 'in_corso':
+            return self._ok({'stato': 'in_corso'})
+        self.db.kv_set('stile_stato', json.dumps({'stato': 'in_corso'}))
+        threading.Thread(target=self.stile_impara, daemon=True).start()
+        return self._ok({'stato': 'in_corso'})
+
+    def _api_stile_azzera(self, args):
+        if args.get('conferma') is not True:
+            return self._err('Serve la tua conferma esplicita.')
+        self.db.kv_set('stile', 'null')
+        self.db.kv_set('stile_stato', json.dumps({'stato': 'mai'}))
+        return self._ok({})
+
+    # ----- bollette
+    def _bolletta_da_mail(self, m, con_allegati):
+        """Se la mail e' una bolletta/fattura, ne ricava fornitore, importo, scadenza, consumi e la registra."""
+        ogg, corpo = m.get('subject', ''), m.get('body', '')
+        if not extra.e_bolletta(ogg, m.get('from_addr', ''), corpo):
+            return None
+        uid = 'outlook:%s' % m.get('uid')
+        if self.db.one('SELECT id FROM bollette WHERE uid=?', (uid,)):
+            return None
+        testo = corpo
+        gid = m.get('graph_id')
+        if con_allegati and gid and self.graph is not None and m.get('attachments'):
+            try:
+                testo += '\n' + '\n'.join(a['testo'] for a in self.graph.allegati_testo(gid) if a.get('testo'))
+            except Exception as e:
+                self.log('bolletta allegati: %s' % type(e).__name__)
+        d = extra.estrai_bolletta(ogg, m.get('from_name', ''), m.get('from_addr', ''), testo)
+        if not d:
+            return None
+        msg = self.db.one('SELECT key FROM messaggi WHERE key=?', (uid,))
+        return self.db.q(
+            'INSERT INTO bollette(uid,msg_key,graph_id,oggetto,ricevuta,tipo,fornitore,importo,scadenza,periodo_dal,'
+            'periodo_al,consumo,unita,costo_unitario,stato,creata) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
+            (uid, msg['key'] if msg else None, gid, clean_title(ogg)[:120], (m.get('date') or '')[:19], d['tipo'],
+             d['fornitore'], d['importo'], d['scadenza'], d['periodo_dal'], d['periodo_al'], d['consumo'],
+             d['unita'], d['costo_unitario'], 'da_pagare', self.now().isoformat(timespec='seconds')))
+
+    def bollette_scansiona(self, giorni=400, massimo=1500, max_allegati=40):
+        """Cerca le bollette nella posta degli ultimi mesi (sola lettura)."""
+        st = {'stato': 'in_corso', 'inizio': self.now().isoformat(timespec='seconds')}
+        self.db.kv_set('bollette_stato', json.dumps(st))
+        trovate = letti = 0
+        try:
+            da = (self.now() - timedelta(days=giorni)).isoformat(timespec='seconds')
+            usati = 0
+            for cartella in ('inbox', 'archive'):
+                try:
+                    mails = self.graph.mail_pages(da, cartella, max_items=massimo)
+                except Exception as e:
+                    if cartella == 'inbox':
+                        raise
+                    self.log('bollette cartella %s: %s' % (cartella, type(e).__name__))
+                    continue
+                for m in mails:
+                    letti += 1
+                    if not extra.e_bolletta(m.get('subject', ''), m.get('from_addr', ''), m.get('body', '')):
+                        continue
+                    ok_all = usati < max_allegati and bool(m.get('attachments'))
+                    if ok_all:
+                        usati += 1
+                    if self._bolletta_da_mail(m, ok_all):
+                        trovate += 1
+            st = {'stato': 'finito', 'letti': letti, 'trovate': trovate, 'quando': self.now().isoformat(timespec='seconds')}
+        except Exception as e:
+            self.log('bollette scansione errore: %s' % type(e).__name__)
+            st = {'stato': 'errore', 'errore': 'Non riesco a leggere la posta adesso.', 'letti': letti, 'trovate': trovate}
+        self.db.kv_set('bollette_stato', json.dumps(st))
+        return st
+
+    def _bollette_righe(self):
+        return [dict(r) for r in self.db.all('SELECT * FROM bollette ORDER BY COALESCE(scadenza, ricevuta) DESC')]
+
+    def _api_bollette(self, args):
+        righe = self._bollette_righe()
+        oggi = self.now().date()
+        try:
+            stato = json.loads(self.db.kv_get('bollette_stato') or '{}') or {'stato': 'mai'}
+        except ValueError:
+            stato = {'stato': 'mai'}
+        for r in righe:
+            r['giorni'] = (date.fromisoformat(r['scadenza']) - oggi).days if r.get('scadenza') else None
+        visibili = [r for r in righe if r['stato'] != 'ignorata']
+        return self._ok({'riepilogo': extra.riepilogo_bollette(righe, oggi), 'bollette': visibili[:80], 'scansione': stato})
+
+    def _api_bollette_scansiona(self, args):
+        if self.graph is None:
+            return self._err('Outlook non collegato.')
+        try:
+            if json.loads(self.db.kv_get('bollette_stato') or '{}').get('stato') == 'in_corso':
+                return self._ok({'stato': 'in_corso'})
+        except ValueError:
+            pass
+        self.db.kv_set('bollette_stato', json.dumps({'stato': 'in_corso'}))
+        threading.Thread(target=self.bollette_scansiona, daemon=True).start()
+        return self._ok({'stato': 'in_corso'})
+
+    def _api_bolletta_stato(self, args):
+        stato = args.get('stato')
+        if stato not in ('da_pagare', 'pagata', 'ignorata'):
+            return self._err('Stato non valido.')
+        try:
+            bid = int(args.get('id'))
+        except (TypeError, ValueError):
+            return self._err('Bolletta non valida.')
+        if not self.db.one('SELECT id FROM bollette WHERE id=?', (bid,)):
+            return self._err('Non trovo la bolletta.')
+        self.db.q('UPDATE bollette SET stato=? WHERE id=?', (stato, bid))
+        return self._ok({})
+
+    def _api_bolletta_archivia(self, args):
+        """Salva sul Raspberry una copia degli allegati della bolletta (non sposta ne' cancella la mail). Serve la conferma."""
+        if args.get('conferma') is not True:
+            return self._err('Serve la tua conferma esplicita.')
+        b = self.db.one('SELECT * FROM bollette WHERE id=?', (args.get('id'),))
+        if not b:
+            return self._err('Non trovo la bolletta.')
+        base = self.settings.get('data_dir')
+        if not base or self.graph is None or not b['graph_id']:
+            return self._err('Non posso scaricare gli allegati di questa mail.')
+        import os
+        try:
+            files = self.graph.allegati_dati(b['graph_id'])
+        except Exception as e:
+            self.log('archivio errore: %s' % type(e).__name__)
+            return self._err('Non riesco a scaricare gli allegati adesso.')
+        if not files:
+            return self._err('Questa mail non ha allegati da archiviare.')
+        salvati = []
+        for f in files:
+            rel = extra.nome_file_archivio(b['tipo'], b['fornitore'], b['ricevuta'], f['nome'])
+            dest = os.path.normpath(os.path.join(base, 'archivio', rel))
+            if not dest.startswith(os.path.normpath(os.path.join(base, 'archivio')) + os.sep):
+                continue
+            os.makedirs(os.path.dirname(dest), exist_ok=True)
+            with open(dest, 'wb') as fh:
+                fh.write(f['dati'])
+            salvati.append(rel)
+        if not salvati:
+            return self._err('Nessun allegato salvato.')
+        self.db.q('UPDATE bollette SET archiviata=? WHERE id=?', (json.dumps(salvati), b['id']))
+        return self._ok({'salvati': salvati})
+
+    def _api_bollette_confronta(self, args):
+        """Risparmio annuo stimato con un'offerta che inserisci tu (prezzo all-in per kWh/Smc + quota fissa mensile)."""
+        tipo = args.get('tipo')
+        try:
+            prezzo = float(args.get('prezzo'))
+            quota = float(args.get('quota_mensile') or 0)
+        except (TypeError, ValueError):
+            return self._err('Inserisci il prezzo come numero.')
+        if tipo not in ('luce', 'gas') or not (0 < prezzo < 20) or not (0 <= quota < 500):
+            return self._err('Prezzo o tipo non validi.')
+        righe = [r for r in self._bollette_righe() if r['tipo'] == tipo]
+        r = extra.confronta_offerta(righe, self.now().date(), prezzo, quota)
+        if not r:
+            return self._err('Non ho abbastanza bollette con i consumi letti per fare il confronto.')
+        return self._ok(r)
 
     def _api_wallet_scheda(self, args):
         """Scheda Wallet in una sola richiesta: spese del periodo (e del precedente alla stessa data), condominio, Splitwise."""

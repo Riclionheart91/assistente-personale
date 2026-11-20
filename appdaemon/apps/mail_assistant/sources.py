@@ -473,6 +473,23 @@ class GraphClient:
                         "motivo": "" if testo else "testo non leggibile (scansione o formato non gestito)"})
         return out
 
+    def allegati_dati(self, graph_id: str) -> list[dict]:
+        """[{nome, dati}] degli allegati (non incorporati, max 4 file, max 8 MB l'uno) per archiviarne una copia."""
+        import base64
+        gid = urllib.parse.quote(graph_id, safe="")
+        st, r = self._graph("GET", f"/me/messages/{gid}/attachments?$top={MAX_ALLEGATI * 2}"
+                                   "&$select=name,size,isInline,contentBytes")
+        if st != 200:
+            raise RuntimeError(f"lettura allegati fallita: {r.get('error', st)}")
+        out = []
+        for a in r.get("value", []):
+            if a.get("isInline") or len(out) >= MAX_ALLEGATI or not a.get("contentBytes"):
+                continue
+            if int(a.get("size") or 0) > 8_000_000:
+                continue
+            out.append({"nome": a.get("name", "") or "allegato", "dati": base64.b64decode(a["contentBytes"])})
+        return out
+
     def reply(self, graph_id: str, comment: str) -> None:
         gid = urllib.parse.quote(graph_id, safe="")
         st, r = self._graph("POST", f"/me/messages/{gid}/reply",
