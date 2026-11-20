@@ -401,6 +401,38 @@ class TestWallet(unittest.TestCase):
         self.assertNotIn('categorie', d['precedente'])
         self.assertEqual(a.api('wallet_scheda', {'mese': 'x'})['data']['mese'][:2], '20')
 
+    def test_periodo_budget(self):
+        from datetime import date
+        self.assertEqual(ac.inizio_periodo(2026, 11), date(2026, 11, 27))   # venerdi'
+        self.assertEqual(ac.inizio_periodo(2026, 12), date(2026, 12, 28))   # 27 domenica -> lunedi' 28
+        self.assertEqual(ac.inizio_periodo(2027, 2), date(2027, 3, 1))      # 27 sabato -> lunedi' 1 marzo
+        self.assertEqual(ac.periodo_budget(date(2026, 11, 20))[:2], (2026, 10))
+        self.assertEqual(ac.periodo_budget(date(2026, 11, 27))[:2], (2026, 11))
+        self.assertEqual(ac.periodo_budget(date(2026, 12, 27))[:2], (2026, 11))  # ancora nel periodo di novembre
+        self.assertEqual(ac.periodo_budget(date(2026, 12, 28))[:2], (2026, 12))
+
+    def test_da_verificare_e_approva(self):
+        a, _ = make()
+        a.wallet = FakeWallet()
+        base = a.wallet.records
+
+        def recs(dal, al, **f):
+            r = list(base(dal, al, **f))
+            if not f:
+                r.append({'id': 'U1', 'accountId': 'B', 'recordState': 'uncleared', 'recordDate': '2026-11-19T00:00:00Z',
+                          'amount': {'value': -5.6}, 'note': 'PAGO // Foorban', 'category': {'name': 'Restaurants'}})
+            return r
+        a.wallet.records = recs
+        a.wallet.cambi = []
+        a.wallet.set_categories = lambda items: a.wallet.cambi.extend(items)
+        v = a.api('wallet_verifica', {})['data']
+        self.assertEqual([x['id'] for x in v], ['U1'])
+        self.assertFalse(a.api('wallet_approva', {'items': [{'id': 'U1'}]})['ok'])  # senza conferma
+        r = a.api('wallet_approva', {'conferma': True, 'items': [{'id': 'U1', 'categoryId': 'C9'}]})['data']
+        self.assertEqual((r['approvate'], r['categorie_cambiate']), (1, 1))
+        self.assertEqual(a.wallet.cambi, [{'id': 'U1', 'categoryId': 'C9'}])
+        self.assertEqual(a.api('wallet_verifica', {})['data'], [])
+
     def test_intenti_wallet(self):
         i = ac.chat_intent('quanto ho speso a ottobre?', NOW)
         self.assertEqual((i['tipo'], i['mese_n']), ('spese', 10))

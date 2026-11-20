@@ -565,7 +565,7 @@ class AssistentePanel extends HTMLElement {
     const prop = h("div", { class: "sec" });
     const seg = h("div", { class: "seg", role: "group", "aria-label": "Mese" });
     this._wmese = this._wmese || "";
-    const mesi = [["", "Questo mese"], ["scorso", "Mese scorso"]];
+    const mesi = [["", "Periodo in corso"], ["scorso", "Precedente"]];
     const disegnaSeg = () => {
       clear(seg);
       for (const [id, nome] of mesi) {
@@ -573,18 +573,33 @@ class AssistentePanel extends HTMLElement {
           onclick: () => { this._wmese = id; disegnaSeg(); carica(); } }, nome));
       }
     };
-    const nomeMese = (ym) => {
-      const d = parseData(ym + "-01");
-      return d ? d.toLocaleDateString("it-IT", { month: "long", year: "numeric" }) : ym;
+    const ver = h("div", { class: "sec" });
+    const caricaVerifica = () => this._carica(ver, () => this.call("wallet_verifica"), (el, b) => {
+      el = Array.isArray(el) ? el : [];
+      if (!el.length) return;
+      const vai = async (voci, titolo) => {
+        const si = await this._conferma({ titolo, conferma: "Approva",
+          testo: "Le segno come verificate: non te le chiedo più. Non cambio nulla su Wallet.",
+          dettagli: voci.slice(0, 8).map((x) => (x.desc || "?") + " \u00B7 " + euro(x.importo)).concat(voci.length > 8 ? ["\u2026 e altre " + (voci.length - 8)] : []) });
+        if (si) this._azione(document.createElement("button"), () => this.call("wallet_approva", { conferma: true, items: voci.map((x) => ({ id: x.id })) }),
+          "Spese approvate.", () => carica());
+      };
+      b.appendChild(h("div", { class: "sec-h" }, h("span", { class: "lbl", text: "Da verificare (" + el.length + ")" })));
+      b.appendChild(h("div", { class: "list" }, el.map((x) =>
+        h("div", { class: "row" },
+          h("span", { class: "m" },
+            h("span", { class: "tt", text: x.desc || "(senza descrizione)" }),
+            h("span", { class: "ss", text: dataBreve(x.data) + " \u00B7 " + euro(x.importo) + (x.cat_nome ? " \u00B7 " + x.cat_nome : "") })),
+          h("button", { class: "btn plain", "aria-label": "Approva " + (x.desc || ""), onclick: () => vai([x], "Approvare questa spesa?") }, "Approva")))));
+      b.appendChild(h("div", { class: "btn-row" }, h("button", { class: "btn primary", onclick: () => vai(el, "Approvare " + el.length + " spese?") }, "Approva tutte (" + el.length + ")")));
+    });
+    const giornoMese = (iso) => {
+      const d = parseData(iso);
+      return d ? d.toLocaleDateString("it-IT", { day: "numeric", month: "short" }) : iso;
     };
     const carica = () => {
-      let mese = "";
-      if (this._wmese === "scorso") {
-        const n = new Date();
-        const d = new Date(n.getFullYear(), n.getMonth() - 1, 1);
-        mese = d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0");
-      }
-      return this._carica(corpo, () => this.call("wallet_scheda", { mese }), (w, b) => {
+      caricaVerifica();
+      return this._carica(corpo, () => this.call("wallet_scheda", { mese: this._wmese }), (w, b) => {
         const sp = w.spese;
         if (sp) {
           const max = Math.max.apply(null, [1].concat((sp.categorie || []).map((c) => c.importo)));
@@ -592,10 +607,10 @@ class AssistentePanel extends HTMLElement {
           let conf = "";
           if (prec) {
             const diff = sp.totale - prec.totale;
-            conf = (diff > 0 ? "+" : "") + euro(diff) + " rispetto a " + nomeMese(prec.mese);
+            conf = (diff > 0 ? "+" : "") + euro(diff) + (prec.alla_stessa_data ? " rispetto allo stesso punto del periodo precedente" : " rispetto al periodo precedente");
           }
           b.appendChild(h("div", { class: "card" },
-            h("div", { class: "lbl", text: "Spese di " + nomeMese(w.mese) }),
+            h("div", { class: "lbl", text: "Spese dal " + giornoMese(sp.dal) + " al " + giornoMese(sp.al) }),
             h("div", { class: "big", text: euro(sp.totale) }),
             h("div", { class: "kv", text: sp.n + " movimenti" + (conf ? " \u00B7 " + conf : "") })));
           if ((sp.categorie || []).length) {
@@ -655,6 +670,7 @@ class AssistentePanel extends HTMLElement {
     disegnaSeg();
     page.appendChild(this._head(null, "Wallet", true));
     page.appendChild(seg);
+    page.appendChild(ver);
     page.appendChild(corpo);
     page.appendChild(h("div", { class: "btn-row" }, cerca));
     page.appendChild(prop);

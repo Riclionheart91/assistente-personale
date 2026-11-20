@@ -534,6 +534,21 @@ def _pdate(s):
         return None
 
 
+
+def inizio_periodo(anno, mese):
+    """Inizio del mese di budget: il 27 (giorno dello stipendio); se cade di sabato o domenica, il lunedi' dopo."""
+    d = date(anno, mese, 27)
+    return d + timedelta(days=(7 - d.weekday()) if d.weekday() >= 5 else 0)
+
+
+def periodo_budget(oggi):
+    """(anno, mese, dal, al): periodo che contiene oggi, identificato dal mese in cui INIZIA; al e' esclusivo."""
+    a, m = oggi.year, oggi.month
+    if oggi < inizio_periodo(a, m):
+        a, m = (a - (m == 1), 12 if m == 1 else m - 1)
+    return a, m, inizio_periodo(a, m), inizio_periodo(a + (m == 12), m % 12 + 1)
+
+
 class Assistant:
     def __init__(self, db, llm, profile, senders, settings, now=datetime.now, log=print):
         self.db = db
@@ -1493,26 +1508,104 @@ class Assistant:
              'arch': bool(a.get('archived')), 'saldo': (a.get('balance') or {}).get('currentBalance')}
             for a in self.wallet.accounts()])
 
-    def wallet_spese(self, anno, mese):
-        """Spese del mese per categoria, solo conti reali (niente salvadanai, giroconti, conti esclusi)."""
-        conti = self._wallet_conti()
-        reali = {c['id'] for c in conti if c['stat'] and not c['arch'] and c['nome'].lower() not in self.WALLET_SALVADANAI}
-        dal = date(anno, mese, 1)
-        al = date(anno + (mese == 12), mese % 12 + 1, 1)
-        recs = self._wallet_cache('rec%04d%02d' % (anno, mese), 1 if (anno, mese) == (self.now().year, self.now().month) else 24,
+    def _wallet_reali(self):
+        return {c['id'] for c in self._wallet_conti()
+                if c['stat'] and not c['arch'] and c['nome'].lower() not in self.WALLET_SALVADANAI}
+
+    def _wallet_periodo(self, anno, mese):
+        """Movimenti del periodo di budget che inizia il 27 (o lunedi' dopo) del mese indicato."""
+        dal = inizio_periodo(anno, mese)
+        al = inizio_periodo(anno + (mese == 12), mese % 12 + 1)
+        ore = 1 if dal <= self.now().date() < al else 24
+        recs = self._wallet_cache('per%04d%02d' % (anno, mese), ore,
                                   lambda: self.wallet.records(dal.isoformat(), al.isoformat()))
+        return dal, al, recs
+
+    def wallet_spese(self, anno, mese, fino=None):
+        """Spese del periodo di budget per categoria, solo conti reali (niente salvadanai, giroconti, conti esclusi).
+        fino: considera solo i movimenti prima di quella data (per confrontare alla stessa data)."""
+        reali = self._wallet_reali()
+        dal, al, recs = self._wallet_periodo(anno, mese)
         cat, tot, n = {}, 0.0, 0
         for r in recs:
             v = (r.get('amount') or {}).get('value') or 0
             if r.get('accountId') not in reali or r.get('transfer') or v >= 0:
+                continue
+            if fino and (r.get('recordDate') or '')[:10] >= fino.isoformat():
                 continue
             nome = (r.get('category') or {}).get('name') or 'Senza categoria'
             cat[nome] = cat.get(nome, 0.0) + (-v)
             tot += -v
             n += 1
         top = sorted(cat.items(), key=lambda x: -x[1])
-        return {'mese': '%04d-%02d' % (anno, mese), 'totale': round(tot, 2), 'n': n,
+        return {'mese': '%04d-%02d' % (anno, mese), 'dal': dal.isoformat(), 'al': (al - timedelta(days=1)).isoformat(),
+                'totale': round(tot, 2), 'n': n,
                 'categorie': [{'nome': k, 'importo': round(v, 2)} for k, v in top]}
+
+    def wallet_da_verificare(self):
+        """Spese non ancora confermate (stato 'uncleared') del periodo corrente e del precedente, non ancora approvate qui."""
+        oggi = self.now().date()
+        a, m, _d, _al = periodo_budget(oggi)
+        pa, pm = (a - (m == 1), 12 if m == 1 else m - 1)
+        reali = self._wallet_reali()
+        try:
+            app = set(json.loads(self.db.kv_get('wapprovate') or '[]'))
+        except ValueError:
+            app = set()
+        out = []
+        for anno, mese in ((a, m), (pa, pm)):
+            for r in self._wallet_periodo(anno, mese)[2]:
+                v = (r.get('amount') or {}).get('value') or 0
+                if (r.get('recordState') != 'uncleared' or r.get('accountId') not in reali or r.get('transfer')
+                        or r.get('id') in app):
+                    continue
+                out.append({'id': r['id'], 'data': (r.get('recordDate') or '')[:10], 'importo': v,
+                            'desc': ((r.get('counterParty') or r.get('note') or '').replace(' // ', ' · ')[:70]).strip(),
+                            'conto': r.get('accountName', ''), 'cat_nome': (r.get('category') or {}).get('name')})
+        visti, unici = set(), []
+        for x in sorted(out, key=lambda x: x['data'], reverse=True):
+            if x['id'] not in visti:
+                visti.add(x['id'])
+                unici.append(x)
+        return unici[:60]
+
+    def _api_wallet_verifica(self, args):
+        """Spese da verificare, con la categoria che Wallet ha assegnato."""
+        if not self._wallet_ok():
+            return self._err('Wallet non collegato.')
+        try:
+            return self._ok(self.wallet_da_verificare())
+        except Exception as e:
+            self.log('wallet verifica errore: %s' % type(e).__name__)
+            return self._err('Wallet non raggiungibile adesso.')
+
+    def _api_wallet_approva(self, args):
+        """Segna come approvate le spese scelte (solo con conferma). Wallet non permette di cambiare lo stato ai movimenti
+        sincronizzati dalla banca: l'approvazione resta qui; se scegli anche una categoria, quella viene scritta su Wallet."""
+        if args.get('conferma') is not True:
+            return self._err('Serve la tua conferma esplicita.')
+        voci = args.get('items')
+        if not isinstance(voci, list) or not voci or len(voci) > 100:
+            return self._err('Nessuna spesa da approvare.')
+        ids = [str(x.get('id')) for x in voci if isinstance(x, dict) and x.get('id')]
+        cambi = [{'id': str(x['id']), 'categoryId': str(x['categoryId'])} for x in voci
+                 if isinstance(x, dict) and x.get('id') and x.get('categoryId')]
+        if cambi:
+            if not self._wallet_ok():
+                return self._err('Wallet non collegato.')
+            try:
+                for i in range(0, len(cambi), 10):
+                    self.wallet.set_categories(cambi[i:i + 10])
+            except Exception as e:
+                self.log('wallet approva errore: %s' % e)
+                return self._err('Non riesco a scrivere su Wallet (%s).' % str(e)[:80])
+        try:
+            app = json.loads(self.db.kv_get('wapprovate') or '[]')
+        except ValueError:
+            app = []
+        app = (app + [i for i in ids if i not in app])[-1500:]
+        self.db.kv_set('wapprovate', json.dumps(app))
+        return self._ok({'approvate': len(ids), 'categorie_cambiate': len(cambi)})
 
     def wallet_condominio(self):
         """Stato del salvadanaio condominio e rate pagate da BBVA/ISP non ancora 'rilasciate'."""
@@ -1645,7 +1738,8 @@ class Assistant:
         except Exception as e:
             self.log('wallet applica errore: %s' % e)
             return self._err('Non riesco a scrivere su Wallet (%s).' % str(e)[:80])
-        for k in ('wcache:rec_storia', 'wcache:rec%04d%02d' % (self.now().year, self.now().month)):
+        a_, m_, _d, _al = periodo_budget(self.now().date())
+        for k in ('wcache:rec_storia', 'wcache:per%04d%02d' % (a_, m_)):
             self.db.kv_set(k, '')
         self.db.kv_set('wcat_prop', '[]')
         return self._ok({'applicate': len(da_fare)})
@@ -1697,21 +1791,34 @@ class Assistant:
                          'totale_credito': round(sum(x['importo'] for x in crediti if x['valuta'] == 'EUR'), 2),
                          'totale_debito': round(sum(x['importo'] for x in debiti if x['valuta'] == 'EUR'), 2)})
 
+    def _scegli_periodo(self, args):
+        """(anno, mese) del periodo richiesto: vuoto = corrente, 'scorso' = precedente, YYYY-MM = quello che inizia in quel mese."""
+        a, m, _d, _al = periodo_budget(self.now().date())
+        v = str(args.get('mese') or '')
+        if v == 'scorso':
+            return (a - (m == 1), 12 if m == 1 else m - 1)
+        if re.match(r'^\d{4}-\d{2}$', v) and 1 <= int(v[5:7]) <= 12:
+            return int(v[:4]), int(v[5:7])
+        return a, m
+
     def _api_wallet_scheda(self, args):
-        """Scheda Wallet in una sola richiesta: spese del mese (e totale del precedente), condominio, Splitwise."""
+        """Scheda Wallet in una sola richiesta: spese del periodo (e del precedente alla stessa data), condominio, Splitwise."""
         if not self._wallet_ok():
             return self._err('Wallet non collegato.')
         oggi = self.now().date()
-        anno, mese = oggi.year, oggi.month
-        m = str(args.get('mese') or '')
-        if re.match(r'^\d{4}-\d{2}$', m) and 1 <= int(m[5:7]) <= 12:
-            anno, mese = int(m[:4]), int(m[5:7])
+        anno, mese = self._scegli_periodo(args)
         pa, pm = (anno - (mese == 1), 12 if mese == 1 else mese - 1)
+        dal = inizio_periodo(anno, mese)
+        al = inizio_periodo(anno + (mese == 12), mese % 12 + 1)
+        fino = None
+        if dal <= oggi < al:  # periodo in corso: confronto con il precedente fermo allo stesso giorno
+            fino = inizio_periodo(pa, pm) + timedelta(days=(oggi - dal).days + 1)
         out = {'mese': '%04d-%02d' % (anno, mese), 'spese': None, 'precedente': None, 'condominio': None,
-               'splitwise': None, 'errori': []}
+               'splitwise': None, 'da_verificare': None, 'errori': []}
         for chiave, fn in (('spese', lambda: self.wallet_spese(anno, mese)),
-                           ('precedente', lambda: self.wallet_spese(pa, pm)),
+                           ('precedente', lambda: self.wallet_spese(pa, pm, fino)),
                            ('condominio', self.wallet_condominio),
+                           ('da_verificare', lambda: len(self.wallet_da_verificare())),
                            ('splitwise', lambda: (self._splitwise_da_wallet().get('data') if getattr(self, 'splitwise', None) is None
                                                   else None))):
             try:
@@ -1720,7 +1827,8 @@ class Assistant:
                 self.log('wallet scheda %s errore: %s' % (chiave, type(e).__name__))
                 out['errori'].append(chiave)
         if out['precedente']:
-            out['precedente'] = {'mese': out['precedente']['mese'], 'totale': out['precedente']['totale']}
+            out['precedente'] = {k: out['precedente'][k] for k in ('mese', 'dal', 'al', 'totale')}
+            out['precedente']['alla_stessa_data'] = bool(fino)
         if not any(out[k] for k in ('spese', 'condominio', 'splitwise')):
             return self._err('Wallet non raggiungibile adesso.')
         return self._ok(out)
@@ -1731,15 +1839,9 @@ class Assistant:
         try:
             if args.get('cosa') == 'condominio':
                 return self._ok(self.wallet_condominio() or {})
-            oggi = self.now().date()
-            anno, mese = oggi.year, oggi.month
-            if args.get('mese') == 'scorso':
-                anno, mese = (anno - (mese == 1), 12 if mese == 1 else mese - 1)
-            elif re.match(r'^\d{4}-\d{2}$', str(args.get('mese') or '')):
-                anno, mese = int(args['mese'][:4]), int(args['mese'][5:7])
-                if not 1 <= mese <= 12:
-                    return self._err('Mese non valido.')
-            return self._ok(self.wallet_spese(anno, mese))
+            if args.get('mese') and args.get('mese') != 'scorso' and not re.match(r'^\d{4}-(0[1-9]|1[0-2])$', str(args['mese'])):
+                return self._err('Mese non valido.')
+            return self._ok(self.wallet_spese(*self._scegli_periodo(args)))
         except Exception as e:
             self.log('wallet errore: %s' % e)
             return self._err('Wallet non raggiungibile adesso.')

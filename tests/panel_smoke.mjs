@@ -55,6 +55,9 @@ const card = { id: 1, titolo: "Bolletta", mittente: "Ente", ricevuta: "2026-11-1
 function risp(cmd) {
   if (cmd === "home") return { today: { data: "2026-11-18", urgenti: [card], scadenze: [], briefing: null }, status: { outlook_collegato: true } };
   if (cmd === "pratiche") return [card];
+  if (cmd === "wallet_scheda") return { mese: "2026-10", spese: { dal: "2026-10-27", al: "2026-11-26", totale: 120, n: 3, categorie: [{ nome: "Groceries", importo: 120 }] },
+    precedente: { totale: 100, alla_stessa_data: true }, condominio: null, splitwise: null, errori: [] };
+  if (cmd === "wallet_verifica") return [{ id: "U1", data: "2026-11-19", importo: -5.6, desc: "Foorban", cat_nome: "Ristoranti" }];
   if (cmd === "pratica") return { card, messaggio: { da: "Ente", corpo: "<b>x</b>" }, bozze: [], cartella_proposta: "Bollette" };
   return {};
 }
@@ -99,5 +102,19 @@ function risp(cmd) {
   conf[conf.length - 1].click(); await tick(30);
   const c = sent.find((s) => s.cmd === "cestina");
   assert.ok(c && c.args.conferma === true, "cestina con conferma:true dopo il tocco");
+}
+// 4. Wallet: approvazione solo dopo la conferma
+{
+  const { el, sent } = nuovo();
+  await tick(30);
+  all(el.shadowRoot, (n) => n.tag === "button" && n.attrs["aria-label"] === "Wallet")[0].click(); await tick(40);
+  assert.ok(sent.some((s) => s.cmd === "wallet_scheda") && sent.some((s) => s.cmd === "wallet_verifica"));
+  assert.ok(el.shadowRoot.textContent.includes("Foorban"), "mostra la spesa da verificare");
+  byText(el.shadowRoot, "Approva tutte (1)")[0].click(); await tick(10);
+  assert.ok(!sent.some((s) => s.cmd === "wallet_approva"), "nessuna approvazione prima della conferma");
+  const conf = all(el.shadowRoot, (n) => n.tag === "button" && n.textContent === "Approva");
+  conf[conf.length - 1].click(); await tick(30);
+  const a = sent.find((s) => s.cmd === "wallet_approva");
+  assert.ok(a && a.args.conferma === true && a.args.items[0].id === "U1");
 }
 console.log("panel_smoke: ok");

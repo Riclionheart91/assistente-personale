@@ -5,7 +5,7 @@ import os
 import re
 import time
 import sys
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
@@ -307,7 +307,7 @@ class MailAssistant(hass.Hass):
 
     # comandi di sola lettura: niente aggiornamento del sensore in Home Assistant
     READ_CMDS = frozenset(("status", "today", "home", "pratiche", "pratica", "mail", "mail_dettaglio", "riassunto",
-                           "settings_get", "servizio_stato", "ha_agenda", "wallet", "wallet_scheda", "wallet_categorie", "splitwise",
+                           "settings_get", "servizio_stato", "ha_agenda", "wallet", "wallet_scheda", "wallet_verifica", "wallet_categorie", "splitwise",
                            "sposta_proponi", "storico_stato"))
 
     def run_cmd(self, cmd, args):
@@ -553,11 +553,12 @@ class MailAssistant(hass.Hass):
         if not r.get("ok"):
             return r.get("error") or "Non riesco a leggere Wallet."
         d = r["data"]
-        nome = self.MESI_IT[int(d["mese"][5:7]) - 1]
+        da, a = date.fromisoformat(d["dal"]), date.fromisoformat(d["al"])
+        nome = "%d %s – %d %s" % (da.day, self.MESI_IT[da.month - 1][:3], a.day, self.MESI_IT[a.month - 1][:3])
         if not d["n"]:
-            return "Nessuna spesa a %s." % nome
+            return "Nessuna spesa dal %s." % nome
         righe = ["%s: %s" % (c["nome"], self._eur(c["importo"])) for c in d["categorie"][:6]]
-        return "Spese di %s: %s in %d movimenti.\n%s" % (nome, self._eur(d["totale"]), d["n"], "\n".join(righe))
+        return "Spese %s: %s in %d movimenti.\n%s" % (nome, self._eur(d["totale"]), d["n"], "\n".join(righe))
 
     def _chat_splitwise(self, it):
         if it.get("tricount"):
