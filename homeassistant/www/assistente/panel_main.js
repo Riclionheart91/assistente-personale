@@ -57,6 +57,7 @@ const ICONS = {
   oggi: ["M12 8a4 4 0 100 8 4 4 0 000-8z", "M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"],
   posta: ["M22 12h-6l-2 3h-4l-2-3H2", "M5.5 5.1L2 12v6a2 2 0 002 2h16a2 2 0 002-2v-6l-3.5-6.9A2 2 0 0016.8 4H7.2a2 2 0 00-1.7 1.1z"],
   agenda: ["M5 4h14a2 2 0 012 2v14a2 2 0 01-2 2H5a2 2 0 01-2-2V6a2 2 0 012-2z", "M16 2v4M8 2v4M3 10h18"],
+  wallet: ["M3 7a2 2 0 012-2h13a1 1 0 011 1v2", "M3 7v11a2 2 0 002 2h14a1 1 0 001-1v-3", "M21 10h-5a2 2 0 000 4h5z"],
   chat: ["M21 12a8 8 0 01-11.6 7.1L4 20l1-4.6A8 8 0 1121 12z"],
   impostazioni: ["M12 9a3 3 0 100 6 3 3 0 000-6z", "M19.4 15a1.7 1.7 0 00.3 1.8l.1.1a2 2 0 11-2.8 2.8l-.1-.1a1.7 1.7 0 00-1.8-.3 1.7 1.7 0 00-1 1.5V21a2 2 0 11-4 0v-.1a1.7 1.7 0 00-1.1-1.5 1.7 1.7 0 00-1.8.3l-.1.1a2 2 0 11-2.8-2.8l.1-.1a1.7 1.7 0 00.3-1.8 1.7 1.7 0 00-1.5-1H3a2 2 0 110-4h.1a1.7 1.7 0 001.5-1.1 1.7 1.7 0 00-.3-1.8l-.1-.1a2 2 0 112.8-2.8l.1.1a1.7 1.7 0 001.8.3H9a1.7 1.7 0 001-1.5V3a2 2 0 114 0v.1a1.7 1.7 0 001 1.5 1.7 1.7 0 001.8-.3l.1-.1a2 2 0 112.8 2.8l-.1.1a1.7 1.7 0 00-.3 1.8V9a1.7 1.7 0 001.5 1H21a2 2 0 110 4h-.1a1.7 1.7 0 00-1.5 1z"],
   indietro: ["M15 18l-6-6 6-6"],
@@ -188,6 +189,9 @@ h2{margin:0;font-size:20px;font-weight:700}
 .badge.ok{background:var(--ok-bg);color:var(--ok-fg)}
 .badge.tint{background:var(--tint-bg);color:var(--tint-fg)}
 .chips{display:flex;flex-wrap:wrap;gap:6px}
+.bar{height:6px;border-radius:3px;background:var(--field);overflow:hidden;margin-top:4px}
+.bar>i{display:block;height:100%;background:var(--accent);border-radius:3px}
+.big{font-size:30px;font-weight:700;letter-spacing:-.5px}
 .seg{display:flex;flex-wrap:wrap;gap:6px;max-width:100%}
 .pill{min-height:44px;padding:0 14px;flex:1 1 auto;border:none;border-radius:22px;background:var(--chip);color:var(--chip-fg);font-size:14px;font-weight:600;white-space:nowrap}
 .pill[aria-pressed="true"]{background:var(--accent);color:#fff}
@@ -352,7 +356,7 @@ class AssistentePanel extends HTMLElement {
 
   _drawTabs() {
     clear(this._tabbar);
-    const voci = [["oggi", "Oggi"], ["posta", "Posta"], ["agenda", "Agenda"], ["chat", "Chat"]];
+    const voci = [["oggi", "Oggi"], ["posta", "Posta"], ["agenda", "Agenda"], ["wallet", "Wallet"], ["chat", "Chat"]];
     for (const [id, nome] of voci) {
       const attivo = !this._showSettings && !this._detailId && this._tab === id;
       this._tabbar.appendChild(h("button", {
@@ -374,6 +378,7 @@ class AssistentePanel extends HTMLElement {
     if (tab === "oggi") this._viewOggi();
     else if (tab === "posta") this._viewPosta();
     else if (tab === "agenda") this._viewAgenda();
+    else if (tab === "wallet") this._viewWallet();
     else this._viewChat();
   }
 
@@ -549,6 +554,110 @@ class AssistentePanel extends HTMLElement {
     page.appendChild(seg);
     page.appendChild(riepilogo);
     page.appendChild(lista);
+    this._content.appendChild(page);
+    carica();
+  }
+
+  /* -- Wallet ----------------------------------------------------------- */
+  _viewWallet() {
+    const page = h("div", { class: "page" });
+    const corpo = h("div", { class: "sec" });
+    const prop = h("div", { class: "sec" });
+    const seg = h("div", { class: "seg", role: "group", "aria-label": "Mese" });
+    this._wmese = this._wmese || "";
+    const mesi = [["", "Questo mese"], ["scorso", "Mese scorso"]];
+    const disegnaSeg = () => {
+      clear(seg);
+      for (const [id, nome] of mesi) {
+        seg.appendChild(h("button", { class: "pill", "aria-pressed": this._wmese === id ? "true" : "false",
+          onclick: () => { this._wmese = id; disegnaSeg(); carica(); } }, nome));
+      }
+    };
+    const nomeMese = (ym) => {
+      const d = parseData(ym + "-01");
+      return d ? d.toLocaleDateString("it-IT", { month: "long", year: "numeric" }) : ym;
+    };
+    const carica = () => {
+      let mese = "";
+      if (this._wmese === "scorso") {
+        const n = new Date();
+        const d = new Date(n.getFullYear(), n.getMonth() - 1, 1);
+        mese = d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0");
+      }
+      return this._carica(corpo, () => this.call("wallet_scheda", { mese }), (w, b) => {
+        const sp = w.spese;
+        if (sp) {
+          const max = Math.max.apply(null, [1].concat((sp.categorie || []).map((c) => c.importo)));
+          const prec = w.precedente && w.precedente.totale ? w.precedente : null;
+          let conf = "";
+          if (prec) {
+            const diff = sp.totale - prec.totale;
+            conf = (diff > 0 ? "+" : "") + euro(diff) + " rispetto a " + nomeMese(prec.mese);
+          }
+          b.appendChild(h("div", { class: "card" },
+            h("div", { class: "lbl", text: "Spese di " + nomeMese(w.mese) }),
+            h("div", { class: "big", text: euro(sp.totale) }),
+            h("div", { class: "kv", text: sp.n + " movimenti" + (conf ? " \u00B7 " + conf : "") })));
+          if ((sp.categorie || []).length) {
+            b.appendChild(h("div", { class: "list" }, sp.categorie.slice(0, 12).map((c) =>
+              h("div", { class: "row" },
+                h("span", { class: "m" },
+                  h("span", { class: "tt", text: c.nome }),
+                  h("span", { class: "bar" }, (() => { const i = h("i"); i.style.width = Math.max(3, Math.round(c.importo / max * 100)) + "%"; return i; })())),
+                h("span", { class: "badge", text: euro(c.importo) })))));
+          }
+        }
+        const co = w.condominio;
+        if (co && co.accantonato !== undefined) {
+          const righe = ["Accantonato: " + euro(co.accantonato)];
+          if (co.versamento_mensile) righe.push("Versamento mensile: " + euro(co.versamento_mensile));
+          if (co.ultimo_rilascio) righe.push("Ultima rata rilasciata: " + euro(co.ultimo_rilascio.importo) + " il " + dataBreve(co.ultimo_rilascio.data));
+          for (const x of co.da_rilasciare || []) righe.push("Da rilasciare: " + euro(x.importo) + " pagati il " + dataBreve(x.data));
+          b.appendChild(h("div", { class: "card" }, h("div", { class: "lbl", text: "Condominio" }),
+            righe.map((t) => h("p", { text: t }))));
+        }
+        const sw = w.splitwise;
+        if (sw && sw.saldo !== undefined && sw.saldo !== null) {
+          b.appendChild(h("div", { class: "card" }, h("div", { class: "lbl", text: "Splitwise" }),
+            h("p", { text: "Saldo nel conto Wallet: " + euro(sw.saldo) }),
+            (sw.ultimi || []).slice(0, 3).map((u) => h("div", { class: "kv", text: dataBreve(u.data) + " \u00B7 " + euro(u.importo) + (u.nota ? " \u00B7 " + u.nota : "") }))));
+        }
+        if (!sp && !co && !sw) b.appendChild(this._msg("Nessun dato da Wallet adesso.", true));
+        else if ((w.errori || []).length) b.appendChild(h("div", { class: "kv", text: "Alcune sezioni non sono disponibili adesso." }));
+      }, "wallet_" + (this._wmese || "corrente"));
+    };
+    const cerca = h("button", { class: "btn plain" }, "Controlla spese senza categoria");
+    cerca.addEventListener("click", () => {
+      clear(prop);
+      prop.appendChild(this._spinner());
+      this.call("wallet_categorie").then((el) => {
+        clear(prop);
+        el = Array.isArray(el) ? el : [];
+        if (!el.length) { prop.appendChild(this._msg("Tutte le spese hanno già una categoria.")); return; }
+        const pronte = el.filter((x) => x.cat_id);
+        prop.appendChild(h("div", { class: "list" }, el.map((x) =>
+          h("div", { class: "row" },
+            h("span", { class: "m" },
+              h("span", { class: "tt", text: x.desc || "(senza descrizione)" }),
+              h("span", { class: "ss", text: dataBreve(x.data) + " \u00B7 " + euro(x.importo) + " \u2192 " + (x.cat_nome || "da scegliere tu") }))))));
+        if (pronte.length) {
+          const ap = h("button", { class: "btn primary" }, "Applica " + pronte.length + " categorie");
+          ap.addEventListener("click", async () => {
+            const si = await this._conferma({ titolo: "Cambiare " + pronte.length + " categorie in Wallet?", conferma: "Applica",
+              testo: "Scrivo la categoria proposta su questi movimenti. Gli altri restano come sono.",
+              dettagli: pronte.slice(0, 8).map((x) => (x.desc || "?") + " \u2192 " + x.cat_nome).concat(pronte.length > 8 ? ["\u2026 e altri " + (pronte.length - 8)] : []) });
+            if (si) this._azione(ap, () => this.call("wallet_categorie_applica", { conferma: true }), "Categorie aggiornate.", () => { clear(prop); carica(); });
+          });
+          prop.appendChild(h("div", { class: "btn-row" }, ap));
+        }
+      }, (e) => { clear(prop); prop.appendChild(this._msg(e.message, true)); });
+    });
+    disegnaSeg();
+    page.appendChild(this._head(null, "Wallet", true));
+    page.appendChild(seg);
+    page.appendChild(corpo);
+    page.appendChild(h("div", { class: "btn-row" }, cerca));
+    page.appendChild(prop);
     this._content.appendChild(page);
     carica();
   }

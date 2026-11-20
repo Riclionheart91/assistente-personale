@@ -307,7 +307,7 @@ class MailAssistant(hass.Hass):
 
     # comandi di sola lettura: niente aggiornamento del sensore in Home Assistant
     READ_CMDS = frozenset(("status", "today", "home", "pratiche", "pratica", "mail", "mail_dettaglio", "riassunto",
-                           "settings_get", "servizio_stato", "ha_agenda", "wallet", "wallet_categorie", "splitwise",
+                           "settings_get", "servizio_stato", "ha_agenda", "wallet", "wallet_scheda", "wallet_categorie", "splitwise",
                            "sposta_proponi", "storico_stato"))
 
     def run_cmd(self, cmd, args):

@@ -1697,6 +1697,34 @@ class Assistant:
                          'totale_credito': round(sum(x['importo'] for x in crediti if x['valuta'] == 'EUR'), 2),
                          'totale_debito': round(sum(x['importo'] for x in debiti if x['valuta'] == 'EUR'), 2)})
 
+    def _api_wallet_scheda(self, args):
+        """Scheda Wallet in una sola richiesta: spese del mese (e totale del precedente), condominio, Splitwise."""
+        if not self._wallet_ok():
+            return self._err('Wallet non collegato.')
+        oggi = self.now().date()
+        anno, mese = oggi.year, oggi.month
+        m = str(args.get('mese') or '')
+        if re.match(r'^\d{4}-\d{2}$', m) and 1 <= int(m[5:7]) <= 12:
+            anno, mese = int(m[:4]), int(m[5:7])
+        pa, pm = (anno - (mese == 1), 12 if mese == 1 else mese - 1)
+        out = {'mese': '%04d-%02d' % (anno, mese), 'spese': None, 'precedente': None, 'condominio': None,
+               'splitwise': None, 'errori': []}
+        for chiave, fn in (('spese', lambda: self.wallet_spese(anno, mese)),
+                           ('precedente', lambda: self.wallet_spese(pa, pm)),
+                           ('condominio', self.wallet_condominio),
+                           ('splitwise', lambda: (self._splitwise_da_wallet().get('data') if getattr(self, 'splitwise', None) is None
+                                                  else None))):
+            try:
+                out[chiave] = fn()
+            except Exception as e:
+                self.log('wallet scheda %s errore: %s' % (chiave, type(e).__name__))
+                out['errori'].append(chiave)
+        if out['precedente']:
+            out['precedente'] = {'mese': out['precedente']['mese'], 'totale': out['precedente']['totale']}
+        if not any(out[k] for k in ('spese', 'condominio', 'splitwise')):
+            return self._err('Wallet non raggiungibile adesso.')
+        return self._ok(out)
+
     def _api_wallet(self, args):
         if not self._wallet_ok():
             return self._err('Wallet non collegato.')

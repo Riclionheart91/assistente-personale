@@ -390,6 +390,17 @@ class TestWallet(unittest.TestCase):
         self.assertEqual(c['da_rilasciare'][0]['importo'], 751.6)
         self.assertFalse(a.api('wallet', {'mese': '2026-13'})['ok'])
 
+    def test_scheda(self):
+        a, _ = make()
+        self.assertFalse(a.api('wallet_scheda', {})['ok'])
+        a.wallet = FakeWallet()
+        d = a.api('wallet_scheda', {})['data']
+        self.assertEqual(d['spese']['totale'], 75.0)
+        self.assertEqual(d['condominio']['accantonato'], 668.92)
+        self.assertIn('totale', d['precedente'])
+        self.assertNotIn('categorie', d['precedente'])
+        self.assertEqual(a.api('wallet_scheda', {'mese': 'x'})['data']['mese'][:2], '20')
+
     def test_intenti_wallet(self):
         i = ac.chat_intent('quanto ho speso a ottobre?', NOW)
         self.assertEqual((i['tipo'], i['mese_n']), ('spese', 10))
