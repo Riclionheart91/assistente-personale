@@ -394,6 +394,10 @@ def chat_intent(text, now):
     if re.match(r'^(no|annulla|lascia stare|niente)\W*$', t):
         return {'tipo': 'annulla'}
     nome = _nome_in_frase(raw)
+    m = re.search(r"\bscriv\w*\s+(?:una\s+(?:mail|email)\s+)?(?:all|alla|allo|al|ad|a)\b\W*\s*([^,.;]+?)"
+                  r"(?:\s+(?:per|che|di|e|chiedendo|chiedendogli|chiedendole)\s+(.+))?\W*$", raw, re.I)
+    if m and not re.search(r'\bricord', t) and len(m.group(1).split()) <= 4:
+        return {'tipo': 'scrivi', 'dest': m.group(1).strip(), 'argomento': (m.group(2) or '').strip()}
     if re.search(r'\b(riassum\w*|sintesi|allegat\w*|di cosa parla|cosa dice|cosa c.?e scritto|cosa mi ha scritto|novita)\b', t):
         return {'tipo': 'riassumi', 'q': nome}
     if re.search(r'\b(chiudi|archivia|segna\w* (come )?(fatt\w+|chius\w+)|ho (gia )?(fatto|risposto))\b', t):
@@ -1856,6 +1860,64 @@ class Assistant:
             st = {'stato': 'errore', 'errore': 'Non riesco a leggere la posta inviata adesso.'}
         self.db.kv_set('stile_stato', json.dumps(st))
         return st
+
+    # ----- mail nuova (non e' una risposta): destinatario dalla posta, bozza, invio solo dopo conferma
+    _TITOLI = {'architetto', 'arch', 'ingegnere', 'ingegner', 'ing', 'dott', 'dottore', 'dottoressa', 'avvocato',
+               'avv', 'sig', 'signor', 'signore', 'signora', 'geometra', 'geom', 'il', 'lo', 'la', 'l', 'studio',
+               'ditta', 'sig.ra', 'dr', 'prof', 'professor', 'professore'}
+
+    def trova_destinatari(self, testo):
+        """[{nome, addr}] dalla posta gia' letta, i piu' recenti per primi."""
+        parole = sorted({w.lower() for w in re.findall(r"[\wÀ-ú]{3,}", testo or '') if w.lower() not in self._TITOLI},
+                        key=len, reverse=True)
+        out, visti = [], set()
+        for w in parole[:3]:
+            like = '%' + w.replace('%', '').replace('_', '') + '%'
+            righe = self.db.all(
+                "SELECT mittente, mittente_addr, meta FROM messaggi WHERE (mittente LIKE ? OR mittente_addr LIKE ? OR meta LIKE ?) "
+                "ORDER BY ricevuto DESC LIMIT 40", (like, like, '%"to": "%' + like[1:]))
+            for r in righe:
+                cand = []
+                if w in ((r['mittente'] or '') + ' ' + (r['mittente_addr'] or '')).lower():
+                    cand.append((r['mittente'], r['mittente_addr']))
+                try:
+                    to = json.loads(r['meta']).get('to') or ''
+                except ValueError:
+                    to = ''
+                for a in re.findall(r'[\w.+-]+@[\w-]+\.[\w.-]+', to):
+                    if w in a.lower():
+                        cand.append(('', a))
+                for nome, addr in cand:
+                    addr = (addr or '').lower()
+                    if not addr or addr in visti or re.search(r'no-?reply|donotreply|noreply', addr):
+                        continue
+                    visti.add(addr)
+                    out.append({'nome': nome or '', 'addr': addr})
+            if out:
+                break
+        return out
+
+    def bozza_nuova(self, nome, argomento, istruzione=None, attuale=None):
+        """{'oggetto','testo'} oppure None. Il testo dell'argomento e' dato dell'utente."""
+        pr = self.profile
+        sistema = ('Scrivi una email NUOVA (non una risposta) per conto di %s a %s. Tono %s, in italiano. '
+                   'Non inventare fatti: se manca un\'informazione usa un segnaposto tra parentesi quadre come [data]. '
+                   'Chiudi con la firma: %s. %s Rispondi SOLO con un oggetto JSON con le chiavi "oggetto" (breve) e "testo".'
+                   % (self._nome(), nome or 'il destinatario', pr.get('tono', 'informale'), pr.get('firma', self._nome()),
+                      (pr.get('note_stile', '') + ' ' + self._stile_testo()).strip()))
+        prompt = 'Argomento della mail: %s' % sanitize(argomento or 'chiedere novita')
+        if attuale:
+            prompt += '\n\nBozza attuale:\nOggetto: %s\n%s\n\nModifica richiesta: %s\nRiscrivi applicando la modifica.' % (
+                attuale.get('oggetto', ''), attuale.get('testo', ''), sanitize(istruzione or ''))
+        j = parse_json_obj(self._gen(sistema, prompt, True, 'bozza'))
+        if not isinstance(j, dict) or not str(j.get('testo') or '').strip():
+            return None
+        return {'oggetto': str(j.get('oggetto') or 'Richiesta')[:150], 'testo': str(j['testo']).strip()}
+
+    def invia_nuova(self, to, oggetto, testo):
+        if self.graph is None:
+            raise RuntimeError('Outlook non collegato')
+        self.graph.send_new(to, oggetto, testo)
 
     def _api_stile_stato(self, args):
         try:

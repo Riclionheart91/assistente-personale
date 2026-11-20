@@ -157,6 +157,27 @@ class TestApi(unittest.TestCase):
             self.assertFalse(a.api('bollette_confronta', {'tipo': 'acqua', 'prezzo': 1})['ok'])
             self.assertFalse(a.api('bollette_confronta', {'tipo': 'luce', 'prezzo': 'x'})['ok'])
 
+    def test_trova_destinatari_e_invio_nuova(self):
+        a, _ = make()
+        a.ingest('outlook', [m('x1', 'Computo lavori', 'Allego il computo', frm='studio@montagna-arch.it', nome='Studio Montagna'),
+                             m('x2', 'Newsletter', 'ciao', frm='noreply@montagna.it', nome='Montagna News')])
+        r = a.trova_destinatari("architetto Montagna")
+        self.assertEqual(r[0]['addr'], 'studio@montagna-arch.it')
+        self.assertTrue(all('noreply' not in x['addr'] for x in r))
+        self.assertEqual(a.trova_destinatari('Zzzzz'), [])
+        inviate = []
+        a.graph.send_new = lambda to, o, t: inviate.append((to, o, t))
+        a.invia_nuova('studio@montagna-arch.it', 'Novita', 'Ciao')
+        self.assertEqual(inviate, [('studio@montagna-arch.it', 'Novita', 'Ciao')])
+        b = a.bozza_nuova('Montagna', 'novita')  # FakeLLM non risponde in JSON
+        self.assertIsNone(b)
+
+    def test_intento_scrivi(self):
+        i = ac.chat_intent("Devi scrivere all'architetto montagna per avere novità sulla ristrutturazione della casa", NOW)
+        self.assertEqual((i['tipo'], i['dest']), ('scrivi', 'architetto montagna'))
+        self.assertIn('novità', i['argomento'])
+        self.assertNotEqual(ac.chat_intent('ricordami di scrivere a Luca domani', NOW)['tipo'], 'scrivi')
+
     def test_intento_chat(self):
         self.assertEqual(ac.chat_intent('quali bollette devo pagare?', NOW)['tipo'], 'bollette')
         self.assertEqual(ac.chat_intent('quanto devo pagare', NOW)['tipo'], 'importi')

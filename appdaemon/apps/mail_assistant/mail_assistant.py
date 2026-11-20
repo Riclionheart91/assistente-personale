@@ -385,6 +385,12 @@ class MailAssistant(hass.Hass):
         pend = self._pending()
         if tipo == "altro" and pend and pend.get("tipo") == "invia":
             return self._chat_modifica_bozza(pend, text)
+        if tipo == "altro" and pend and pend.get("tipo") == "invia_nuova":
+            return self._chat_modifica_nuova(pend, text)
+        if pend and pend.get("tipo") == "dest":
+            em = re.search(r"[\w.+-]+@[\w-]+\.[\w.-]+", text)
+            if em:
+                return self._chat_nuova_bozza(pend.get("dest", ""), em.group(0).lower(), pend.get("argomento", ""))
         if tipo == "altro" and pend and pend.get("tipo") == "categorie":
             r = self._chat_categorie_modifica(text)
             if r:
@@ -420,6 +426,8 @@ class MailAssistant(hass.Hass):
             return self._chat_splitwise(it)
         if tipo == "bollette":
             return self._chat_bollette()
+        if tipo == "scrivi":
+            return self._chat_scrivi(it.get("dest", ""), it.get("argomento", ""))
         if tipo == "riassumi":
             return self._chat_riassumi(it.get("q"))
         if tipo == "chiudi":
@@ -522,6 +530,8 @@ class MailAssistant(hass.Hass):
     def _chat_bozza(self, q):
         c, _ = self._trova_pratica(q)
         if not c:
+            if q:
+                return ("Non trovo una mail di %s a cui rispondere. Se vuoi scrivergli una mail nuova, dimmi: «scrivi a %s per…»." % (q, q))
             return "A chi devo rispondere? Dimmi il nome del mittente."
         bid = self.assistant.make_draft(c["id"])
         if not bid:
@@ -530,6 +540,36 @@ class MailAssistant(hass.Hass):
         self.db.kv_set("chat_pending", json.dumps({"tipo": "invia", "bozza": bid, "titolo": c["titolo"]}))
         return ("Bozza per «%s»:\n\n%s\n\nScrivi «invia» per mandarla, oppure dimmi cosa cambiare." % (
             c["titolo"], b["testo"]))
+
+    def _chat_scrivi(self, dest, argomento):
+        cand = self.assistant.trova_destinatari(dest)
+        if not cand:
+            self.db.kv_set("chat_pending", json.dumps({"tipo": "dest", "dest": dest, "argomento": argomento}))
+            return ("Non trovo l'indirizzo di %s nella tua posta. Scrivimelo (anche solo incollando l'email) e preparo la bozza." % dest)
+        return self._chat_nuova_bozza(dest, cand[0]["addr"], argomento, cand[0].get("nome") or dest)
+
+    def _chat_nuova_bozza(self, dest, addr, argomento, nome=None):
+        b = self.assistant.bozza_nuova(nome or dest, argomento)
+        if not b:
+            return "Non riesco a scrivere la bozza adesso (IA non disponibile)."
+        self.db.kv_set("chat_pending", json.dumps({"tipo": "invia_nuova", "to": addr, "nome": nome or dest, "argomento": argomento,
+                                                   "oggetto": b["oggetto"], "testo": b["testo"]}))
+        return ("Nuova mail a %s <%s>\nOggetto: %s\n\n%s\n\nScrivi «invia» per mandarla, oppure dimmi cosa cambiare. "
+                "Se l'indirizzo non è quello giusto, scrivimi quello corretto." % (nome or dest, addr, b["oggetto"], b["testo"]))
+
+    def _chat_modifica_nuova(self, pend, text):
+        em = re.search(r"[\w.+-]+@[\w-]+\.[\w.-]+", text)
+        if em and len(text.split()) <= 3:
+            pend["to"] = em.group(0).lower()
+            self.db.kv_set("chat_pending", json.dumps(pend))
+            return "Ok, la mando a %s. Scrivi «invia» per mandarla." % pend["to"]
+        b = self.assistant.bozza_nuova(pend.get("nome"), pend.get("argomento"), text,
+                                       {"oggetto": pend.get("oggetto"), "testo": pend.get("testo")})
+        if not b:
+            return "Non riesco a modificarla adesso. Scrivi «invia» per mandarla così com'è, oppure «no»."
+        pend.update(oggetto=b["oggetto"], testo=b["testo"])
+        self.db.kv_set("chat_pending", json.dumps(pend))
+        return "Ecco la nuova versione:\nOggetto: %s\n\n%s\n\nScrivi «invia» per mandarla a %s." % (b["oggetto"], b["testo"], pend["to"])
 
     def _chat_modifica_bozza(self, pend, text):
         nuovo = self.assistant.revise_draft(int(pend["bozza"]), text)
@@ -655,7 +695,7 @@ class MailAssistant(hass.Hass):
             "Sei l'assistente personale di Riccardo. Oggi è %s, %s. Capisci cosa vuole e rispondi SOLO con un oggetto JSON "
             "con il campo \"azione\": agenda (campi data YYYY-MM-DD, giorni 1 o 7), promemoria (titolo, data, ora HH:MM), "
             "evento (titolo, data, ora), sospeso, importi (importi da pagare nelle pratiche), riassumi (q = nome del mittente), "
-            "chiudi (q), bozza (q), categorizza (movimenti Wallet senza categoria da proporre), spese (riepilogo spese di un "
+            "chiudi (q), bozza (q = risposta a una mail GIA' ricevuta), scrivi (dest = a chi, argomento = di cosa: mail NUOVA a qualcuno, anche per chiedere novità o fare un sollecito), categorizza (movimenti Wallet senza categoria da proporre), spese (riepilogo spese di un "
             "mese: mese = YYYY-MM oppure vuoto per il corrente), condominio (salvadanaio e rata condominio), splitwise "
             "(chi deve cosa), bollette (bollette e fatture da pagare, scadenze), risposta (testo = risposta breve in italiano, informale, senza emoji). "
             "Scegli l'azione dal significato della frase, non dalle singole parole. Usa risposta per domande generiche e "
@@ -686,6 +726,8 @@ class MailAssistant(hass.Hass):
         if az == "spese":
             mm = str(j.get("mese") or "")
             return {"tipo": "spese", "scorso": False, "mese_n": int(mm[5:7]) if re.match(r"^\d{4}-(0[1-9]|1[0-2])$", mm) else None}
+        if az == "scrivi" and j.get("dest"):
+            return {"tipo": "scrivi", "dest": str(j["dest"])[:60], "argomento": str(j.get("argomento") or "")[:300]}
         if az in ("riassumi", "chiudi", "bozza"):
             return {"tipo": az, "q": str(j.get("q") or "")[:60]}
         if az == "risposta" and j.get("testo"):
@@ -735,6 +777,14 @@ class MailAssistant(hass.Hass):
         if tipo == "categorie":
             r = self.assistant.api("wallet_categorie_applica", {"conferma": True})
             return ("Fatto: ho categorizzato %d movimenti in Wallet." % r["data"]["applicate"]) if r.get("ok") else (r.get("error") or "Non sono riuscito ad applicarle.")
+        if tipo == "invia_nuova":
+            try:
+                self.assistant.invia_nuova(p["to"], p["oggetto"], p["testo"])
+            except Exception as e:
+                self.log("invio nuova mail: %s" % type(e).__name__)
+                self.db.kv_set("chat_pending", json.dumps(p))
+                return "Non sono riuscito a inviarla. La bozza è ancora qui: scrivi «invia» per riprovare."
+            return "Inviata a %s." % p["to"]
         if tipo == "invia":
             r = self.assistant.api("bozza", {"azione": "send", "id": p["bozza"]})
             return (r["data"]["msg"] if r.get("ok") else (r.get("error") or "Invio non riuscito."))

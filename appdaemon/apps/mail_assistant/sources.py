@@ -473,6 +473,17 @@ class GraphClient:
                         "motivo": "" if testo else "testo non leggibile (scansione o formato non gestito)"})
         return out
 
+    def send_new(self, to: str, subject: str, body: str) -> None:
+        """Invia una mail nuova (SOLO dopo la conferma dell'utente). Resta in Posta inviata."""
+        if not re.fullmatch(r"[^@\s<>,;]+@[^@\s<>,;]+\.[A-Za-z]{2,}", to or ""):
+            raise ValueError("indirizzo non valido")
+        st, r = self._graph("POST", "/me/sendMail", json_body={
+            "message": {"subject": (subject or "")[:200], "body": {"contentType": "Text", "content": body},
+                        "toRecipients": [{"emailAddress": {"address": to}}]},
+            "saveToSentItems": True})
+        if st not in (200, 202):
+            raise RuntimeError(f"invio Graph fallito: {r.get('error', st)}")
+
     def allegati_dati(self, graph_id: str) -> list[dict]:
         """[{nome, dati}] degli allegati (non incorporati, max 4 file, max 8 MB l'uno) per archiviarne una copia."""
         import base64

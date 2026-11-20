@@ -178,6 +178,42 @@ class T(unittest.TestCase):
         self.assertIn("10:00:00", c[1]["start_date_time"])
         self.assertIn("Non c'è niente", app.chat({"text": "sì"})["data"]["testo"])
 
+    def _app_nuova(self, trovati):
+        app = self._app_chat()
+        invii = []
+        app.assistant.trova_destinatari = lambda q: trovati
+        app.assistant.bozza_nuova = lambda nome, arg, istr=None, att=None: {
+            "oggetto": "Novità sui lavori", "testo": ("Ciao, novità? Riccardo" if not istr else "Ciao, " + istr)}
+        app.assistant.invia_nuova = lambda to, o, t: invii.append((to, o, t))
+        return app, invii
+
+    def test_chat_scrivi_mail_nuova_con_conferma(self):
+        app, invii = self._app_nuova([{"nome": "Studio Montagna", "addr": "montagna@studio.it"}])
+        t = app.chat({"text": "Devi scrivere all'architetto montagna per avere novità sulla ristrutturazione della casa"})["data"]["testo"]
+        self.assertIn("montagna@studio.it", t)
+        self.assertIn("Oggetto: Novità sui lavori", t)
+        self.assertEqual(invii, [])  # non parte senza conferma
+        t = app.chat({"text": "aggiungi che ci vediamo giovedì"})["data"]["testo"]
+        self.assertIn("giovedì", t)
+        self.assertEqual(invii, [])
+        self.assertIn("Inviata a montagna@studio.it", app.chat({"text": "invia"})["data"]["testo"])
+        self.assertEqual(invii[0][0], "montagna@studio.it")
+        self.assertIn("Non c'è niente", app.chat({"text": "invia"})["data"]["testo"])
+
+    def test_chat_scrivi_senza_indirizzo(self):
+        app, invii = self._app_nuova([])
+        t = app.chat({"text": "scrivi a Montagna per chiedere novità"})["data"]["testo"]
+        self.assertIn("Non trovo l'indirizzo", t)
+        t = app.chat({"text": "è montagna@studio.it"})["data"]["testo"]
+        self.assertIn("montagna@studio.it", t)
+        app.chat({"text": "sì"})
+        self.assertEqual(invii[0][0], "montagna@studio.it")
+
+    def test_chat_bozza_senza_pratica_non_chiede_a_chi_rispondere(self):
+        app = self._app_chat()
+        t = app.chat({"text": "prepara la risposta per Rossi"})["data"]["testo"]
+        self.assertIn("Non trovo una mail di", t)
+
     def test_chat_non_capisce(self):
         app = self._app_chat()
         self.assertIn("Non ho capito", app.chat({"text": "accendi la luce"})["data"]["testo"])
