@@ -799,6 +799,29 @@ class WalletClient:
     def accounts(self) -> list[dict]:
         return self._get("/v1/api/accounts", {"limit": 200}).get("accounts", [])
 
+    def categories(self) -> list[dict]:
+        out, offset = [], 0
+        for _ in range(5):
+            r = self._get("/v1/api/categories", {"limit": 200, "offset": offset})
+            out.extend(r.get("categories", []))
+            if r.get("nextOffset") is None:
+                break
+            offset = r["nextOffset"]
+        return out
+
+    def set_categories(self, items: list[dict]) -> dict:
+        """Assegna la categoria a movimenti [{id, categoryId}] (max 10, tutto o niente). SOLO su conferma dell'utente."""
+        if not items or len(items) > 10:
+            raise ValueError("da 1 a 10 movimenti per volta")
+        url = self.BASE + "/v1/api/records?validation=strict&returnData=false"
+        st, r = self._http("PATCH", url, headers={"Authorization": "Bearer " + self._token, "Accept": "application/json"},
+                           json_body=[{"id": i["id"], "categoryId": i["categoryId"]} for i in items])
+        if st in (401, 403):
+            raise RuntimeError("il token Wallet e' solo in lettura")
+        if st != 200:
+            raise RuntimeError("Wallet: errore %s" % st)
+        return r
+
     def records(self, dal: str, al: str, max_pages: int = 8, **filtri) -> list[dict]:
         """Movimenti con recordDate in [dal, al) (YYYY-MM-DD)."""
         out, offset = [], 0

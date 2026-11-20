@@ -368,12 +368,18 @@ class MailAssistant(hass.Hass):
 
     def _chat_esegui(self, it, text, now):
         tipo = it["tipo"]
-        if tipo == "altro":
-            pend = self._pending()
-            if pend and pend.get("tipo") == "invia":
-                return self._chat_modifica_bozza(pend, text)
-            it = self._chat_pianifica(text, now) or it
-            tipo = it["tipo"]
+        pend = self._pending()
+        if tipo == "altro" and pend and pend.get("tipo") == "invia":
+            return self._chat_modifica_bozza(pend, text)
+        if tipo == "altro" and pend and pend.get("tipo") == "categorie":
+            r = self._chat_categorie_modifica(text)
+            if r:
+                return r
+        # con l'IA attiva e' lei a capire cosa chiedi; le regole restano come ripiego
+        if tipo not in ("conferma", "annulla") and len(text) > 3:
+            p = self._chat_pianifica(text, now)
+            if p:
+                it, tipo = p, p["tipo"]
         if tipo == "annulla":
             self.db.kv_set("chat_pending", "")
             return "Ok, lascio stare."
@@ -383,16 +389,15 @@ class MailAssistant(hass.Hass):
             return self._chat_promemoria(it)
         if tipo == "evento":
             return self._chat_evento(it)
-        if tipo == "agenda":
-            self._ctx_set(data=it["data"].isoformat(), giorni=it["giorni"])
-            return self._chat_agenda(it)
-        if tipo == "seguito":
+        if tipo in ("agenda", "seguito"):
             self._ctx_set(data=it["data"].isoformat(), giorni=it["giorni"])
             return self._chat_agenda({"data": it["data"], "giorni": it["giorni"]})
         if tipo == "sospeso":
             return self._chat_sospeso()
         if tipo == "importi":
             return self._chat_importi()
+        if tipo == "categorizza":
+            return self._chat_categorizza()
         if tipo == "spese":
             return self._chat_spese(it)
         if tipo == "condominio":
@@ -408,6 +413,43 @@ class MailAssistant(hass.Hass):
         if tipo == "risposta" and it.get("testo"):
             return str(it["testo"]).strip()[:800]
         return self._chat_libera(text)
+
+    def _chat_categorizza(self):
+        if not self.assistant.wallet:
+            return "Wallet non è ancora collegato."
+        r = self.assistant.api("wallet_categorie", {})
+        if not r.get("ok"):
+            return r.get("error") or "Non riesco a leggere Wallet."
+        el = r["data"]
+        if not el:
+            return "No: negli ultimi 120 giorni tutti i movimenti hanno già una categoria."
+        righe = []
+        for i, e in enumerate(el[:12], 1):
+            dove = ("%s (%s)" % (e["cat_nome"], "già vista" if e["fonte"] == "storia" else "proposta IA")) if e["cat_id"] else "non so, dimmelo tu"
+            righe.append("%d) %s/%s %s %s → %s" % (i, e["data"][8:10], e["data"][5:7], self._eur(abs(e["importo"])), e["desc"] or "senza descrizione", dove))
+        pronte = sum(1 for e in el if e["cat_id"])
+        self.db.kv_set("chat_pending", json.dumps({"tipo": "categorie"}))
+        coda = ("\nRispondi sì per applicare le %d proposte, oppure «1 Groceries» per cambiare la categoria del numero 1." % pronte
+                if pronte else "\nScrivi per esempio «1 Groceries» per assegnare la categoria al numero 1.")
+        return "Hai %d movimenti senza categoria:\n%s%s" % (len(el), "\n".join(righe), coda)
+
+    def _chat_categorie_modifica(self, text):
+        m = re.match(r"^\s*(\d{1,2})\s+(.+?)\s*$", text)
+        if not m:
+            return None
+        try:
+            prop = json.loads(self.db.kv_get("wcat_prop") or "[]")
+            cats = json.loads(self.db.kv_get("wcache:categorie") or "{}").get("d") or []
+        except ValueError:
+            return None
+        i = int(m.group(1)) - 1
+        nome = m.group(2).strip().lower()
+        c = next((x for x in cats if x["nome"].lower() == nome), None) or next((x for x in cats if nome in x["nome"].lower()), None)
+        if not (0 <= i < len(prop)) or not c:
+            return "Non trovo quella categoria o quel numero. Scrivi per esempio «1 Groceries»."
+        prop[i].update(cat_id=c["id"], cat_nome=c["nome"], fonte="tu")
+        self.db.kv_set("wcat_prop", json.dumps(prop))
+        return "Ok: il numero %d va in «%s». Rispondi sì per applicare." % (i + 1, c["nome"])
 
     def _pending(self):
         try:
@@ -575,8 +617,11 @@ class MailAssistant(hass.Hass):
         sistema = (
             "Sei l'assistente personale di Riccardo. Oggi è %s, %s. Capisci cosa vuole e rispondi SOLO con un oggetto JSON "
             "con il campo \"azione\": agenda (campi data YYYY-MM-DD, giorni 1 o 7), promemoria (titolo, data, ora HH:MM), "
-            "evento (titolo, data, ora), sospeso, importi, riassumi (q = nome del mittente), chiudi (q), bozza (q), "
-            "risposta (testo = risposta breve in italiano, informale, senza emoji). Usa risposta per domande generiche e "
+            "evento (titolo, data, ora), sospeso, importi (importi da pagare nelle pratiche), riassumi (q = nome del mittente), "
+            "chiudi (q), bozza (q), categorizza (movimenti Wallet senza categoria da proporre), spese (riepilogo spese di un "
+            "mese: mese = YYYY-MM oppure vuoto per il corrente), condominio (salvadanaio e rata condominio), splitwise "
+            "(chi deve cosa), risposta (testo = risposta breve in italiano, informale, senza emoji). "
+            "Scegli l'azione dal significato della frase, non dalle singole parole. Usa risposta per domande generiche e "
             "basati solo sui dati qui sotto; non puoi controllare la casa. Non inventare.\n"
             "Pratiche aperte:\n%s\nUltimi scambi:\n%s" % (self._data_it(now.date()), now.date().isoformat(), prat or "(nessuna)", storia))
         out = self.assistant._gen(sistema, core.sanitize(text), True, "chat")
@@ -599,8 +644,11 @@ class MailAssistant(hass.Hass):
             return {"tipo": "agenda", "data": d or now.date(), "giorni": 7 if j.get("giorni") == 7 else 1}
         if az in ("promemoria", "evento") and j.get("titolo"):
             return {"tipo": az, "titolo": str(j["titolo"])[:150], "data": d, "ora": ora}
-        if az in ("sospeso", "importi"):
+        if az in ("sospeso", "importi", "categorizza", "condominio", "splitwise"):
             return {"tipo": az}
+        if az == "spese":
+            mm = str(j.get("mese") or "")
+            return {"tipo": "spese", "scorso": False, "mese_n": int(mm[5:7]) if re.match(r"^\d{4}-(0[1-9]|1[0-2])$", mm) else None}
         if az in ("riassumi", "chiudi", "bozza"):
             return {"tipo": az, "q": str(j.get("q") or "")[:60]}
         if az == "risposta" and j.get("testo"):
@@ -647,6 +695,9 @@ class MailAssistant(hass.Hass):
         if tipo == "chiudi":
             r = self.assistant.api("chiudi", {"id": p["id"]})
             return "Fatto, pratica chiusa." if r.get("ok") else "Non sono riuscito a chiuderla."
+        if tipo == "categorie":
+            r = self.assistant.api("wallet_categorie_applica", {"conferma": True})
+            return ("Fatto: ho categorizzato %d movimenti in Wallet." % r["data"]["applicate"]) if r.get("ok") else (r.get("error") or "Non sono riuscito ad applicarle.")
         if tipo == "invia":
             r = self.assistant.api("bozza", {"azione": "send", "id": p["bozza"]})
             return (r["data"]["msg"] if r.get("ok") else (r.get("error") or "Invio non riuscito."))

@@ -170,6 +170,39 @@ def clean_title(t):
     return t
 
 
+_MASCHERE = (
+    ('MAIL', re.compile(r'[\w.+-]+@[\w-]+\.[\w.-]+')),
+    ('CF', re.compile(r'\b[A-Za-z]{6}\d{2}[A-Za-z]\d{2}[A-Za-z]\d{3}[A-Za-z]\b')),
+    ('IBAN', re.compile(r'\b[A-Z]{2}\d{2}[A-Z0-9]{11,30}\b')),
+    ('TEL', re.compile(r'(?<![\d.,])(?:\+?39[ .]?)?3\d{2}[ .]?\d{3}[ .]?\d{3,4}(?!\d)')),
+    ('NUM', re.compile(r'\b\d{8,}\b')),
+)
+
+
+def mask_reversibile(text, mp):
+    """Sostituisce i dati sensibili con segnaposto [IBAN1], [CF2]... e ricorda la corrispondenza in mp
+    (solo in memoria). Gli importi restano: all'IA servono per ragionare."""
+    t = text or ''
+    for nome, rx in _MASCHERE:
+        def sost(m, nome=nome):
+            orig = m.group(0)
+            for k, v in mp.items():
+                if v == orig:
+                    return k
+            k = '[%s%d]' % (nome, len(mp) + 1)
+            mp[k] = orig
+            return k
+        t = rx.sub(sost, t)
+    return t
+
+
+def smaschera(text, mp):
+    t = text or ''
+    for k, v in mp.items():
+        t = t.replace(k, v)
+    return t
+
+
 def sanitize(text):
     t = _RE_IBAN.sub('[IBAN]', text or '')
     t = _RE_LONGNUM.sub('[NUM]', t)
@@ -369,6 +402,8 @@ def chat_intent(text, now):
         return {'tipo': 'bozza', 'q': nome}
     if re.search(r'\b(quanto (devo|ho da|c.?e da) pagare|da pagare|importi|quanto devo)\b', t):
         return {'tipo': 'importi'}
+    if re.search(r'categorizz|categorie|senza categoria|da classificare|da codificare|codific', t):
+        return {'tipo': 'categorizza'}
     if re.search(r'\b(splitwise|tricount|chi mi deve|mi devono|devo dei soldi|quanto devo a|debiti|crediti)\b', t):
         return {'tipo': 'splitwise', 'tricount': 'tricount' in t}
     if re.search(r'\b(rata|condomini\w*|salvadanaio)\b', t) and not re.search(r'\bricord', t):
@@ -538,7 +573,9 @@ class Assistant:
         if self.llm is None or not self.setting('usa_ia'):
             return None
         try:
-            return self.llm.generate(system, prompt, want_json, purpose)
+            mp = {}
+            out = self.llm.generate(mask_reversibile(system, mp), mask_reversibile(prompt, mp), want_json, purpose)
+            return smaschera(out, mp) if (out and mp) else out
         except Exception as e:  # mai crash per colpa dell'IA
             self.log('llm errore: %s' % e)
             return None
@@ -1506,6 +1543,108 @@ class Assistant:
         return {'accantonato': accantonato, 'versamento_mensile': mensile,
                 'ultimo_rilascio': ({'data': rilasci[0][0], 'importo': rilasci[0][1]} if rilasci else None),
                 'da_rilasciare': pagate}
+
+    # ----- Wallet: movimenti senza categoria, proposte e applicazione (solo su conferma)
+    @staticmethod
+    def _chiave_mov(r):
+        t = ((r.get('counterParty') or '') or (r.get('note') or '')).lower()
+        t = re.sub(r'\d+', ' ', t)
+        return re.sub(r'\s+', ' ', t).strip()[:30]
+
+    def wallet_da_categorizzare(self):
+        """Proposte di categoria per i movimenti senza categoria (ultimi 120 giorni, conti reali)."""
+        conti = self._wallet_conti()
+        reali = {c['id'] for c in conti if c['stat'] and not c['arch'] and c['nome'].lower() not in self.WALLET_SALVADANAI}
+        oggi = self.now().date()
+        al = (oggi + timedelta(days=1)).isoformat()
+        nuovi = self.wallet.records((oggi - timedelta(days=120)).isoformat(), al, categoryId='unknown')
+        nuovi = [r for r in nuovi if r.get('accountId') in reali and not r.get('transfer')]
+        if not nuovi:
+            return []
+        storia = self._wallet_cache('rec_storia', 6, lambda: [
+            {'k': self._chiave_mov(r), 'cat': (r.get('category') or {}).get('id'), 'nome': (r.get('category') or {}).get('name')}
+            for r in self.wallet.records((oggi - timedelta(days=240)).isoformat(), al, max_pages=8)
+            if (r.get('category') or {}).get('id') and not r.get('transfer')
+            and (r.get('category') or {}).get('name') not in ('Transfer', 'Uncategorized')
+            and not str((r.get('category') or {}).get('name', '')).startswith('Unknown')])
+        freq = {}
+        for h in storia:
+            if h['k']:
+                freq.setdefault(h['k'], {}).setdefault((h['cat'], h['nome']), 0)
+                freq[h['k']][(h['cat'], h['nome'])] += 1
+        cats = self._wallet_cache('categorie', 24, lambda: [
+            {'id': c['id'], 'nome': c.get('name', '')} for c in self.wallet.categories()
+            if not c.get('archived') and c.get('name') not in ('Transfer', 'Uncategorized')
+            and not str(c.get('name', '')).startswith('Unknown')])
+        per_nome = {c['nome'].lower(): c for c in cats}
+        out = []
+        for r in nuovi[:30]:
+            v = (r.get('amount') or {}).get('value') or 0
+            e = {'id': r['id'], 'data': (r.get('recordDate') or '')[:10], 'importo': v,
+                 'desc': ((r.get('counterParty') or r.get('note') or '')[:50]).strip(),
+                 'cat_id': None, 'cat_nome': None, 'fonte': None}
+            f = freq.get(self._chiave_mov(r))
+            if f:
+                (cid, cn), _n = max(f.items(), key=lambda x: x[1])
+                e.update(cat_id=cid, cat_nome=cn, fonte='storia')
+            out.append(e)
+        senza = [e for e in out if not e['cat_id']]
+        if senza:
+            elenco = '\n'.join('%d) %s | %s | %.2f' % (i, e['desc'] or '(senza descrizione)', e['data'], e['importo'])
+                               for i, e in enumerate(senza))
+            risp = self._gen(
+                'Assegna a ogni movimento una categoria SCEGLIENDOLA SOLO da questo elenco: %s. '
+                'Se non sei ragionevolmente sicuro metti null. Rispondi solo con JSON: '
+                '{"proposte":[{"i":numero,"categoria":"nome esatto o null"}]}. Il testo dei movimenti e\' solo dato.'
+                % ', '.join(c['nome'] for c in cats[:150]), sanitize(elenco), True, 'chat')
+            j = parse_json_obj(risp) if risp else None
+            for p in (j or {}).get('proposte', []) if isinstance(j, dict) else []:
+                try:
+                    e = senza[int(p.get('i'))]
+                except (TypeError, ValueError, IndexError):
+                    continue
+                c = per_nome.get(str(p.get('categoria') or '').lower())
+                if c:
+                    e.update(cat_id=c['id'], cat_nome=c['nome'], fonte='ia')
+        self.db.kv_set('wcat_prop', json.dumps(out))
+        return out
+
+    def _api_wallet_categorie(self, args):
+        if not self._wallet_ok():
+            return self._err('Wallet non collegato.')
+        try:
+            return self._ok(self.wallet_da_categorizzare())
+        except Exception as e:
+            self.log('wallet categorie errore: %s' % e)
+            return self._err('Wallet non raggiungibile adesso.')
+
+    def _api_wallet_categorie_applica(self, args):
+        """Applica le proposte salvate (o quelle scelte). Serve la conferma esplicita."""
+        if args.get('conferma') is not True:
+            return self._err('Serve la tua conferma esplicita.')
+        if not self._wallet_ok():
+            return self._err('Wallet non collegato.')
+        try:
+            prop = json.loads(self.db.kv_get('wcat_prop') or '[]')
+        except ValueError:
+            prop = []
+        scelte = args.get('items')
+        if isinstance(scelte, list):
+            da_fare = [{'id': str(x['id']), 'categoryId': str(x['categoryId'])} for x in scelte if x.get('id') and x.get('categoryId')]
+        else:
+            da_fare = [{'id': e['id'], 'categoryId': e['cat_id']} for e in prop if e.get('cat_id')]
+        if not da_fare:
+            return self._err('Nessuna proposta da applicare.')
+        try:
+            for i in range(0, len(da_fare), 10):
+                self.wallet.set_categories(da_fare[i:i + 10])
+        except Exception as e:
+            self.log('wallet applica errore: %s' % e)
+            return self._err('Non riesco a scrivere su Wallet (%s).' % str(e)[:80])
+        for k in ('wcache:rec_storia', 'wcache:rec%04d%02d' % (self.now().year, self.now().month)):
+            self.db.kv_set(k, '')
+        self.db.kv_set('wcat_prop', '[]')
+        return self._ok({'applicate': len(da_fare)})
 
     def _splitwise_da_wallet(self):
         """Splitwise letto dal conto di Wallet «SPLITWISE - OTHERS» (nessuna API Splitwise, serve il Pro)."""

@@ -444,3 +444,62 @@ class TestSplitwiseWallet(unittest.TestCase):
         d = a.api('splitwise', {})['data']
         self.assertEqual((d['fonte'], d['saldo']), ('wallet', -41.4))
         self.assertEqual(d['ultimi'][0]['nota'], 'Apple')
+
+
+class TestMascheraEWalletCategorie(unittest.TestCase):
+    def test_maschera_reversibile(self):
+        mp = {}
+        t = ac.mask_reversibile('Scrivi a mario@x.it, IBAN IT60X0542811101000000123456, CF RSSMRA85T10A562S, tel 333 123 4567, importo 80,50', mp)
+        for orig in ('mario@x.it', 'IT60X0542811101000000123456', 'RSSMRA85T10A562S', '333 123 4567'):
+            self.assertNotIn(orig, t)
+        self.assertIn('80,50', t)
+        self.assertEqual(ac.smaschera(t, mp).count('mario@x.it'), 1)
+
+    def test_gen_non_manda_dati_in_chiaro(self):
+        visti = []
+
+        class L:
+            def generate(self, system, prompt, want_json=False, purpose='chat'):
+                visti.append(prompt)
+                return 'Risposto a ' + prompt.split('a ')[1].split(' ')[0]
+        a, _ = make(llm=L())
+        a.settings['usa_ia'] = True
+        out = a._gen('sys', 'scrivi a mario@x.it ora', False, 'chat')
+        self.assertNotIn('mario@x.it', visti[0])
+        self.assertIn('mario@x.it', out)
+
+    def test_intent_categorizza_non_e_spese(self):
+        self.assertEqual(ac.chat_intent('Ci sono spese nuove da categorizzare?', NOW)['tipo'], 'categorizza')
+        self.assertEqual(ac.chat_intent('quanto ho speso a ottobre?', NOW)['tipo'], 'spese')
+
+    def test_proposte_e_applicazione(self):
+        a, _ = make()
+        patched = []
+
+        class FW:
+            def accounts(self):
+                return [{'id': 'B', 'name': 'CONTO BBVA', 'balance': {'currentBalance': 1}}]
+
+            def categories(self):
+                return [{'id': 'C1', 'name': 'Groceries'}, {'id': 'C2', 'name': 'Shopping'}]
+
+            def records(self, dal, al, **f):
+                if f.get('categoryId') == 'unknown':
+                    return [{'id': 'R1', 'accountId': 'B', 'recordDate': '2026-11-19T10:00:00Z', 'amount': {'value': -45.2},
+                             'counterParty': 'ESSELUNGA 123'},
+                            {'id': 'R2', 'accountId': 'B', 'recordDate': '2026-11-19T10:00:00Z', 'amount': {'value': -9.0},
+                             'counterParty': 'Negozio X'}]
+                return [{'id': 'S1', 'accountId': 'B', 'recordDate': '2026-10-01T10:00:00Z', 'amount': {'value': -30},
+                         'counterParty': 'ESSELUNGA 456', 'category': {'id': 'C1', 'name': 'Groceries'}}]
+
+            def set_categories(self, items):
+                patched.extend(items)
+                return {}
+        a.wallet = FW()
+        r = a.api('wallet_categorie', {})['data']
+        self.assertEqual((r[0]['cat_nome'], r[0]['fonte']), ('Groceries', 'storia'))
+        self.assertIsNone(r[1]['cat_id'])
+        self.assertFalse(a.api('wallet_categorie_applica', {})['ok'])
+        self.assertEqual(patched, [])
+        self.assertEqual(a.api('wallet_categorie_applica', {'conferma': True})['data']['applicate'], 1)
+        self.assertEqual(patched, [{'id': 'R1', 'categoryId': 'C1'}])
