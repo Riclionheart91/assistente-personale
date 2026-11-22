@@ -753,6 +753,7 @@ class AssistentePanel extends HTMLElement {
           (t.variazione !== null ? " (" + (t.variazione > 0 ? "+" : "") + t.variazione.toString().replace(".", ",") + "% dalla prima)" : "") }));
       }
       this._offerteSalvate(b, d.offerte || [], d.soglia_risparmio, ricarica);
+      this._contrattoScheda(b, d.contratti || {}, ricarica);
       this._confrontoOfferta(b, ricarica);
     });
     ricarica();
@@ -817,9 +818,33 @@ class AssistentePanel extends HTMLElement {
         const si = await this._conferma({ titolo: "Eliminare l'offerta?", conferma: "Elimina", testo: "La tolgo dall'elenco delle offerte che tengo d'occhio.", dettagli: [o.nome] });
         if (si) this._azione(del, () => this.call("offerta_elimina", { id: o.id, conferma: true }), "Offerta eliminata.", ricarica);
       });
-      return h("div", { class: "kv" }, h("strong", { text: o.nome + " \u00B7 " + o.tipo }), " " + testo + " ", del);
+      return h("div", { class: "kv" }, h("strong", { text: o.nome + " \u00B7 " + o.tipo }), " " + testo + " ", o.quando ? h("div", { class: "note", text: o.quando.frase }) : null, del);
     }));
     b.appendChild(h("section", { class: "card", "aria-label": "Offerte che tengo d'occhio" }, h("div", { class: "lbl", text: "Offerte che tengo d'occhio" }), lista));
+  }
+
+  _contrattoScheda(b, contratti, ricarica) {
+    const tipo = h("select", { "aria-label": "Fornitura del contratto" }, h("option", { value: "luce" }, "Luce"), h("option", { value: "gas" }, "Gas"));
+    const fine = h("input", { class: "search", type: "date", "aria-label": "Scadenza del contratto o del prezzo bloccato" });
+    const penale = h("input", { class: "search", type: "text", inputmode: "decimal", placeholder: "Penale se esci prima (euro), 0 se non c'\u00E8", "aria-label": "Penale di uscita" });
+    const preavviso = h("input", { class: "search", type: "text", inputmode: "numeric", placeholder: "Preavviso in giorni, es. 30", "aria-label": "Preavviso in giorni" });
+    const bloccato = h("input", { type: "checkbox", "aria-label": "Prezzo bloccato fino alla scadenza" });
+    const num = (v) => parseFloat(String(v).replace(",", "."));
+    const riempi = () => {
+      const c = contratti[tipo.value] || {};
+      fine.value = c.fine || ""; penale.value = c.penale ? String(c.penale).replace(".", ",") : ""; preavviso.value = c.preavviso ? String(c.preavviso) : ""; bloccato.checked = !!c.bloccato;
+    };
+    tipo.addEventListener("change", riempi);
+    riempi();
+    const salva = h("button", { class: "btn plain" }, "Salva il contratto");
+    salva.addEventListener("click", async () => {
+      const si = await this._conferma({ titolo: "Salvare i dati del contratto?", conferma: "Salva", testo: "Li uso solo per dirti se e quando conviene cambiare fornitore.",
+        dettagli: [tipo.value + (fine.value ? " \u00B7 fino al " + fine.value : "") + (penale.value ? " \u00B7 penale " + penale.value + " \u20AC" : "")] });
+      if (si) this._azione(salva, () => this.call("contratto_salva", { tipo: tipo.value, fine: fine.value || null, penale: num(penale.value || "0") || 0, preavviso: parseInt(preavviso.value || "30", 10) || 30, bloccato: bloccato.checked, conferma: true }), "Contratto salvato.", ricarica);
+    });
+    b.appendChild(h("section", { class: "card", "aria-label": "Il mio contratto" }, h("div", { class: "lbl", text: "Il mio contratto" }),
+      h("div", { class: "kv", text: "Scadenza e penale mi servono per dirti se conviene cambiare adesso o aspettare, e entro quando muoverti." }),
+      tipo, fine, penale, preavviso, h("label", { class: "kv" }, bloccato, " Prezzo bloccato fino alla scadenza"), h("div", { class: "btn-row" }, salva)));
   }
 
   _confrontoOfferta(b, ricarica) {
@@ -838,6 +863,7 @@ class AssistentePanel extends HTMLElement {
         esito.appendChild(h("p", { text: "Con le tue bollette (" + r.bollette + ") consumi circa " + r.consumo_annuo.toString().replace(".", ",") + " " + (r.unita || "") + " all'anno. " +
           "Oggi spendi circa " + euro(r.attuale_annuo) + ", con l'offerta " + euro(r.nuovo_annuo) + ": " + (ris > 0 ? "risparmi circa " + euro(ris) : "spenderesti " + euro(-ris) + " in pi\u00F9") + " all'anno." +
           (r.stimato ? " Stima approssimativa: non ho letto i periodi di fatturazione." : "") }));
+        if (r.quando) esito.appendChild(h("div", { class: "note", role: "note", text: r.quando.frase }));
         esito.appendChild(h("div", { class: "kv", text: "Usa il prezzo comprensivo di imposte e oneri, come lo mostra l'offerta. Controlla anche durata e penali." }));
         const salva = h("button", { class: "btn plain" }, "Tieni d'occhio questa offerta");
         salva.addEventListener("click", async () => {

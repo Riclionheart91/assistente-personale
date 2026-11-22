@@ -391,6 +391,56 @@ def anomalie_bolletta(bolletta, storico):
     return out
 
 
+def quando_conviene(esito, contratto, oggi, soglia=30.0, durata_offerta=None):
+    """Dice se conviene cambiare ora o aspettare, tenendo conto del tuo contratto attuale.
+    esito: risultato di confronta_offerta. contratto: {fine: 'YYYY-MM-DD'|None, penale: euro, preavviso: giorni, bloccato: bool}.
+    Ritorna {consiglio: resta|cambia_ora|aspetta, frase, data_azione, ...} oppure None se manca l'esito."""
+    if not esito:
+        return None
+    r = float(esito['risparmio_annuo'])
+    c = contratto or {}
+    penale = max(0.0, float(c.get('penale') or 0))
+    preavviso = int(c.get('preavviso') or 30)
+    fine = None
+    try:
+        fine = date.fromisoformat(str(c.get('fine'))[:10]) if c.get('fine') else None
+    except ValueError:
+        fine = None
+    eur = lambda v: '%d euro' % round(v)
+    if r <= 0:
+        return {'consiglio': 'resta', 'data_azione': None,
+                'frase': 'Con questa offerta spenderesti circa %s in più all\'anno: restare dove sei conviene.' % eur(-r)}
+    if r < soglia:
+        return {'consiglio': 'resta', 'data_azione': None,
+                'frase': 'Risparmieresti circa %s all\'anno, sotto la tua soglia di %s: non vale la fatica di cambiare.' % (eur(r), eur(soglia))}
+    vincolo = bool(c.get('bloccato')) and fine is not None and fine > oggi
+    if not vincolo and penale <= 0:
+        extra = '' if fine is not None or c.get('bloccato') is not None else ' Non so quando scade il tuo contratto: se hai un prezzo bloccato controlla le penali.'
+        return {'consiglio': 'cambia_ora', 'data_azione': oggi.isoformat(),
+                'frase': 'Conviene cambiare: risparmieresti circa %s all\'anno e non hai vincoli che costano.%s' % (eur(r), extra)}
+    mesi = max(0.0, ((fine - oggi).days / 30.4) if fine else 0.0)
+    guadagno_ora = r * mesi / 12.0 - penale
+    if fine is None:
+        # penale ma nessuna scadenza: conviene se il risparmio di un anno la supera
+        if r > penale:
+            return {'consiglio': 'cambia_ora', 'data_azione': oggi.isoformat(),
+                    'frase': 'Risparmieresti circa %s all\'anno e la penale è di %s: già dal primo anno conviene.' % (eur(r), eur(penale))}
+        return {'consiglio': 'aspetta', 'data_azione': None,
+                'frase': 'La penale (%s) è più alta del risparmio di un anno (%s): aspetta la scadenza del contratto.' % (eur(penale), eur(r))}
+    if guadagno_ora > 0:
+        return {'consiglio': 'cambia_ora', 'data_azione': oggi.isoformat(), 'netto_ora': round(guadagno_ora, 2),
+                'frase': 'Conviene cambiare ora anche pagando la penale di %s: fino alla scadenza (%d mesi) risparmieresti circa %s, e poi %s all\'anno.' % (
+                    eur(penale), round(mesi), eur(r * mesi / 12.0), eur(r))}
+    azione = fine - timedelta(days=preavviso)
+    if azione < oggi:
+        azione = oggi
+    persi = r * mesi / 12.0
+    return {'consiglio': 'aspetta', 'data_azione': azione.isoformat(), 'persi_aspettando': round(persi, 2),
+            'frase': 'Aspetta: il tuo contratto scade il %s e cambiare prima ti costerebbe %s di penale contro circa %s risparmiati. '
+                     'Muoviti entro il %s (preavviso di %d giorni), così passi alla nuova offerta alla scadenza.' % (
+                         fine.strftime('%d/%m/%Y'), eur(penale), eur(persi), azione.strftime('%d/%m/%Y'), preavviso)}
+
+
 def avvisi_risparmio(offerte, soglia):
     """Offerte salvate (con campo 'esito' di confronta_offerta) che fanno risparmiare oltre la soglia, in euro l'anno."""
     return [o for o in offerte if o.get('esito') and o['esito']['risparmio_annuo'] > max(0.0, soglia)]

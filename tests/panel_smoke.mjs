@@ -275,4 +275,18 @@ function risp(cmd, args) {
   const w = sent.find((s) => s.cmd === "settings_set");
   assert.ok(w && w.args.key === "giorni_sollecito" && w.args.value === 6);
 }
+// 12. Contratto: il salvataggio parte solo dopo la conferma
+{
+  const { el, sent } = nuovo();
+  await tick(30);
+  all(el.shadowRoot, (n) => n.tag === "button" && n.attrs["aria-label"] === "Wallet")[0].click(); await tick(30);
+  all(el.shadowRoot, (n) => n.tag === "button" && n.attrs["aria-label"] === "Apri le bollette")[0].click(); await tick(40);
+  assert.ok(el.shadowRoot.textContent.includes("Il mio contratto"), "scheda del contratto");
+  byText(el.shadowRoot, "Salva il contratto")[0].click(); await tick(10);
+  assert.ok(!sent.some((s) => s.cmd === "contratto_salva"), "nessun salvataggio prima della conferma");
+  const conf = all(el.shadowRoot, (n) => n.tag === "button" && n.textContent === "Salva");
+  conf[conf.length - 1].click(); await tick(30);
+  const c = sent.find((s) => s.cmd === "contratto_salva");
+  assert.ok(c && c.args.conferma === true);
+}
 console.log("panel_smoke: ok");

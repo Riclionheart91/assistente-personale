@@ -2657,7 +2657,7 @@ class Assistant:
         visibili = [r for r in righe if r['stato'] != 'ignorata']
         offerte = self._offerte_valutate(righe)
         return self._ok({'riepilogo': extra.riepilogo_bollette(righe, oggi), 'bollette': visibili[:80], 'scansione': stato,
-                         'offerte': offerte, 'soglia_risparmio': self.setting('soglia_risparmio'),
+                         'offerte': offerte, 'contratti': self._contratti(), 'soglia_risparmio': self.setting('soglia_risparmio'),
                          'avvisi_risparmio': extra.avvisi_risparmio(offerte, self.setting('soglia_risparmio'))})
 
     # ----- anomalie, reclamo, offerte salvate
@@ -2676,8 +2676,51 @@ class Assistant:
             o = dict(o)
             o['esito'] = extra.confronta_offerta([r for r in righe if r['tipo'] == o.get('tipo')], oggi,
                                                  o.get('prezzo') or 0, o.get('quota_mensile') or 0)
+            o['quando'] = extra.quando_conviene(o['esito'], self._contratti().get(o.get('tipo')), oggi,
+                                                self.setting('soglia_risparmio'))
             out.append(o)
         return out
+
+    def _contratti(self):
+        try:
+            v = json.loads(self.db.kv_get('contratti') or '{}')
+        except ValueError:
+            return {}
+        return v if isinstance(v, dict) else {}
+
+    def _api_contratti(self, args):
+        return self._ok(self._contratti())
+
+    def _api_contratto_salva(self, args):
+        """Dati del tuo contratto attuale (luce o gas) per sapere quando conviene cambiare. Serve la conferma."""
+        if args.get('conferma') is not True:
+            return self._err('Serve la tua conferma esplicita.')
+        tipo = args.get('tipo')
+        if tipo not in ('luce', 'gas'):
+            return self._err('Tipo non valido.')
+        fine = args.get('fine')
+        if fine:
+            try:
+                fine = date.fromisoformat(str(fine)[:10]).isoformat()
+            except ValueError:
+                return self._err('La data di scadenza non e\' valida.')
+        else:
+            fine = None
+        try:
+            penale = float(args.get('penale') or 0)
+            preavviso = int(args.get('preavviso') or 30)
+        except (TypeError, ValueError):
+            return self._err('Penale o preavviso non validi.')
+        if not (0 <= penale <= 5000) or not (0 <= preavviso <= 180):
+            return self._err('Penale o preavviso fuori misura.')
+        v = self._contratti()
+        v[tipo] = {'fine': fine, 'penale': penale, 'preavviso': preavviso, 'bloccato': bool(args.get('bloccato'))}
+        self.db.kv_set('contratti', json.dumps(v, ensure_ascii=False))
+        try:
+            self.registra('contratto_salvato', tipo)
+        except Exception:
+            pass
+        return self._ok(v[tipo])
 
     def _api_offerta_salva(self, args):
         """Salva un'offerta da tenere d'occhio. Serve la conferma."""
@@ -2759,11 +2802,22 @@ class Assistant:
                 frasi.append('%s %s: %s' % (r['fornitore'], r['tipo'], a['titolo'].lower()))
         soglia = self.setting('soglia_risparmio')
         for o in extra.avvisi_risparmio(self._offerte_valutate(righe), soglia):
-            k = 'of:%d:%d' % (o['id'], int(o['esito']['risparmio_annuo'] // 10))
+            q = o.get('quando') or {}
+            if q.get('consiglio') == 'aspetta':
+                da = (q.get('data_azione') or '')
+                if not da or date.fromisoformat(da) > self.now().date() + timedelta(days=7):
+                    continue  # ne parlo solo quando ci si avvicina alla data per muoversi
+                k = 'of:%d:aspetta:%s' % (o['id'], da)
+                frase = 'offerta %s: e\' ora di muoversi per cambiare alla scadenza del contratto' % o['nome']
+            elif q.get('consiglio') == 'resta':
+                continue
+            else:
+                k = 'of:%d:%d' % (o['id'], int(o['esito']['risparmio_annuo'] // 10))
+                frase = 'offerta %s: conviene cambiare, risparmieresti circa %d euro l\'anno' % (o['nome'], round(o['esito']['risparmio_annuo']))
             if k in viste:
                 continue
             chiavi.append(k)
-            frasi.append('offerta %s: risparmieresti circa %d euro l\'anno' % (o['nome'], round(o['esito']['risparmio_annuo'])))
+            frasi.append(frase)
         return (('Bollette: ' + '; '.join(frasi[:3]) + ('; e altre %d' % (len(frasi) - 3) if len(frasi) > 3 else '') + '.') if frasi else None), chiavi
 
     def _api_bollette_scansiona(self, args):
@@ -2839,6 +2893,8 @@ class Assistant:
         r = extra.confronta_offerta(righe, self.now().date(), prezzo, quota)
         if not r:
             return self._err('Non ho abbastanza bollette con i consumi letti per fare il confronto.')
+        r['quando'] = extra.quando_conviene(r, self._contratti().get(tipo), self.now().date(),
+                                            self.setting('soglia_risparmio'))
         return self._ok(r)
 
     def _api_wallet_scheda(self, args):

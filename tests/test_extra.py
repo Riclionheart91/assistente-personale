@@ -285,6 +285,21 @@ class TestApi(unittest.TestCase):
         a.api('settings_set', {'key': 'soglia_risparmio', 'value': '500'})
         self.assertEqual(a.setting('soglia_risparmio'), 500)
         self.assertEqual(a.api('bollette', {})['data']['avvisi_risparmio'], [])
+        # contratto: serve la conferma e si valida
+        self.assertFalse(a.api('contratto_salva', {'tipo': 'luce', 'fine': '2027-06-30', 'penale': 50, 'bloccato': True})['ok'])
+        self.assertFalse(a.api('contratto_salva', {'tipo': 'luce', 'fine': 'ieri', 'conferma': True})['ok'])
+        self.assertFalse(a.api('contratto_salva', {'tipo': 'acqua', 'conferma': True})['ok'])
+        self.assertFalse(a.api('contratto_salva', {'tipo': 'luce', 'penale': -1, 'conferma': True})['ok'])
+        a.api('settings_set', {'key': 'soglia_risparmio', 'value': '30'})
+        r = a.api('contratto_salva', {'tipo': 'luce', 'fine': '2027-11-30', 'penale': 400, 'preavviso': 30, 'bloccato': True, 'conferma': True})
+        self.assertTrue(r['ok'])
+        d = a.api('bollette', {})['data']
+        self.assertEqual(d['contratti']['luce']['penale'], 400)
+        tanto = [o for o in d['offerte'] if o['nome'] == 'Tanto'][0]
+        self.assertEqual(tanto['quando']['consiglio'], 'aspetta')
+        c = a.api('bollette_confronta', {'tipo': 'luce', 'prezzo': 0.20})['data']
+        self.assertEqual(c['quando']['consiglio'], 'aspetta')
+        self.assertNotIn('offerta Tanto', a.build_brief(NOW)['text'])  # troppo presto per muoversi
         # elimina con conferma
         self.assertFalse(a.api('offerta_elimina', {'id': oid})['ok'])
         self.assertTrue(a.api('offerta_elimina', {'id': oid, 'conferma': True})['ok'])
@@ -430,3 +445,45 @@ class TestFollowUpPuro(unittest.TestCase):
         self.assertFalse(extra.sollecito_dovuto(date(2026, 11, 22), date(2026, 11, 21)))
         self.assertTrue(extra.sollecito_dovuto(date(2026, 11, 22), date(2026, 11, 22)))
         self.assertFalse(extra.sollecito_dovuto(None, date(2026, 11, 22)))
+
+
+class TestQuandoConviene(unittest.TestCase):
+    OGGI = date(2026, 11, 22)
+
+    def e(self, r):
+        return {'risparmio_annuo': r}
+
+    def test_non_conviene(self):
+        self.assertEqual(extra.quando_conviene(self.e(-40), None, self.OGGI)['consiglio'], 'resta')
+        q = extra.quando_conviene(self.e(12), None, self.OGGI, soglia=30)
+        self.assertEqual(q['consiglio'], 'resta')
+        self.assertIsNone(extra.quando_conviene(None, None, self.OGGI))
+
+    def test_senza_vincoli_cambia_subito(self):
+        q = extra.quando_conviene(self.e(120), {'fine': None, 'penale': 0, 'bloccato': False}, self.OGGI)
+        self.assertEqual(q['consiglio'], 'cambia_ora')
+        q = extra.quando_conviene(self.e(120), {'fine': '2026-01-01', 'penale': 0, 'bloccato': True}, self.OGGI)
+        self.assertEqual(q['consiglio'], 'cambia_ora')  # contratto gia' scaduto
+
+    def test_contratto_bloccato_con_penale(self):
+        # scade tra ~12 mesi, penale 150, risparmio 120/anno: aspetta
+        c = {'fine': '2027-11-22', 'penale': 150, 'preavviso': 30, 'bloccato': True}
+        q = extra.quando_conviene(self.e(120), c, self.OGGI)
+        self.assertEqual(q['consiglio'], 'aspetta')
+        self.assertEqual(q['data_azione'], '2027-10-23')
+        self.assertIn('23/10/2027', q['frase'])
+        # penale bassa e tanti mesi di risparmio: conviene pagare e cambiare
+        c = {'fine': '2027-11-22', 'penale': 20, 'preavviso': 30, 'bloccato': True}
+        q = extra.quando_conviene(self.e(300), c, self.OGGI)
+        self.assertEqual(q['consiglio'], 'cambia_ora')
+        self.assertGreater(q['netto_ora'], 0)
+
+    def test_scadenza_vicina_e_preavviso_gia_scaduto(self):
+        c = {'fine': '2026-12-10', 'penale': 100, 'preavviso': 30, 'bloccato': True}
+        q = extra.quando_conviene(self.e(100), c, self.OGGI)
+        self.assertEqual(q['consiglio'], 'aspetta')
+        self.assertEqual(q['data_azione'], '2026-11-22')  # il preavviso e' gia' partito: muoviti oggi
+
+    def test_penale_senza_scadenza(self):
+        self.assertEqual(extra.quando_conviene(self.e(200), {'penale': 80}, self.OGGI)['consiglio'], 'cambia_ora')
+        self.assertEqual(extra.quando_conviene(self.e(60), {'penale': 80}, self.OGGI)['consiglio'], 'aspetta')
