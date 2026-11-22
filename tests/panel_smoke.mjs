@@ -78,6 +78,11 @@ function risp(cmd, args) {
   if (cmd === "registro") return { righe: [{ id: 2, quando: "2026-11-22T10:30:00", tipo: "mail_cestinata", dettaglio: "Newsletter (#4)", esito: "ok" },
     { id: 1, quando: "2026-11-21T09:05:00", tipo: "risposta_inviata", dettaglio: "Re: Fattura (bozza #3)", esito: "ok" }],
     totale: 2, tipi: ["mail_cestinata", "risposta_inviata"], offset: 0, limit: 100, altre: false };
+  if (cmd === "mail") return { mail: [{ key: "outlook:9", pratica_id: null, titolo: "Preventivo cucina", mittente: "Microsoft Outlook", ricevuta: "2026-11-18T09:00:00",
+    semaforo: "rimbalzo", emoji: "", etichetta: "Non consegnata", rimbalzo: { destinatario: "mario@esempio.it", codice: "550 5.7.501", motivo: "Microsoft ha bloccato il tuo account in uscita." } }],
+    conteggi: { rimbalzo: 1 }, totale: 1 };
+  if (cmd === "settings_get") return { auto_move: false, bozze: true, briefing: true, promemoria: true, usa_ia: true, impara_inviata: true, giorni_sollecito: 4 };
+  if (cmd === "settings_set") return { giorni_sollecito: 6 };
   return {};
 }
 
@@ -246,5 +251,28 @@ function risp(cmd, args) {
   ultimo("Elimina").click(); await tick(30);
   const el_ = sent.find((s) => s.cmd === "regola_elimina");
   assert.ok(el_ && el_.args.conferma === true && el_.args.id === 3);
+}
+// 11. Posta: la mail non consegnata ha il bollino rosso e il motivo
+{
+  const { el, sent } = nuovo();
+  await tick(30);
+  all(el.shadowRoot, (n) => n.tag === "button" && n.attrs["aria-label"] === "Posta")[0].click(); await tick(40);
+  assert.ok(sent.some((s) => s.cmd === "mail"));
+  const bollino = all(el.shadowRoot, (n) => n.className === "badge danger" && n.textContent === "Non consegnata");
+  assert.ok(bollino.length >= 1, "bollino rosso Non consegnata");
+  assert.ok(el.shadowRoot.textContent.includes("mario@esempio.it") && el.shadowRoot.textContent.includes("Microsoft ha bloccato"), "mostra destinatario e motivo");
+}
+// 7. Impostazioni: giorni del sollecito, solo numeri validi
+{
+  const { el, sent } = nuovo();
+  await tick(30);
+  el._showSettings = true; el._go(el._tab); await tick(60);
+  const campo = all(el.shadowRoot, (n) => n.attrs["aria-label"] === "Giorni prima del sollecito")[0];
+  assert.ok(campo, "campo giorni sollecito");
+  campo.value = "99"; (campo.listeners.change || []).forEach((f) => f()); await tick(20);
+  assert.ok(!sent.some((s) => s.cmd === "settings_set"), "99 non viene inviato");
+  campo.value = "6"; (campo.listeners.change || []).forEach((f) => f()); await tick(30);
+  const w = sent.find((s) => s.cmd === "settings_set");
+  assert.ok(w && w.args.key === "giorni_sollecito" && w.args.value === 6);
 }
 console.log("panel_smoke: ok");

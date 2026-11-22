@@ -8,6 +8,7 @@ import json
 import re
 import sqlite3
 import threading
+import uuid
 import extra
 import rules
 from datetime import date, datetime, time, timedelta
@@ -255,6 +256,8 @@ def is_spam(oggetto, mittente=''):
 def semaforo(msg, pratica, today):
     """(codice, emoji, etichetta, ordine) per una mail: cosa guardare, cosa scartare."""
     cat = msg.get('categoria')
+    if cat == 'rimbalzo':
+        return ('rimbalzo', '', 'Non consegnata', 0)
     if pratica:
         st = pratica.get('stato')
         if st == 'chiusa':
@@ -594,7 +597,8 @@ class Assistant:
 
     # ----- impostazioni (pannello)
     SETTING_DEFAULTS = {'auto_move': False, 'bozze': True, 'briefing': True,
-                        'promemoria': True, 'usa_ia': True, 'impara_inviata': True}
+                        'promemoria': True, 'usa_ia': True, 'impara_inviata': True, 'giorni_sollecito': 4}
+    NUM_SETTINGS = {'giorni_sollecito': (1, 30)}
 
     NUM_DEFAULTS = {'soglia_risparmio': 30}  # euro l'anno sotto cui non avviso di un'offerta migliore
 
@@ -607,6 +611,13 @@ class Assistant:
                 return self.NUM_DEFAULTS[key]
         if v is None:
             return self.SETTING_DEFAULTS[key]
+        if key in self.NUM_SETTINGS:
+            lo, hi = self.NUM_SETTINGS[key]
+            try:
+                n = int(v)
+            except ValueError:
+                return self.SETTING_DEFAULTS[key]
+            return n if lo <= n <= hi else self.SETTING_DEFAULTS[key]
         return v == '1'
 
     def auto_move_enabled(self):
@@ -678,6 +689,17 @@ class Assistant:
         if dup:
             self.db.q('INSERT INTO messaggi VALUES(?,?,?,?,?,?,?,?,?,?,?,?)',
                       base + ('duplicato', '', meta_s, dup['pratica_id']))
+            return None
+        # mail non consegnata (rimbalzo): non e' una pratica, ma segnalo l'invio fallito
+        rb = extra.e_rimbalzo(m.get('subject', ''), '%s <%s>' % (m.get('from_name', ''), m.get('from_addr', '')),
+                              m.get('body', ''))
+        if rb:
+            meta2 = json.loads(meta_s)
+            meta2['rimbalzo'] = rb
+            pid_rb = self._rimbalzo_collega(rb, m.get('subject', ''), m.get('body', ''))
+            self.db.q('INSERT INTO messaggi VALUES(?,?,?,?,?,?,?,?,?,?,?,?)',
+                      base + ('rimbalzo', sanitize(m.get('body', ''))[:4000],
+                              json.dumps(meta2, ensure_ascii=False), pid_rb))
             return None
         # risposta a una pratica in attesa: la riapro
         riapri = self._pratica_in_attesa(m)
@@ -847,6 +869,166 @@ class Assistant:
                 self.db.q('INSERT INTO inviate(addr,oggetto,testo,quando) VALUES(?,?,?,?)',
                           (a.lower(), (oggetto or '')[:150], t[:1500], self.now().isoformat(timespec='seconds')))
         self.db.q('DELETE FROM inviate WHERE id NOT IN (SELECT id FROM inviate ORDER BY id DESC LIMIT 600)')
+
+    # ----- attese (follow-up automatico) e mail non consegnate
+    def _attesa_get(self, pid):
+        try:
+            a = json.loads(self.db.kv_get('attesa:%d' % pid) or 'null')
+        except ValueError:
+            a = None
+        return a if isinstance(a, dict) else None
+
+    def _attesa_set(self, pid, a):
+        self.db.kv_set('attesa:%d' % pid, json.dumps(a, ensure_ascii=False))
+
+    def _attese(self):
+        out = []
+        for r in self.db.all("SELECT k, v FROM kv WHERE k LIKE 'attesa:%'"):
+            try:
+                a = json.loads(r['v'])
+                pid = int(r['k'].split(':', 1)[1])
+            except (ValueError, IndexError):
+                continue
+            if isinstance(a, dict):
+                out.append((pid, a))
+        return out
+
+    @staticmethod
+    def _norm_ogg(t):
+        return re.sub(r'^\s*((re|r|fwd?|i)\s*:\s*)+', '', (t or '').strip(), flags=re.I).strip().lower()
+
+    def _registra_attesa(self, pid, to, oggetto, nome, testo, bozza_id=None):
+        """Dopo un invio: la pratica resta 'in_attesa' con una data entro cui aspetto la risposta."""
+        today = self.now().date()
+        giorni = self.setting('giorni_sollecito')
+        addrs = [x.lower() for x in re.findall(r'[\w.+-]+@[\w-]+(?:\.[\w-]+)+', to or '')][:5]
+        if not addrs:
+            return None
+        prec = self._attesa_get(pid) or {}
+        a = {'to': addrs, 'nome': nome or prec.get('nome') or addrs[0], 'oggetto': (oggetto or '')[:150],
+             'testo': (testo or '')[:800], 'inviata': self.now().isoformat(timespec='seconds'),
+             'fino': extra.data_attesa(today, giorni).isoformat(), 'sollecito': prec.get('sollecito')}
+        if prec and bozza_id and prec.get('bozza') == bozza_id:  # e' il sollecito: ricordo quando
+            a['sollecito'] = today.isoformat()
+            a['testo'] = prec.get('testo', a['testo'])
+            a['oggetto'] = prec.get('oggetto', a['oggetto'])
+            a['inviata'] = prec.get('inviata', a['inviata'])
+        self._attesa_set(pid, a)
+        return a
+
+    def _nuova_pratica_attesa(self, to, oggetto, nome, testo):
+        """Pratica 'in_attesa' per una mail scritta da zero (con una riga interna, nascosta nella Posta)."""
+        now = self.now().isoformat(timespec='seconds')
+        addrs = [x.lower() for x in re.findall(r'[\w.+-]+@[\w-]+(?:\.[\w-]+)+', to or '')]
+        if not addrs:
+            return None
+        for pid, a in self._attese():
+            if a.get('to') == addrs[:5] and self._norm_ogg(a.get('oggetto')) == self._norm_ogg(oggetto):
+                p = self.db.one("SELECT id FROM pratiche WHERE id=? AND stato<>'chiusa'", (pid,))
+                if p:
+                    self.db.q("UPDATE pratiche SET stato='in_attesa', ultimo_promemoria=? WHERE id=?",
+                              (self.now().date().isoformat(), pid))
+                    return pid
+        key = 'out:%s' % uuid.uuid4().hex[:12]
+        meta = {'direzione': 'inviata', 'from_addr': addrs[0], 'to': to, 'subject': oggetto, 'account': 'outlook'}
+        pid = self.db.q(
+            'INSERT INTO pratiche(titolo,azione,msg_key,account,scadenza,importo,priorita,'
+            'richiede_risposta,stato,creata,ultimo_promemoria,evento,ia) VALUES(?,?,?,?,?,?,?,?,?,?,?,0,0)',
+            (clean_title(oggetto or 'Mail inviata')[:90], 'Aspetto una risposta da %s' % (nome or addrs[0])[:60],
+             key, 'outlook', None, None, 'media', 0, 'in_attesa', now, self.now().date().isoformat()))
+        self.db.q('INSERT INTO messaggi VALUES(?,?,?,?,?,?,?,?,?,?,?,?)',
+                  (key, key, 'outlook', key, '', '', oggetto or '', now, 'inviata', (testo or '')[:4000],
+                   json.dumps(meta, ensure_ascii=False), pid))
+        return pid
+
+    def _ha_risposto(self, a):
+        addrs = [x for x in a.get('to') or [] if x]
+        if not addrs:
+            return False
+        dal = (a.get('inviata') or '')[:19]
+        for ad in addrs:
+            r = self.db.one("SELECT 1 x FROM messaggi WHERE lower(mittente_addr)=? AND substr(ricevuto,1,19)>? "
+                            "AND categoria NOT IN ('duplicato','storico','rimbalzo','inviata') LIMIT 1", (ad, dal))
+            if r:
+                return True
+        return False
+
+    def _rimbalzo_collega(self, rb, oggetto_ndr, corpo):
+        """Collega un rimbalzo alla pratica inviata (stesso destinatario/oggetto): invio fallito."""
+        dest = (rb.get('destinatario') or '').lower()
+        if not dest:
+            return None
+        blob = ((oggetto_ndr or '') + '\n' + (corpo or '')).lower()
+        scelte = []
+        for pid, a in self._attese():
+            if dest not in (a.get('to') or []):
+                continue
+            og = self._norm_ogg(a.get('oggetto'))
+            scelte.append((1 if og and og in blob else 0, a.get('inviata') or '', pid, a))
+        if not scelte:
+            return None
+        scelte.sort(key=lambda x: (x[0], x[1]))
+        _m, _q, pid, a = scelte[-1]
+        p = self.db.one('SELECT * FROM pratiche WHERE id=?', (pid,))
+        if not p:
+            return None
+        a.update(fallito=True, codice=rb.get('codice') or '', motivo=rb.get('motivo') or '')
+        self._attesa_set(pid, a)
+        self.db.q("UPDATE bozze SET stato='scartata' WHERE pratica_id=? AND stato IN ('pronta','notificata')", (pid,))
+        self.db.q("UPDATE pratiche SET stato='da_fare', priorita='alta', azione=?, ultimo_promemoria=NULL WHERE id=?",
+                  ('Invio fallito a %s: %s' % (dest, rb.get('motivo') or 'non consegnata'), pid))
+        return pid
+
+    def _bozza_sollecito(self, pid, a):
+        addr = (a.get('to') or [''])[0]
+        ctx = self.contesto_mittente(addr)
+        da = _pdate(a.get('inviata')) or self.now().date()
+        giorni = (self.now().date() - da).days
+        prompt = ('Il %s hai scritto a %s (oggetto: %s):\n%s\n\nDa %d giorni non ha risposto.\n\n%s'
+                  'Scrivi un breve sollecito cortese, senza fare pressione, per chiedere se ha visto la mail '
+                  'e se puo\' darti un riscontro.' % (
+                      da.strftime('%d/%m'), a.get('nome') or addr, sanitize(a.get('oggetto', '')),
+                      sanitize(a.get('testo', '')), giorni, (ctx + '\n\n') if ctx else ''))
+        out = self._gen(self._system_bozza('it', addr), prompt, False, 'bozza')
+        if not out or not out.strip():
+            return None
+        return self.db.q('INSERT INTO bozze(pratica_id,testo,stato,creata) VALUES(?,?,?,?)',
+                         (pid, out.strip(), 'pronta', self.now().isoformat(timespec='seconds')))
+
+    def prepara_solleciti(self):
+        """Per ogni mail inviata senza risposta oltre la data di attesa prepara UNA bozza di sollecito (mai inviata)."""
+        today = self.now().date()
+        giorni = self.setting('giorni_sollecito')
+        fatte = []
+        for pid, a in self._attese():
+            p = self.db.one('SELECT * FROM pratiche WHERE id=?', (pid,))
+            if not p or p['stato'] == 'chiusa':
+                self.db.q('DELETE FROM kv WHERE k=?', ('attesa:%d' % pid,))
+                continue
+            if a.get('fallito'):
+                continue
+            if p['stato'] != 'in_attesa':
+                self.db.q('DELETE FROM kv WHERE k=?', ('attesa:%d' % pid,))
+                continue
+            if self._ha_risposto(a):
+                self.db.q("UPDATE bozze SET stato='scartata' WHERE pratica_id=? AND stato IN ('pronta','notificata')",
+                          (pid,))
+                self.db.q('DELETE FROM kv WHERE k=?', ('attesa:%d' % pid,))
+                continue
+            if not extra.sollecito_dovuto(_pdate(a.get('fino')), today) or a.get('tentato') == today.isoformat():
+                continue
+            if self.db.one("SELECT 1 x FROM bozze WHERE pratica_id=? AND stato IN ('pronta','notificata')", (pid,)):
+                continue
+            a['tentato'] = today.isoformat()
+            self._attesa_set(pid, a)
+            bid = self._bozza_sollecito(pid, a)
+            if not bid:
+                continue
+            a.update(bozza=bid, fino=extra.data_attesa(today, giorni).isoformat(), da_citare=True,
+                     giorni_attesa=(today - (_pdate(a.get('inviata')) or today)).days)
+            self._attesa_set(pid, a)
+            fatte.append(pid)
+        return fatte
 
     def contesto_mittente(self, addr, escludi_key=None):
         """Testo con le ultime mail ricevute da questa persona e le tue risposte passate."""
@@ -1193,6 +1375,37 @@ class Assistant:
         today = now.date()
         righe = []
         due_ids = []
+        try:
+            self.prepara_solleciti()
+        except Exception as e:  # il follow-up non deve mai bloccare il briefing
+            self.log('solleciti errore: %s' % type(e).__name__)
+        # mail non consegnate (una sola volta) e chi non ha risposto
+        rimb_keys = []
+        for m in self.db.all("SELECT key, meta FROM messaggi WHERE categoria='rimbalzo' ORDER BY ricevuto DESC LIMIT 20"):
+            try:
+                mt = json.loads(m['meta'])
+            except ValueError:
+                continue
+            if mt.get('citato'):
+                continue
+            rb = mt.get('rimbalzo') or {}
+            rimb_keys.append(m['key'])
+            if len(rimb_keys) <= 3:
+                if len(rimb_keys) == 1:
+                    righe.append('Mail non consegnate:')
+                righe.append('- A %s: %s' % (rb.get('destinatario') or 'un destinatario', rb.get('motivo') or 'non consegnata'))
+        soll_pids = []
+        senza = []
+        for pid, a in self._attese():
+            if a.get('da_citare') and not a.get('fallito'):
+                soll_pids.append(pid)
+                b = self.db.one("SELECT 1 x FROM bozze WHERE pratica_id=? AND stato IN ('pronta','notificata')", (pid,))
+                senza.append('- %s non ha risposto da %d giorni%s (#%d)' % (
+                    a.get('nome') or (a.get('to') or ['?'])[0], a.get('giorni_attesa') or 0,
+                    ': ho preparato un sollecito da approvare' if b else '', pid))
+        if senza:
+            righe.append('Senza risposta:')
+            righe.extend(senza)
         for p in (self.open_pratiche() if self.setting('promemoria') else []):
             opened = _pdate(p['creata']) or today
             if reminder_due(opened, _pdate(p['scadenza']), _pdate(p['ultimo_promemoria']), today):
@@ -1240,7 +1453,9 @@ class Assistant:
             for c in coda:
                 righe.append('- %s%s' % (c['titolo'], (': ' + c['testo']) if c['testo'] else ''))
         text = '\n'.join(righe) if righe else 'Niente di urgente oggi.'
-        return {'title': 'Buongiorno %s' % self._nome(), 'text': text, 'due_ids': due_ids, 'avvisi_keys': avvisi_keys}
+        self.db.kv_set('brief_citati', json.dumps({'rimbalzi': rimb_keys[:3], 'solleciti': soll_pids}))
+        return {'title': 'Buongiorno %s' % self._nome(), 'text': text, 'due_ids': due_ids, 'avvisi_keys': avvisi_keys,
+                'rimbalzi': rimb_keys, 'solleciti': soll_pids}
 
     def mark_brief_sent(self, now, due_ids, avvisi_keys=None):
         if avvisi_keys:
@@ -1249,6 +1464,25 @@ class Assistant:
             except ValueError:
                 viste = []
             self.db.kv_set('bollette_avvisi', json.dumps((viste + list(avvisi_keys))[-300:]))
+        brief = {}
+        try:
+            brief = json.loads(self.db.kv_get('brief_citati') or '{}')
+        except ValueError:
+            pass
+        for k in brief.get('rimbalzi', []):
+            m = self.db.one('SELECT meta FROM messaggi WHERE key=?', (k,))
+            try:
+                mt = json.loads(m['meta']) if m else None
+            except ValueError:
+                mt = None
+            if mt is not None:
+                mt['citato'] = True
+                self.db.q('UPDATE messaggi SET meta=? WHERE key=?', (json.dumps(mt, ensure_ascii=False), k))
+        for pid in brief.get('solleciti', []):
+            a = self._attesa_get(pid)
+            if a:
+                a['da_citare'] = False
+                self._attesa_set(pid, a)
         self.db.kv_set('ultimo_briefing', now.isoformat(timespec='seconds'))
         self.db.kv_set('last_brief_date', now.date().isoformat())
         for pid in due_ids or []:
@@ -1559,11 +1793,14 @@ class Assistant:
                 if not p or not msg:
                     res['msg'] = 'Non trovo la mail originale.'
                     return res
+                meta = json.loads(msg['meta'])
+                nuova = meta.get('direzione') == 'inviata'  # mail scritta da zero: il sollecito parte come mail nuova
                 sender = self.senders.get(msg['account'])
+                if nuova and self.graph is not None:
+                    sender = lambda _m, subj_, to_, testo_: self.graph.send_new(to_, subj_, testo_)  # noqa: E731
                 if sender is None:
                     res['msg'] = 'Non so come inviare dall\'account %s.' % msg['account']
                     return res
-                meta = json.loads(msg['meta'])
                 to = meta.get('reply_to') or meta.get('from_addr') or ''
                 subj = msg['oggetto'] or ''
                 if not re.match(r'^\s*re\s*:', subj, re.I):
@@ -1584,6 +1821,10 @@ class Assistant:
                     self.log('memoria errore: %s' % type(e).__name__)
                 self.db.q("UPDATE pratiche SET stato='in_attesa', ultimo_promemoria=? WHERE id=?",
                           (self.now().date().isoformat(), p['id']))
+                try:
+                    self._registra_attesa(p['id'], to, msg['oggetto'], msg['mittente'] or '', b['testo'], n)
+                except Exception as e:
+                    self.log('attesa errore: %s' % type(e).__name__)
                 res.update(ok=True, msg='Inviata a %s.' % to)
             return res
         p = self.db.one('SELECT * FROM pratiche WHERE id=?', (n,))
@@ -1638,12 +1879,20 @@ class Assistant:
             regole = []
         ha_bozza = self.db.one("SELECT 1 x FROM bozze WHERE pratica_id=? AND stato IN ('pronta','notificata')",
                                (p['id'],)) is not None
-        return {'id': p['id'], 'titolo': clean_title(p['titolo']),
+        card = {'id': p['id'], 'titolo': clean_title(p['titolo']),
                 'mittente': msg.get('mittente') or msg.get('mittente_addr') or '',
                 'ricevuta': msg.get('ricevuto') or p['creata'], 'scadenza': p['scadenza'],
                 'importo': p['importo'], 'stato': p['stato'], 'priorita': p['priorita'],
                 'richiede_risposta': bool(p['richiede_risposta']), 'ha_bozza': ha_bozza,
-                'azione': p['azione'], 'regole': regole}
+                'azione': p['azione'], 'invio_fallito': False, 'regole': regole}
+        a = self._attesa_get(p['id']) if p['stato'] != 'chiusa' else None
+        if a:
+            if a.get('fallito'):
+                card['invio_fallito'] = True
+                card['motivo_rimbalzo'] = a.get('motivo') or ''
+            elif p['stato'] == 'in_attesa':
+                card['attesa_fino'] = a.get('fino')
+        return card
 
     def _pid(self, args):
         try:
@@ -1795,7 +2044,7 @@ class Assistant:
             return self._err(res['msg'])
         return self._ok({'msg': res['msg'], 'draft': res['draft']})
 
-    SEMAFORI_FILTRI = {'vedere': ('rosso', 'arancio', 'attesa'), 'leggere': ('leggere',),
+    SEMAFORI_FILTRI = {'vedere': ('rimbalzo', 'rosso', 'arancio', 'attesa'), 'leggere': ('leggere',),
                        'scartare': ('pub', 'auto', 'spam'), 'pubblicita': ('pub',), 'spam': ('spam',),
                        'chiuse': ('fatto',)}
 
@@ -1810,7 +2059,7 @@ class Assistant:
             return self._err('Limite non valido.')
         today = self.now().date()
         q = str(args.get('q') or '').strip()
-        sql = ("SELECT * FROM messaggi WHERE categoria NOT IN ('duplicato','storico','cestinata')")
+        sql = ("SELECT * FROM messaggi WHERE categoria NOT IN ('duplicato','storico','cestinata','inviata')")
         par = []
         if q:
             sql += ' AND (oggetto LIKE ? OR mittente LIKE ? OR mittente_addr LIKE ?)'
@@ -1828,7 +2077,13 @@ class Assistant:
             conteggi[cod] = conteggi.get(cod, 0) + 1
             if filtro != 'tutte' and cod not in self.SEMAFORI_FILTRI[filtro]:
                 continue
-            righe.append({'key': m['key'], 'pratica_id': p['id'] if p else None,
+            rimb = None
+            if m['categoria'] == 'rimbalzo':
+                try:
+                    rimb = json.loads(m['meta']).get('rimbalzo')
+                except ValueError:
+                    rimb = None
+            righe.append({'key': m['key'], 'pratica_id': p['id'] if p else None, 'rimbalzo': rimb,
                           'titolo': clean_title(m['oggetto']) or '(senza oggetto)',
                           'mittente': m['mittente'] or m['mittente_addr'] or '', 'ricevuta': m['ricevuto'],
                           'semaforo': cod, 'emoji': emo, 'etichetta': eti, 'ordine': ordine,
@@ -2274,7 +2529,7 @@ class Assistant:
             return None
         return {'oggetto': str(j.get('oggetto') or 'Richiesta')[:150], 'testo': str(j['testo']).strip()}
 
-    def invia_nuova(self, to, oggetto, testo):
+    def invia_nuova(self, to, oggetto, testo, nome=''):
         if self.graph is None:
             raise RuntimeError('Outlook non collegato')
         try:
@@ -2287,6 +2542,16 @@ class Assistant:
             self.ricorda_inviata(to, oggetto, testo)
         except Exception:
             pass
+        try:  # follow-up: aspetto la risposta e, se serve, preparo un sollecito (da approvare)
+            if not nome:
+                r = self.db.one("SELECT mittente FROM messaggi WHERE lower(mittente_addr)=? AND mittente<>'' "
+                                "ORDER BY ricevuto DESC LIMIT 1", ((re.findall(r'[\w.+-]+@[\w-]+(?:\.[\w-]+)+', to or '') or [''])[0].lower(),))
+                nome = r['mittente'] if r else ''
+            pid = self._nuova_pratica_attesa(to, oggetto, nome, testo)
+            if pid:
+                self._registra_attesa(pid, to, oggetto, nome, testo)
+        except Exception as e:
+            self.log('attesa errore: %s' % type(e).__name__)
 
     def _api_stile_stato(self, args):
         try:
@@ -2642,7 +2907,13 @@ class Assistant:
                 corpo = self.graph.message_body(gid)
             except Exception as ex:
                 self.log('mail_dettaglio errore: %s' % type(ex).__name__)
-        return self._ok({'key': m['key'], 'pratica_id': p['id'] if p else None, 'da': m['mittente'] or '',
+        rimb = None
+        if m['categoria'] == 'rimbalzo':
+            try:
+                rimb = json.loads(m['meta']).get('rimbalzo')
+            except ValueError:
+                pass
+        return self._ok({'key': m['key'], 'pratica_id': p['id'] if p else None, 'rimbalzo': rimb, 'da': m['mittente'] or '',
                          'da_addr': m['mittente_addr'] or '', 'oggetto': m['oggetto'] or '',
                          'ricevuta': m['ricevuto'], 'semaforo': cod, 'emoji': emo, 'etichetta': eti,
                          'corpo': (corpo or '(testo non disponibile)')[:6000]})
@@ -2778,6 +3049,16 @@ class Assistant:
             return self._ok(self._tutte_impostazioni())
         if k not in self.SETTING_DEFAULTS:
             return self._err('Impostazione sconosciuta.')
+        if k in self.NUM_SETTINGS:
+            lo, hi = self.NUM_SETTINGS[k]
+            try:
+                n = int(v) if not isinstance(v, bool) and str(v).strip().lstrip('-').isdigit() else None
+            except (TypeError, ValueError):
+                n = None
+            if n is None or not lo <= n <= hi:
+                return self._err('Scegli un numero di giorni da %d a %d.' % (lo, hi))
+            self.db.kv_set('setting:' + k, str(n))
+            return self._ok({kk: self.setting(kk) for kk in self.SETTING_DEFAULTS})
         if isinstance(v, str) and v.lower() in ('true', 'false', '1', '0'):
             v = v.lower() in ('true', '1')
         elif isinstance(v, int) and v in (0, 1):

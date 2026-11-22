@@ -377,3 +377,56 @@ class TestTipoRisposta(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class TestRimbalzo(unittest.TestCase):
+    MS = 'Microsoft Outlook <MicrosoftExchange329e71ec88ae4615bbc36ab6ce41109e@x.onmicrosoft.com>'
+
+    def test_blocco_microsoft(self):
+        c = ("Your message to mario@esempio.it couldn't be delivered.\n"
+             "Remote Server returned '550 5.7.501 Access denied, spam abuse detected (AS(130))'")
+        r = extra.e_rimbalzo('Undeliverable: Preventivo', self.MS, c)
+        self.assertEqual(r['destinatario'], 'mario@esempio.it')
+        self.assertEqual(r['codice'], '550 5.7.501 AS(130)')
+        self.assertIn('Microsoft ha bloccato', r['motivo'])
+
+    def test_indirizzo_inesistente_in_italiano(self):
+        r = extra.e_rimbalzo('Non recapitabile: ciao', 'postmaster@x.it',
+                             "Il messaggio non è stato recapitato a luca@x.it. 550 5.1.1 User unknown")
+        self.assertEqual(r['destinatario'], 'luca@x.it')
+        self.assertEqual(r['codice'], '550 5.1.1')
+        self.assertIn('non esiste', r['motivo'])
+
+    def test_casella_piena_e_dsn(self):
+        r = extra.e_rimbalzo('Delivery Status Notification (Failure)', 'Mail Delivery Subsystem <mailer-daemon@googlemail.com>',
+                             'Final-Recipient: rfc822; anna@x.com\nStatus: 5.2.2\nDiagnostic-Code: smtp; 552 5.2.2 mailbox full')
+        self.assertEqual(r['destinatario'], 'anna@x.com')
+        self.assertIn('piena', r['motivo'])
+
+    def test_codice_sconosciuto_motivo_generico(self):
+        r = extra.e_rimbalzo('Mail delivery failed', 'mailer-daemon@x.it', 'Delivery has failed. 554 5.9.9 boh a pippo@x.it')
+        self.assertIn('non è stata consegnata', r['motivo'])
+        self.assertIn('5.9.9', r['codice'])
+
+    def test_non_rimbalzi(self):
+        self.assertIsNone(extra.e_rimbalzo('Undeliverable?', 'Mario <mario@x.it>', 'Ti è arrivata la mia mail?'))
+        self.assertIsNone(extra.e_rimbalzo('Riunione domani', 'Mario <mario@x.it>', 'Ci vediamo alle 10.'))
+        self.assertIsNone(extra.e_rimbalzo('Bolletta', 'postmaster@enel.it', 'Totale 80 euro'))
+        self.assertIsNone(extra.e_rimbalzo('', '', ''))
+        self.assertIsNone(extra.e_rimbalzo(None, None, None))
+
+    def test_ritardo_non_e_fallimento(self):
+        self.assertIsNone(extra.e_rimbalzo('Delayed: ciao', self.MS, "Delivery is delayed, still trying. 4.4.7"))
+
+
+class TestFollowUpPuro(unittest.TestCase):
+    def test_data_attesa(self):
+        self.assertEqual(extra.data_attesa(date(2026, 11, 18), 4), date(2026, 11, 22))
+        self.assertEqual(extra.data_attesa(date(2026, 11, 18), 30), date(2026, 12, 18))
+        self.assertEqual(extra.data_attesa(date(2026, 11, 18), 0), date(2026, 11, 22))  # fuori range: default
+        self.assertEqual(extra.data_attesa(date(2026, 11, 18), 'x'), date(2026, 11, 22))
+
+    def test_sollecito_dovuto(self):
+        self.assertFalse(extra.sollecito_dovuto(date(2026, 11, 22), date(2026, 11, 21)))
+        self.assertTrue(extra.sollecito_dovuto(date(2026, 11, 22), date(2026, 11, 22)))
+        self.assertFalse(extra.sollecito_dovuto(None, date(2026, 11, 22)))

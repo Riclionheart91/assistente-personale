@@ -3,7 +3,7 @@ import json
 import os
 import sys
 import unittest
-from datetime import datetime
+from datetime import datetime, timedelta
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', 'appdaemon', 'apps', 'mail_assistant'))
 import assistant_core as ac  # noqa: E402
@@ -283,7 +283,8 @@ class TestImpostazioni(unittest.TestCase):
         a, _ = make()
         d = a.api('settings_get')['data']
         self.assertEqual(d, {'auto_move': False, 'bozze': True, 'briefing': True,
-                             'promemoria': True, 'usa_ia': True, 'impara_inviata': True, 'soglia_risparmio': 30})
+                             'promemoria': True, 'usa_ia': True, 'impara_inviata': True, 'soglia_risparmio': 30,
+                             'giorni_sollecito': 4})
         r = a.api('settings_set', {'key': 'auto_move', 'value': True})
         self.assertTrue(r['data']['auto_move'])
         self.assertTrue(a.auto_move_enabled())
@@ -707,3 +708,191 @@ class TestHome(unittest.TestCase):
         self.assertIn('today', d)
         self.assertIn('status', d)
         self.assertIn('briefing', d['today'])
+
+
+NDR = ("Your message to mario@esempio.it couldn't be delivered.\n"
+       "Remote Server returned '550 5.7.501 Access denied, spam abuse detected (AS(130))'\n"
+       "Subject: Preventivo cucina")
+
+
+class GraphInvio(FakeGraph):
+    def __init__(self):
+        super().__init__()
+        self.inviate = []
+
+    def send_new(self, to, oggetto, testo):
+        self.inviate.append((to, oggetto, testo))
+
+
+class Clock:
+    def __init__(self, t):
+        self.t = t
+
+    def __call__(self):
+        return self.t
+
+
+class FollowBase(unittest.TestCase):
+    def setUp(self):
+        self.clock = Clock(datetime(2026, 11, 18, 10, 0))
+        self.a = ac.Assistant(ac.DB(':memory:'), FakeLLM(), {'nome': 'Riccardo', 'firma': 'Riccardo'},
+                              {'outlook': lambda *x: None}, {}, now=self.clock, log=lambda *x: None)
+        self.a.graph = GraphInvio()
+
+    def giorno(self, n):
+        self.clock.t = datetime(2026, 11, 18, 10, 0) + timedelta(days=n)
+
+    def invia(self, to='mario@esempio.it', ogg='Preventivo cucina'):
+        self.a.invia_nuova(to, ogg, 'Ciao Mario, mi mandi il preventivo? Riccardo')
+        return self.a.db.one("SELECT * FROM pratiche ORDER BY id DESC LIMIT 1")
+
+
+class TestRimbalzi(FollowBase):
+    def test_rimbalzo_non_crea_pratica_ed_e_rosso(self):
+        self.a.ingest('outlook', [mail('9', 'Undeliverable: Preventivo cucina', NDR,
+                                       frm='Microsoft Outlook <postmaster@outlook.com>')])
+        self.assertEqual(self.a.db.one('SELECT COUNT(*) n FROM pratiche')['n'], 0)
+        r = self.a.api('mail', {'filtro': 'vedere'})['data']
+        self.assertEqual(len(r['mail']), 1)
+        x = r['mail'][0]
+        self.assertEqual(x['semaforo'], 'rimbalzo')
+        self.assertEqual(x['etichetta'], 'Non consegnata')
+        self.assertEqual(x['rimbalzo']['destinatario'], 'mario@esempio.it')
+        self.assertIn('Microsoft', x['rimbalzo']['motivo'])
+        self.assertEqual(r['conteggi'], {'rimbalzo': 1})
+        d = self.a.api('mail_dettaglio', {'key': x['key']})['data']
+        self.assertEqual(d['rimbalzo']['codice'], '550 5.7.501 AS(130)')
+
+    def test_mail_normale_non_e_rimbalzo(self):
+        self.a.ingest('outlook', [mail('3', 'Undeliverable?', 'Ciao, ti e\' arrivata la mia mail? Fammi sapere.')])
+        self.assertEqual(self.a.db.one("SELECT COUNT(*) n FROM messaggi WHERE categoria='rimbalzo'")['n'], 0)
+
+    def test_collega_alla_pratica_inviata_e_segnala_invio_fallito(self):
+        p = self.invia()
+        self.assertEqual(p['stato'], 'in_attesa')
+        self.giorno(1)
+        self.a.ingest('outlook', [mail('9', 'Undeliverable: Preventivo cucina', NDR,
+                                       frm='Microsoft Outlook <postmaster@outlook.com>')])
+        m = self.a.db.one("SELECT * FROM messaggi WHERE categoria='rimbalzo'")
+        self.assertEqual(m['pratica_id'], p['id'])
+        c = self.a.api('pratica', {'id': p['id']})['data']['card']
+        self.assertTrue(c['invio_fallito'])
+        self.assertIn('Microsoft', c['motivo_rimbalzo'])
+        self.assertEqual(c['stato'], 'da_fare')
+        # niente solleciti per un invio mai arrivato
+        self.giorno(20)
+        self.assertEqual(self.a.prepara_solleciti(), [])
+
+    def test_brief_cita_il_rimbalzo_una_volta(self):
+        self.a.ingest('outlook', [mail('9', 'Undeliverable', NDR, frm='Microsoft Outlook <postmaster@outlook.com>')])
+        b = self.a.build_brief(self.clock())
+        self.assertIn('Mail non consegnate', b['text'])
+        self.assertIn('mario@esempio.it', b['text'])
+        self.a.mark_brief_sent(self.clock(), b['due_ids'])
+        self.assertNotIn('Mail non consegnate', self.a.build_brief(self.clock())['text'])
+
+
+class TestFollowUp(FollowBase):
+    def test_invia_nuova_crea_pratica_in_attesa_nascosta_nella_posta(self):
+        p = self.invia()
+        self.assertEqual(p['stato'], 'in_attesa')
+        self.assertEqual(self.a.graph.inviate[0][0], 'mario@esempio.it')
+        at = self.a._attesa_get(p['id'])
+        self.assertEqual(at['fino'], '2026-11-22')  # 4 giorni di default
+        self.assertEqual(self.a.api('mail', {})['data']['totale'], 0)
+        # stesso destinatario e oggetto: aggiorna, non duplica
+        self.invia()
+        self.assertEqual(self.a.db.one('SELECT COUNT(*) n FROM pratiche')['n'], 1)
+
+    def test_giorni_sollecito_impostazione(self):
+        self.assertEqual(self.a.api('settings_get')['data']['giorni_sollecito'], 4)
+        self.assertTrue(self.a.api('settings_set', {'key': 'giorni_sollecito', 'value': 2})['ok'])
+        self.assertEqual(self.a.setting('giorni_sollecito'), 2)
+        for v in (0, 31, 'x', True, 2.5):
+            self.assertFalse(self.a.api('settings_set', {'key': 'giorni_sollecito', 'value': v})['ok'], v)
+        self.assertEqual(self.a.setting('giorni_sollecito'), 2)
+        p = self.invia()
+        self.assertEqual(self.a._attesa_get(p['id'])['fino'], '2026-11-20')
+
+    def test_risposta_SEND_registra_attesa(self):
+        ids = self.a.ingest('outlook', [mail('1', 'Convocazione assemblea', 'Assemblea il 25/11/2026. Fammi sapere se confermi.')])
+        bid = self.a.make_draft(ids[0])
+        self.a.senders['outlook'] = lambda meta, subj, to, body: None
+        r = self.a.api('bozza', {'azione': 'send', 'id': bid})
+        self.assertTrue(r['ok'])
+        at = self.a._attesa_get(ids[0])
+        self.assertEqual(at['to'], ['mario@esempio.it'])
+        self.assertEqual(at['fino'], '2026-11-22')
+
+    def test_nessun_sollecito_prima_della_data(self):
+        self.invia()
+        self.giorno(3)
+        self.assertEqual(self.a.prepara_solleciti(), [])
+
+    def test_sollecito_una_sola_bozza_mai_inviata_da_sola(self):
+        p = self.invia()
+        self.giorno(5)
+        self.assertEqual(self.a.prepara_solleciti(), [p['id']])
+        self.assertEqual(self.a.prepara_solleciti(), [])  # una sola volta
+        bozze = self.a.db.all('SELECT * FROM bozze WHERE pratica_id=?', (p['id'],))
+        self.assertEqual(len(bozze), 1)
+        self.assertEqual(bozze[0]['stato'], 'pronta')
+        self.assertEqual(len(self.a.graph.inviate), 1)  # solo l'invio originale
+        b = self.a.build_brief(self.clock())
+        self.assertIn('non ha risposto da 5 giorni', b['text'])
+        self.a.mark_brief_sent(self.clock(), b['due_ids'])
+        self.assertNotIn('non ha risposto', self.a.build_brief(self.clock())['text'])  # citato una volta
+
+    def test_sollecito_usa_contesto_e_maschera(self):
+        class Spia(FakeLLM):
+            prompt = ''
+
+            def generate(self, system, prompt, want_json=False, purpose='analisi'):
+                Spia.prompt = prompt
+                return 'Ciao Mario, ci sei? Riccardo'
+        self.a.llm = Spia()
+        self.a.ingest('outlook', [mail('1', 'Info', 'Ti scrivo da 0471 123456', date='2026-11-10T09:00:00')])
+        self.a.invia_nuova('mario@esempio.it', 'Preventivo', 'Chiamami al 333 1234567')
+        self.giorno(5)
+        self.a.prepara_solleciti()
+        self.assertNotIn('333 1234567', Spia.prompt)
+        self.assertIn('non ha risposto', Spia.prompt)
+
+    def test_invio_sollecito_e_nuova_attesa(self):
+        p = self.invia()
+        self.giorno(5)
+        self.a.prepara_solleciti()
+        bid = self.a.db.one('SELECT id FROM bozze WHERE pratica_id=?', (p['id'],))['id']
+        r = self.a.api('bozza', {'azione': 'send', 'id': bid})
+        self.assertTrue(r['ok'])
+        self.assertEqual(len(self.a.graph.inviate), 2)  # parte solo dopo l'azione esplicita
+        self.assertEqual(self.a.graph.inviate[1][0], 'mario@esempio.it')
+        at = self.a._attesa_get(p['id'])
+        self.assertEqual(at['sollecito'], '2026-11-23')
+        self.assertEqual(at['fino'], '2026-11-27')
+        self.giorno(8)
+        self.assertEqual(self.a.prepara_solleciti(), [])  # non prima di altri 4 giorni
+        self.giorno(9)
+        self.assertEqual(self.a.prepara_solleciti(), [p['id']])
+
+    def test_bozza_scartata_non_si_ripete_subito(self):
+        p = self.invia()
+        self.giorno(5)
+        self.a.prepara_solleciti()
+        bid = self.a.db.one('SELECT id FROM bozze WHERE pratica_id=?', (p['id'],))['id']
+        self.a.api('bozza', {'azione': 'discard', 'id': bid})
+        self.giorno(6)
+        self.assertEqual(self.a.prepara_solleciti(), [])
+
+    def test_se_risponde_niente_sollecito(self):
+        p = self.invia()
+        self.giorno(5)
+        self.a.ingest('outlook', [mail('5', 'Re: Preventivo cucina', 'Ecco il preventivo.', date='2026-11-21T09:00:00')])
+        self.assertEqual(self.a.prepara_solleciti(), [])
+        self.assertIsNone(self.a._attesa_get(p['id']))
+
+    def test_pratica_chiusa_niente_sollecito(self):
+        p = self.invia()
+        self.a.close_pratica(p['id'])
+        self.giorno(9)
+        self.assertEqual(self.a.prepara_solleciti(), [])
