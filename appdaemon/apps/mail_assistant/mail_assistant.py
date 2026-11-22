@@ -165,6 +165,7 @@ class MailAssistant(hass.Hass):
                     self.send_proposals(now)
             self.poll_login()
             self.assistant.auto_move_pending()
+            getattr(self.assistant, "prepara_solleciti", lambda: None)()
         except Exception as e:
             self.log("Errore tick: %s" % e)
 

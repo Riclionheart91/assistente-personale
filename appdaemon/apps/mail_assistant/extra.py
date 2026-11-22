@@ -284,3 +284,114 @@ def nome_file_archivio(tipo, fornitore, ricevuta, nome):
     d = (ricevuta or '')[:10]
     anno = d[:4] if re.match(r'^\d{4}-\d{2}-\d{2}$', d) else 'senza_data'
     return '%s/%s/%s_%s_%s' % (anno, pulito(tipo, 20), d or 'senza_data', pulito(fornitore, 24), pulito(nome, 60))
+
+
+# ------------------------------------------------------------------ mail non consegnate (rimbalzi)
+
+_RE_NDR_MITT = re.compile(r'postmaster|mailer-daemon|mail delivery|microsoft outlook|mail delivery subsystem|'
+                          r'delivery (?:status|notification)|no-?reply@.*(?:outlook|microsoft)', re.I)
+_RE_NDR_OGG = re.compile(r'undeliverable|undelivered|non\s+recapitabil|non\s+consegnat|mancata\s+consegna|'
+                         r'delivery status notification|delivery has failed|returned mail|mail delivery failed|'
+                         r'failure notice|notifica (?:di )?(?:stato|mancato)', re.I)
+_RE_NDR_CORPO = re.compile(r"couldn'?t be delivered|wasn'?t delivered|was not delivered|delivery has failed|"
+                           r"non (?:è|e'|è) stat[oa] (?:recapitat|consegnat)|messaggio non recapitato|"
+                           r'permanent (?:error|failure)|remote server returned|diagnostic-code|final-recipient',
+                           re.I)
+_RE_CODICE = re.compile(r'\b([45]\.\d{1,3}\.\d{1,3})\b')
+_RE_SMTP = re.compile(r'\b([45]\d\d)\b[ -]+[45]\.\d{1,3}\.\d{1,3}')
+_RE_AS = re.compile(r'\bAS\(\d+\)', re.I)
+_RE_MAIL = re.compile(r'[\w.+-]+@[\w-]+(?:\.[\w-]+)+')
+_RE_DEST = (
+    re.compile(r'final-recipient:\s*rfc822;\s*([\w.+-]+@[\w-]+(?:\.[\w-]+)+)', re.I),
+    re.compile(r"(?:delivered to|consegnat[oa] a|recapitat[oa] a|messaggio (?:inviato )?a|message to|"
+               r"delivery has failed to these recipients or groups:?)\s*[:<\"']*\s*([\w.+-]+@[\w-]+(?:\.[\w-]+)+)", re.I),
+    re.compile(r'(?:to|a)\s*:\s*<?([\w.+-]+@[\w-]+(?:\.[\w-]+)+)>?\s*$', re.I | re.M),
+)
+_SENZA_DEST = re.compile(r'postmaster|mailer-daemon|microsoft|outlook\.com$|no-?reply', re.I)
+
+# (regex su codice + testo, motivo in italiano semplice); il primo che combacia vince
+_MOTIVI = (
+    (re.compile(r'5\.7\.50[0-9]|AS\(\d+\)|access denied.*(?:spam|abuse)|spam abuse|account.*(?:blocked|suspended)|'
+                r'sending limit|banned sender|blocked.*sender', re.I),
+     'Microsoft ha bloccato il tuo account in uscita (sospetto spam o troppi invii): la mail non è partita. '
+     'Controlla l\'account su Outlook e riprova più tardi.'),
+    (re.compile(r'5\.1\.[01](?!\d)|5\.1\.10|user unknown|unknown user|no such user|does(?: not|n\'t) exist|'
+                r'recipientnotfound|address (?:not found|rejected)|mailbox (?:not found|unavailable)|'
+                r'non esiste|indirizzo.*(?:inesistente|errato)', re.I),
+     'L\'indirizzo del destinatario non esiste o è scritto male.'),
+    (re.compile(r'5\.1\.2|5\.4\.[0-9]+|domain.*(?:not found|does(?: not|n\'t) exist)|host not found|'
+                r'dominio.*non', re.I),
+     'Il dominio dell\'indirizzo non esiste o non risponde: controlla come è scritto.'),
+    (re.compile(r'5\.2\.[12]\b|mailbox (?:is )?full|over quota|quota exceeded|casella.*piena', re.I),
+     'La casella del destinatario è piena.'),
+    (re.compile(r'5\.2\.3|too large|message size|troppo grande|exceeds.*size', re.I),
+     'La mail è troppo grande per il destinatario (allegati pesanti).'),
+    (re.compile(r'5\.7\.1\b|5\.7\.[2-9]\b|5\.7\.[1-9][0-9]\b|relay(?:ing)? denied|not authorized|rejected|'
+                r'blocked|blacklist|policy', re.I),
+     'Il server del destinatario ha rifiutato la mail (la considera sospetta o non ti accetta).'),
+)
+
+
+def e_rimbalzo(oggetto, mittente, corpo):
+    """Riconosce una mail non consegnata (NDR). {destinatario, codice, motivo} oppure None."""
+    oggetto, mittente, corpo = oggetto or '', mittente or '', corpo or ''
+    blob = oggetto + '\n' + corpo
+    da_ndr = bool(_RE_NDR_MITT.search(mittente))
+    ogg_ndr = bool(_RE_NDR_OGG.search(oggetto))
+    corpo_ndr = bool(_RE_NDR_CORPO.search(corpo))
+    cod = [c for c in _RE_CODICE.findall(blob) if c.startswith('5.')] or _RE_CODICE.findall(blob)
+    # servono almeno due indizi, uno dei quali sul mittente o sull'oggetto: una mail normale con la parola
+    # "undeliverable" non basta
+    indizi = sum([da_ndr, ogg_ndr, corpo_ndr, bool(cod)])
+    if not (da_ndr or ogg_ndr) or indizi < 2:
+        return None
+    if re.search(r'^(?:delayed|ritardo)|\bdelayed\b|ritardata', oggetto, re.I) and not any(c.startswith('5.') for c in cod):
+        return None  # avviso di ritardo, non e' ancora un fallimento
+    dest = ''
+    for rx in _RE_DEST:
+        for mm in rx.finditer(blob):
+            a = mm.group(1).strip('.,;:<>').lower()
+            if not _SENZA_DEST.search(a):
+                dest = a
+                break
+        if dest:
+            break
+    if not dest:
+        for a in _RE_MAIL.findall(blob):
+            a = a.strip('.,;:<>').lower()
+            if not _SENZA_DEST.search(a):
+                dest = a
+                break
+    codice = cod[0] if cod else ''
+    smtp = _RE_SMTP.search(blob)
+    if codice and smtp:
+        codice = '%s %s' % (smtp.group(1), codice)
+    mas = _RE_AS.search(blob)
+    if mas and codice and mas.group(0).upper() not in codice:
+        codice += ' ' + mas.group(0).upper()
+    motivo = None
+    for rx, testo in _MOTIVI:
+        if rx.search(blob):
+            motivo = testo
+            break
+    if not motivo:
+        motivo = 'La mail non è stata consegnata' + (' (codice %s)' % codice if codice else '') + '.'
+    return {'destinatario': dest, 'codice': codice, 'motivo': motivo}
+
+
+# ------------------------------------------------------------------ follow-up automatico
+
+def sollecito_dovuto(fino, oggi):
+    """True se la data di attesa (date) e' arrivata. Dopo un sollecito 'fino' viene spostata avanti."""
+    return fino is not None and oggi >= fino
+
+
+def data_attesa(da, giorni):
+    """Data entro cui aspetto una risposta: 'da' (date) piu' giorni (1-30, altrimenti 4)."""
+    try:
+        g = int(giorni)
+    except (TypeError, ValueError):
+        g = 4
+    if not 1 <= g <= 30:
+        g = 4
+    return da + timedelta(days=g)

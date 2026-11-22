@@ -183,6 +183,7 @@ h2{margin:0;font-size:20px;font-weight:700}
 .row .tt{font-size:16px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .row .ss{font-size:13px;color:var(--sub);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .emo{flex:none;width:28px;text-align:center;font-size:20px;line-height:1}
+.row.rimbalzo{box-shadow:inset 4px 0 0 var(--danger-fg)}
 .badge{font-size:12px;font-weight:600;border-radius:8px;padding:4px 8px;background:var(--chip);color:var(--chip-fg);white-space:nowrap}
 .badge.warn{background:var(--warn-bg);color:var(--warn-fg)}
 .badge.danger{background:var(--danger-bg);color:var(--danger-fg)}
@@ -461,6 +462,7 @@ class AssistentePanel extends HTMLElement {
     return h("button", { class: "row", "aria-label": "Apri la pratica " + (card.titolo || ""), onclick: onApri },
       h("span", { class: "dot " + (card.priorita || ""), "aria-hidden": "true" }),
       h("span", { class: "m" }, h("span", { class: "tt", text: card.titolo || "(senza titolo)" }), h("span", { class: "ss", text: sotto })),
+      card.invio_fallito ? h("span", { class: "badge danger", text: "Invio fallito" }) : null,
       card.ha_bozza ? h("span", { class: "badge tint", text: "Bozza" }) : null,
       badge);
   }
@@ -513,15 +515,18 @@ class AssistentePanel extends HTMLElement {
           onclick: () => { this._filtro = id; disegnaSeg(); carica(); } }, nome));
       }
     };
-    const SEM = [["rosso", "\u{1F534}"], ["arancio", "\u{1F7E0}"], ["attesa", "\u23F3"], ["leggere", "\u{1F7E1}"],
+    const SEM = [["rimbalzo", "Non consegnate"], ["rosso", "\u{1F534}"], ["arancio", "\u{1F7E0}"], ["attesa", "\u23F3"], ["leggere", "\u{1F7E1}"],
       ["pub", "\u{1F4E2}"], ["auto", "\u2699\uFE0F"], ["spam", "\u{1F6AB}"]];
     const rigaMail = (x) => {
       const sotto = [x.etichetta, x.mittente, x.ricevuta ? dataBreve(x.ricevuta) : null,
         x.importo !== null && x.importo !== undefined && x.importo !== "" ? euro(x.importo) : null].filter(Boolean).join(" \u00B7 ");
       const apri = x.pratica_id ? () => this._apriDettaglio(x.pratica_id) : () => this._apriDettaglio("m:" + x.key);
-      return h("button", { class: "row", "aria-label": x.etichetta + ": " + x.titolo, onclick: apri },
-        h("span", { class: "emo", "aria-hidden": "true", text: x.emoji }),
-        h("span", { class: "m" }, h("span", { class: "tt", text: x.titolo }), h("span", { class: "ss", text: sotto })),
+      const rb = x.rimbalzo || null;
+      return h("button", { class: "row" + (rb ? " rimbalzo" : ""), "aria-label": x.etichetta + ": " + x.titolo, onclick: apri },
+        x.emoji ? h("span", { class: "emo", "aria-hidden": "true", text: x.emoji }) : null,
+        h("span", { class: "m" }, h("span", { class: "tt", text: x.titolo }),
+          h("span", { class: "ss", text: rb ? (rb.destinatario ? "A " + rb.destinatario + ": " : "") + (rb.motivo || "") : sotto })),
+        rb ? h("span", { class: "badge danger", text: "Non consegnata" }) : null,
         x.scadenza ? h("span", { class: "badge", text: dataBreve(x.scadenza) }) : null);
     };
     const carica = () => this._carica(lista,
@@ -804,7 +809,10 @@ class AssistentePanel extends HTMLElement {
       m = m || {};
       b.appendChild(h("button", { class: "back", "aria-label": "Torna all'elenco", onclick: () => this._chiudiDettaglio() }, icon("indietro", 22), "Indietro"));
       b.appendChild(h("h1", { text: m.oggetto || "(senza oggetto)" }));
-      b.appendChild(h("div", { class: "chips" }, h("span", { class: "badge tint", text: (m.emoji || "") + " " + (m.etichetta || "") })));
+      b.appendChild(h("div", { class: "chips" }, m.rimbalzo
+        ? h("span", { class: "badge danger", text: "Non consegnata" })
+        : h("span", { class: "badge tint", text: ((m.emoji || "") + " " + (m.etichetta || "")).trim() })));
+      if (m.rimbalzo) b.appendChild(h("div", { class: "note", role: "note", text: (m.rimbalzo.destinatario ? "A " + m.rimbalzo.destinatario + ": " : "") + (m.rimbalzo.motivo || "") + (m.rimbalzo.codice ? " (codice " + m.rimbalzo.codice + ")" : "") }));
       b.appendChild(h("section", { class: "card", "aria-label": "Email" },
         h("div", { class: "kv", text: "Da: " + (m.da || "") + (m.da_addr ? " <" + m.da_addr + ">" : "") }),
         m.ricevuta ? h("div", { class: "kv", text: "Ricevuta: " + dataBreve(m.ricevuta) }) : null,
@@ -836,7 +844,10 @@ class AssistentePanel extends HTMLElement {
     if (c.importo !== null && c.importo !== undefined && c.importo !== "") chips.appendChild(h("span", { class: "badge", text: euro(c.importo) }));
     if (c.priorita) chips.appendChild(h("span", { class: "badge", text: "Priorità " + c.priorita }));
     if (c.richiede_risposta) chips.appendChild(h("span", { class: "badge tint", text: "Chiede una risposta" }));
+    if (c.invio_fallito) chips.appendChild(h("span", { class: "badge danger", text: "Invio fallito" }));
+    else if (c.attesa_fino) chips.appendChild(h("span", { class: "badge", text: "Aspetto risposta fino al " + dataBreve(c.attesa_fino) }));
     if (chips.firstChild) b.appendChild(chips);
+    if (c.invio_fallito && c.motivo_rimbalzo) b.appendChild(h("div", { class: "note", role: "note", text: "La mail non \u00E8 arrivata: " + c.motivo_rimbalzo }));
     if (c.azione) b.appendChild(h("div", { class: "card" }, h("div", { class: "lbl", text: "Cosa serve" }), h("p", { text: c.azione })));
 
     const rs = h("section", { class: "card", "aria-label": "Riassunto" },
@@ -1196,6 +1207,19 @@ class AssistentePanel extends HTMLElement {
       b.appendChild(h("section", { class: "sec" }, h("div", { class: "eyebrow", text: titolo }), lista));
       if (titolo === "Posta") b.appendChild(att);
     }
+    const giorni = h("input", { class: "search", type: "number", min: "1", max: "30", step: "1", inputmode: "numeric",
+      "aria-label": "Giorni prima del sollecito", style: "width:84px;text-align:center", value: String(s.giorni_sollecito || 4) });
+    giorni.value = String(s.giorni_sollecito || 4);
+    giorni.addEventListener("change", async () => {
+      const n = Math.round(Number(giorni.value));
+      if (!(n >= 1 && n <= 30)) { this._toast("Scegli un numero di giorni da 1 a 30."); giorni.value = String(s.giorni_sollecito || 4); return; }
+      try { const r = await this.call("settings_set", { key: "giorni_sollecito", value: n }); s.giorni_sollecito = (r && r.giorni_sollecito) || n; this._toast("Ok, ti avviso dopo " + n + " giorni."); }
+      catch (e) { this._toast(e.message); giorni.value = String(s.giorni_sollecito || 4); }
+    });
+    b.appendChild(h("section", { class: "sec" }, h("div", { class: "eyebrow", text: "Follow-up" }),
+      h("div", { class: "list" }, h("div", { class: "sw-row" }, h("div", { class: "m" },
+        h("div", { class: "tt", text: "Giorni prima del sollecito" }),
+        h("div", { class: "ss", text: "Se nessuno risponde a una mail che hai inviato, ti preparo una bozza di sollecito da approvare. Da 1 a 30 giorni." })), giorni))));
     this._sezioneStile(b);
     this._sezioneStorico(b);
     const coll = h("div", { class: "list" });
