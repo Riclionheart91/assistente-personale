@@ -10,6 +10,7 @@ import sqlite3
 import threading
 import uuid
 import extra
+from bus import EventBus
 import rules
 from datetime import date, datetime, time, timedelta
 
@@ -589,6 +590,8 @@ class Assistant:
         self.settings = s
         self.now = now
         self.log = log
+        self.bus = EventBus(log)
+        self.bus.on('azione', self._scrivi_registro)
         # Impostati dal wrapper: client Graph (solo Outlook) e stato dei servizi.
         self.graph = None
         self.wallet = None
@@ -1324,13 +1327,14 @@ class Assistant:
     REGISTRO_MAX = 1000
 
     def registra(self, tipo, dettaglio, esito='ok'):
-        try:
-            self.db.q('INSERT INTO registro(quando,tipo,dettaglio,esito) VALUES(?,?,?,?)',
-                      (self.now().isoformat(timespec='seconds'), str(tipo)[:40], str(dettaglio or '')[:300], str(esito or 'ok')[:20]))
-            self.db.q('DELETE FROM registro WHERE id NOT IN (SELECT id FROM registro ORDER BY id DESC LIMIT ?)',
-                      (self.REGISTRO_MAX,))
-        except Exception as e:  # il registro non deve mai bloccare un'azione
-            self.log('registro errore: %s' % type(e).__name__)
+        """Annuncia un'azione: il registro e' solo uno degli iscritti all'evento."""
+        self.bus.emit('azione', tipo=tipo, dettaglio=dettaglio, esito=esito)
+
+    def _scrivi_registro(self, tipo, dettaglio, esito='ok'):
+        self.db.q('INSERT INTO registro(quando,tipo,dettaglio,esito) VALUES(?,?,?,?)',
+                  (self.now().isoformat(timespec='seconds'), str(tipo)[:40], str(dettaglio or '')[:300], str(esito or 'ok')[:20]))
+        self.db.q('DELETE FROM registro WHERE id NOT IN (SELECT id FROM registro ORDER BY id DESC LIMIT ?)',
+                  (self.REGISTRO_MAX,))
 
     def _api_registro(self, args):
         """Sola lettura: ultime azioni, dalla piu' recente. Filtro per tipo, limit (max 100) e offset."""
