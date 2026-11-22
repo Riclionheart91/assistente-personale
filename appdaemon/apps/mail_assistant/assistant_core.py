@@ -2255,6 +2255,7 @@ class Assistant:
             except Exception as e:
                 self.log('wallet approva errore: %s' % e)
                 return self._err('Non riesco a scrivere su Wallet (%s).' % str(e)[:80])
+            self._wallet_svuota_cache()
         try:
             app = json.loads(self.db.kv_get('wapprovate') or '[]')
         except ValueError:
@@ -2326,10 +2327,7 @@ class Assistant:
             if h['k']:
                 freq.setdefault(h['k'], {}).setdefault((h['cat'], h['nome']), 0)
                 freq[h['k']][(h['cat'], h['nome'])] += 1
-        cats = self._wallet_cache('categorie', 24, lambda: [
-            {'id': c['id'], 'nome': c.get('name', '')} for c in self.wallet.categories()
-            if not c.get('archived') and c.get('name') not in ('Transfer', 'Uncategorized')
-            and not str(c.get('name', '')).startswith('Unknown')])
+        cats = self._wallet_cats()
         per_nome = {c['nome'].lower(): c for c in cats}
         out = []
         for r in nuovi[:30]:
@@ -2362,6 +2360,89 @@ class Assistant:
                     e.update(cat_id=c['id'], cat_nome=c['nome'], fonte='ia')
         self.db.kv_set('wcat_prop', json.dumps(out))
         return out
+
+    def _wallet_cats(self):
+        """Categorie assegnabili (niente Transfer, Uncategorized, Unknown, archiviate)."""
+        return self._wallet_cache('categorie', 24, lambda: [
+            {'id': c['id'], 'nome': c.get('name', '')} for c in self.wallet.categories()
+            if not c.get('archived') and c.get('name') not in ('Transfer', 'Uncategorized')
+            and not str(c.get('name', '')).startswith('Unknown')])
+
+    def _wallet_svuota_cache(self):
+        a_, m_, _d, _al = periodo_budget(self.now().date())
+        pa, pm = (a_ - (m_ == 1), 12 if m_ == 1 else m_ - 1)
+        for k in ('wcache:rec_storia', 'wcache:per%04d%02d' % (a_, m_), 'wcache:per%04d%02d' % (pa, pm)):
+            self.db.kv_set(k, '')
+
+    def _api_wallet_categorie_elenco(self, args):
+        if not self._wallet_ok():
+            return self._err('Wallet non collegato.')
+        try:
+            return self._ok(sorted(self._wallet_cats(), key=lambda c: c['nome'].lower()))
+        except Exception as e:
+            self.log('wallet elenco categorie errore: %s' % type(e).__name__)
+            return self._err('Wallet non raggiungibile adesso.')
+
+    def _api_wallet_cerca(self, args):
+        """Movimenti che contengono il testo cercato (esercente o nota), con la loro categoria. Solo lettura."""
+        q = str(args.get('q') or '').strip().lower()
+        if len(q) < 2 or len(q) > 60:
+            return self._err('Scrivi almeno 2 lettere da cercare.')
+        if not self._wallet_ok():
+            return self._err('Wallet non collegato.')
+        try:
+            giorni = max(7, min(int(args.get('giorni') or 120), 400))
+        except (TypeError, ValueError):
+            giorni = 120
+        try:
+            reali = self._wallet_reali()
+            oggi = self.now().date()
+            recs = self.wallet.records((oggi - timedelta(days=giorni)).isoformat(), (oggi + timedelta(days=1)).isoformat(),
+                                       max_pages=8)
+        except Exception as e:
+            self.log('wallet cerca errore: %s' % type(e).__name__)
+            return self._err('Wallet non raggiungibile adesso.')
+        out = []
+        for r in recs:
+            if r.get('accountId') not in reali or r.get('transfer'):
+                continue
+            testo = ((r.get('counterParty') or '') + ' ' + (r.get('note') or '')).lower()
+            if q not in testo:
+                continue
+            c = r.get('category') or {}
+            out.append({'id': r['id'], 'data': (r.get('recordDate') or '')[:10],
+                        'importo': (r.get('amount') or {}).get('value') or 0,
+                        'desc': ((r.get('counterParty') or r.get('note') or '').replace(' // ', ' \u00B7 ')[:70]).strip(),
+                        'cat_id': c.get('id'), 'cat_nome': c.get('name')})
+        out.sort(key=lambda x: x['data'], reverse=True)
+        return self._ok({'n': len(out), 'movimenti': out[:150], 'giorni': giorni})
+
+    def _api_wallet_ricategorizza(self, args):
+        """Cambia la categoria a movimenti scelti (anche gia' categorizzati). Solo con conferma esplicita."""
+        if args.get('conferma') is not True:
+            return self._err('Serve la tua conferma esplicita.')
+        ids = args.get('ids')
+        cid = str(args.get('categoryId') or '')
+        if not isinstance(ids, list) or not ids or len(ids) > 200 or not cid:
+            return self._err('Scegli i movimenti e la categoria.')
+        ids = [str(i) for i in ids if i]
+        if not self._wallet_ok():
+            return self._err('Wallet non collegato.')
+        try:
+            cats = {c['id']: c['nome'] for c in self._wallet_cats()}
+        except Exception:
+            return self._err('Wallet non raggiungibile adesso.')
+        if cid not in cats:
+            return self._err('Categoria non valida.')
+        try:
+            for i in range(0, len(ids), 10):
+                self.wallet.set_categories([{'id': x, 'categoryId': cid} for x in ids[i:i + 10]])
+        except Exception as e:
+            self.log('wallet ricategorizza errore: %s' % e)
+            return self._err('Non riesco a scrivere su Wallet (%s).' % str(e)[:80])
+        self._wallet_svuota_cache()
+        self.registra('wallet_categorie', '%d movimenti in "%s"' % (len(ids), cats[cid]))
+        return self._ok({'cambiati': len(ids), 'categoria': cats[cid]})
 
     def _api_wallet_categorie(self, args):
         if not self._wallet_ok():

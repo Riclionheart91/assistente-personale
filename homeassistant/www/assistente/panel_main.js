@@ -497,6 +497,30 @@ class AssistentePanel extends HTMLElement {
     });
   }
 
+  /* Sheet con elenco categorie Wallet: ritorna {cat, approva} oppure null. */
+  async _sceltaCategoria({ titolo, testo, dettagli, corrente, conferma, conApprova }) {
+    let cats;
+    try { cats = await this.call("wallet_categorie_elenco"); } catch (e) { this._toast(e.message); return null; }
+    cats = Array.isArray(cats) ? cats : [];
+    if (!cats.length) { this._toast("Non trovo le categorie di Wallet."); return null; }
+    return new Promise((resolve) => {
+      const chiudi = (v) => { clear(this._overlay); resolve(v); };
+      const sel = h("select", { "aria-label": "Categoria" });
+      sel.appendChild(h("option", { value: "" }, "Scegli la categoria\u2026"));
+      for (const c of cats) { const o = h("option", { value: c.id }, c.nome); if (corrente && c.nome === corrente) o.selected = true; sel.appendChild(o); }
+      const vai = (approva) => () => { if (!sel.value) { this._toast("Scegli una categoria."); return; } chiudi({ cat: sel.value, nome: sel.options[sel.selectedIndex].text, approva }); };
+      const btns = [h("button", { class: "btn plain", onclick: () => chiudi(null) }, "Annulla"),
+        h("button", { class: "btn primary", onclick: vai(false) }, conferma || "Cambia")];
+      if (conApprova) btns.push(h("button", { class: "btn primary", onclick: vai(true) }, "Cambia e approva"));
+      const sheet = h("div", { class: "sheet", role: "dialog", "aria-modal": "true", "aria-label": titolo },
+        h("h2", { text: titolo }), testo ? h("p", { text: testo }) : null,
+        (dettagli || []).map((d) => h("div", { class: "kv", text: d })), sel, h("div", { class: "btn-row" }, btns));
+      clear(this._overlay);
+      this._overlay.appendChild(h("div", { class: "modal", onclick: (ev) => { if (ev.target === ev.currentTarget) chiudi(null); } }, sheet));
+      sel.focus();
+    });
+  }
+
   _riga(card, onApri) {
     const g = giorniA(card.scadenza);
     let badge = null;
@@ -689,17 +713,26 @@ class AssistentePanel extends HTMLElement {
       if (!el.length) return;
       const vai = async (voci, titolo) => {
         const si = await this._conferma({ titolo, conferma: "Approva",
-          testo: "Le segno come verificate: non te le chiedo più. Non cambio nulla su Wallet.",
+          testo: "Le segno come verificate: non te le chiedo più. Non cambio nulla su Wallet. Per cambiare la categoria tocca la spesa.",
           dettagli: voci.slice(0, 8).map((x) => (x.desc || "?") + " \u00B7 " + euro(x.importo)).concat(voci.length > 8 ? ["\u2026 e altre " + (voci.length - 8)] : []) });
         if (si) this._azione(document.createElement("button"), () => this.call("wallet_approva", { conferma: true, items: voci.map((x) => ({ id: x.id })) }),
           "Spese approvate.", () => carica());
       };
       b.appendChild(h("div", { class: "sec-h" }, h("span", { class: "lbl", text: "Da verificare (" + el.length + ")" })));
+      const cambia = async (x) => {
+        const r = await this._sceltaCategoria({ titolo: "Categoria della spesa", dettagli: [(x.desc || "?") + " \u00B7 " + euro(x.importo)],
+          corrente: x.cat_nome, conApprova: true });
+        if (!r) return;
+        const f = r.approva
+          ? () => this.call("wallet_approva", { conferma: true, items: [{ id: x.id, categoryId: r.cat }] })
+          : () => this.call("wallet_ricategorizza", { conferma: true, ids: [x.id], categoryId: r.cat });
+        this._azione(document.createElement("button"), f, r.approva ? "Categoria cambiata e spesa approvata." : "Categoria cambiata in " + r.nome + ".", () => carica());
+      };
       b.appendChild(h("div", { class: "list" }, el.map((x) =>
         h("div", { class: "row" },
-          h("span", { class: "m" },
+          h("button", { class: "m", style: "background:none;border:none;text-align:left;padding:0;color:inherit", "aria-label": "Cambia categoria di " + (x.desc || "questa spesa"), onclick: () => cambia(x) },
             h("span", { class: "tt", text: x.desc || "(senza descrizione)" }),
-            h("span", { class: "ss", text: dataBreve(x.data) + " \u00B7 " + euro(x.importo) + (x.cat_nome ? " \u00B7 " + x.cat_nome : "") })),
+            h("span", { class: "ss", text: dataBreve(x.data) + " \u00B7 " + euro(x.importo) + " \u00B7 " + (x.cat_nome || "senza categoria") + " \u203A" })),
           h("button", { class: "btn plain", "aria-label": "Approva " + (x.desc || ""), onclick: () => vai([x], "Approvare questa spesa?") }, "Approva")))));
       b.appendChild(h("div", { class: "btn-row" }, h("button", { class: "btn primary", onclick: () => vai(el, "Approvare " + el.length + " spese?") }, "Approva tutte (" + el.length + ")")));
     });
@@ -777,6 +810,34 @@ class AssistentePanel extends HTMLElement {
         }
       }, (e) => { clear(prop); prop.appendChild(this._msg(e.message, true)); });
     });
+    const trova = h("div", { class: "sec" });
+    const q = h("input", { class: "search", type: "search", placeholder: "Cerca spese (es. Esselunga) e cambia categoria", "aria-label": "Cerca spese da ricategorizzare" });
+    const esito = h("div");
+    const disegnaTrovate = (r) => {
+      clear(esito);
+      const el = (r && r.movimenti) || [];
+      if (!el.length) { esito.appendChild(this._msg("Nessuna spesa trovata negli ultimi " + ((r && r.giorni) || 120) + " giorni.")); return; }
+      const rec = async (voci, titolo) => {
+        const sc = await this._sceltaCategoria({ titolo, conferma: "Cambia", testo: "Scrivo la nuova categoria su Wallet, anche dove ce n'\u00E8 gi\u00E0 una.",
+          dettagli: voci.slice(0, 6).map((x) => (x.desc || "?") + " \u00B7 " + euro(x.importo) + (x.cat_nome ? " (ora: " + x.cat_nome + ")" : "")).concat(voci.length > 6 ? ["\u2026 e altre " + (voci.length - 6)] : []) });
+        if (sc) this._azione(document.createElement("button"), () => this.call("wallet_ricategorizza", { conferma: true, ids: voci.map((x) => x.id), categoryId: sc.cat }),
+          voci.length + (voci.length === 1 ? " spesa" : " spese") + " in " + sc.nome + ".", () => { carica(); this.call("wallet_cerca", { q: q.value.trim() }).then(disegnaTrovate, () => clear(esito)); });
+      };
+      esito.appendChild(h("div", { class: "kv", text: r.n + (r.n === 1 ? " spesa trovata" : " spese trovate") + (r.n > el.length ? " (mostro le pi\u00F9 recenti)" : "") + ". Tocca una riga per cambiarla da sola." }));
+      esito.appendChild(h("div", { class: "list" }, el.map((x) => h("button", { class: "row", "aria-label": "Cambia categoria di " + x.desc, onclick: () => rec([x], "Categoria della spesa") },
+        h("span", { class: "m" }, h("span", { class: "tt", text: x.desc || "(senza descrizione)" }),
+          h("span", { class: "ss", text: dataBreve(x.data) + " \u00B7 " + euro(x.importo) + " \u00B7 " + (x.cat_nome || "senza categoria") }))))));
+      esito.appendChild(h("div", { class: "btn-row" }, h("button", { class: "btn primary", onclick: () => rec(el, "Cambiare " + el.length + " spese?") }, "Cambia tutte (" + el.length + ")")));
+    };
+    let tq = null;
+    q.addEventListener("input", () => {
+      clearTimeout(tq);
+      const v = q.value.trim();
+      if (v.length < 2) { clear(esito); return; }
+      tq = setTimeout(() => { this.call("wallet_cerca", { q: v }).then(disegnaTrovate, (e) => { clear(esito); esito.appendChild(this._msg(e.message, true)); }); }, 500);
+    });
+    trova.appendChild(q);
+    trova.appendChild(esito);
     disegnaSeg();
     page.appendChild(this._head(null, "Wallet", true));
     page.appendChild(h("div", { class: "list" }, h("button", { class: "row", "aria-label": "Apri le bollette", onclick: () => this._apriDettaglio("bollette") },
@@ -787,6 +848,7 @@ class AssistentePanel extends HTMLElement {
     page.appendChild(corpo);
     page.appendChild(h("div", { class: "btn-row" }, cerca));
     page.appendChild(prop);
+    page.appendChild(trova);
     this._content.appendChild(page);
     carica();
   }

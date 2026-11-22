@@ -690,6 +690,50 @@ class TestMascheraEWalletCategorie(unittest.TestCase):
         self.assertEqual(patched, [{'id': 'R1', 'categoryId': 'C1'}])
 
 
+class TestRicategorizza(unittest.TestCase):
+    def _w(self):
+        a, _ = make()
+        patched = []
+
+        class FW:
+            def accounts(self):
+                return [{'id': 'B', 'name': 'CONTO BBVA', 'balance': {'currentBalance': 1}}]
+
+            def categories(self):
+                return [{'id': 'C1', 'name': 'Spesa'}, {'id': 'T', 'name': 'Transfer'}]
+
+            def records(self, dal, al, **f):
+                return [{'id': 'R1', 'accountId': 'B', 'recordDate': '2026-11-19T10:00:00Z', 'amount': {'value': -45.2},
+                         'counterParty': 'ESSELUNGA 123', 'category': {'id': 'C9', 'name': 'Shopping'}},
+                        {'id': 'R2', 'accountId': 'B', 'recordDate': '2026-11-18T10:00:00Z', 'amount': {'value': -9.0},
+                         'counterParty': 'Bar Roma'},
+                        {'id': 'R3', 'accountId': 'B', 'recordDate': '2026-11-17T10:00:00Z', 'amount': {'value': -1.0},
+                         'counterParty': 'Esselunga', 'transfer': {'type': 'paired'}}]
+
+            def set_categories(self, items):
+                patched.extend(items)
+                return {}
+        a.wallet = FW()
+        return a, patched
+
+    def test_cerca_e_elenco(self):
+        a, _ = self._w()
+        self.assertFalse(a.api('wallet_cerca', {'q': 'e'})['ok'])
+        r = a.api('wallet_cerca', {'q': 'esselunga'})['data']
+        self.assertEqual([x['id'] for x in r['movimenti']], ['R1'])  # il giroconto e' escluso
+        self.assertEqual(r['movimenti'][0]['cat_nome'], 'Shopping')
+        self.assertEqual([c['nome'] for c in a.api('wallet_categorie_elenco', {})['data']], ['Spesa'])
+
+    def test_cambia_categoria_gia_presente(self):
+        a, patched = self._w()
+        self.assertFalse(a.api('wallet_ricategorizza', {'ids': ['R1'], 'categoryId': 'C1'})['ok'])  # senza conferma
+        self.assertFalse(a.api('wallet_ricategorizza', {'conferma': True, 'ids': ['R1'], 'categoryId': 'T'})['ok'])  # Transfer no
+        self.assertEqual(patched, [])
+        r = a.api('wallet_ricategorizza', {'conferma': True, 'ids': ['R1', 'R2'], 'categoryId': 'C1'})['data']
+        self.assertEqual((r['cambiati'], r['categoria']), (2, 'Spesa'))
+        self.assertEqual(patched, [{'id': 'R1', 'categoryId': 'C1'}, {'id': 'R2', 'categoryId': 'C1'}])
+
+
 class TestCercaPosta(Base):
     def test_cerca_per_parole_in_oggetto_e_testo(self):
         r = self.a.cerca_posta('fattura energia')
