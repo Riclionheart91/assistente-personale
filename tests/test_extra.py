@@ -487,3 +487,21 @@ class TestQuandoConviene(unittest.TestCase):
     def test_penale_senza_scadenza(self):
         self.assertEqual(extra.quando_conviene(self.e(200), {'penale': 80}, self.OGGI)['consiglio'], 'cambia_ora')
         self.assertEqual(extra.quando_conviene(self.e(60), {'penale': 80}, self.OGGI)['consiglio'], 'aspetta')
+
+
+class TestDecisioni(unittest.TestCase):
+    def test_decisioni_raccoglie_bozze_bollette_e_rimbalzi(self):
+        a, _ = make()
+        d = a.api('decisioni', {})
+        self.assertTrue(d['ok'])
+        self.assertEqual(d['data']['totale'], 0)
+        for k in ('bozze', 'spese', 'bollette', 'rimbalzi'):
+            self.assertIn(k, d['data'])
+        # una bozza pronta compare con anteprima e senza testo intero lunghissimo
+        pid = a.db.q("INSERT INTO pratiche(titolo,azione,msg_key,account,stato,creata) VALUES('Preventivo','x','k1','outlook','da_fare','2026-11-20')")
+        a.db.q("INSERT INTO messaggi VALUES('k1','c','outlook','1','Rossi','rossi@x.it','Preventivo','2026-11-20','info','corpo','{}',?)", (pid,))
+        a.db.q("INSERT INTO bozze(pratica_id,testo,stato,creata) VALUES(?,?,?,?)", (pid, 'Ciao ' * 100, 'pronta', '2026-11-22'))
+        d = a.api('decisioni', {})['data']
+        self.assertEqual(len(d['bozze']), 1)
+        self.assertLessEqual(len(d['bozze'][0]['anteprima']), 160)
+        self.assertEqual(d['totale'], 1)

@@ -62,6 +62,7 @@ const ICONS = {
   impostazioni: ["M12 9a3 3 0 100 6 3 3 0 000-6z", "M19.4 15a1.7 1.7 0 00.3 1.8l.1.1a2 2 0 11-2.8 2.8l-.1-.1a1.7 1.7 0 00-1.8-.3 1.7 1.7 0 00-1 1.5V21a2 2 0 11-4 0v-.1a1.7 1.7 0 00-1.1-1.5 1.7 1.7 0 00-1.8.3l-.1.1a2 2 0 11-2.8-2.8l.1-.1a1.7 1.7 0 00.3-1.8 1.7 1.7 0 00-1.5-1H3a2 2 0 110-4h.1a1.7 1.7 0 001.5-1.1 1.7 1.7 0 00-.3-1.8l-.1-.1a2 2 0 112.8-2.8l.1.1a1.7 1.7 0 001.8.3H9a1.7 1.7 0 001-1.5V3a2 2 0 114 0v.1a1.7 1.7 0 001 1.5 1.7 1.7 0 001.8-.3l.1-.1a2 2 0 112.8 2.8l-.1.1a1.7 1.7 0 00-.3 1.8V9a1.7 1.7 0 001.5 1H21a2 2 0 110 4h-.1a1.7 1.7 0 00-1.5 1z"],
   indietro: ["M15 18l-6-6 6-6"],
   invia: ["M22 2L11 13", "M22 2l-7 20-4-9-9-4 20-7z"],
+  chiudi: ["M6 6l12 12", "M18 6L6 18"],
 };
 
 function icon(name, size) {
@@ -226,7 +227,24 @@ select{width:100%;box-sizing:border-box;padding:12px;border-radius:12px;border:n
 .ev:last-child{border-bottom:none}
 .ev .h{width:52px;flex:none;font-size:13px;color:var(--sub);padding-top:2px}
 .ev .m{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px;overflow-wrap:anywhere}
-.scroll>.chat{flex:1 1 auto;min-height:0;display:flex;flex-direction:column;overflow:hidden}
+.scroll>.chat,.sheet.chatsheet>.chat{flex:1 1 auto;min-height:0;display:flex;flex-direction:column;overflow:hidden}
+.sheet.chatsheet{height:88%;max-width:640px;padding:10px 0 0;gap:0;overflow:hidden}
+.sheet.chatsheet .grab{width:40px;height:5px;border-radius:3px;background:var(--tabsep);margin:0 auto 6px}
+.sheet.chatsheet .ch-h{display:flex;align-items:center;justify-content:space-between;padding:0 16px 4px}
+.cmdbar{flex:none;margin:0 12px 8px;min-height:48px;border-radius:24px;background:var(--card);border:1px solid var(--tabsep);display:flex;align-items:center;gap:10px;padding:0 8px 0 16px;color:var(--sub);font-size:15px;text-align:left;width:calc(100% - 24px)}
+.cmdbar .go{margin-left:auto;width:36px;height:36px;border-radius:18px;background:var(--accent);color:#fff;display:flex;align-items:center;justify-content:center;flex:none}
+.sugg{display:flex;gap:6px;padding:0 16px 8px;flex-wrap:wrap}
+.sugg .pill{min-height:36px;font-size:13px;flex:none}
+.dec{display:flex;flex-direction:column;gap:12px}
+.dec .q{font-size:14px;line-height:20px;background:var(--bg);border-radius:10px;padding:8px 10px;overflow-wrap:anywhere}
+@media (min-width:1000px){
+  .app{display:grid;grid-template-columns:220px minmax(0,1fr);grid-template-rows:minmax(0,1fr) auto;grid-template-areas:"nav main" "nav cmd"}
+  .app>.scroll{grid-area:main}.app>.cmdbar{grid-area:cmd;max-width:720px;justify-self:center}
+  .app>.tabbar{grid-area:nav;display:flex;flex-direction:column;justify-content:flex-start;gap:4px;border-top:none;border-right:1px solid var(--tabsep);padding:18px 12px}
+  .app>.tabbar .tab{flex-direction:row;justify-content:flex-start;gap:12px;padding:0 12px;font-size:15px;border-radius:10px}
+  .app>.tabbar .tab[aria-current="page"]{background:var(--tint-bg);color:var(--tint-fg)}
+  .page{max-width:880px}
+}
 .chat .log{flex:1;min-height:0;overflow-y:auto}
 .bubbles{max-width:720px;margin:0 auto;padding:16px;display:flex;flex-direction:column;gap:8px}
 .b{max-width:82%;padding:10px 14px;border-radius:18px;font-size:16px;line-height:22px;white-space:pre-wrap;overflow-wrap:anywhere}
@@ -358,7 +376,9 @@ class AssistentePanel extends HTMLElement {
     this._content = h("div", { class: "scroll", role: "main" });
     this._tabbar = h("nav", { class: "tabbar", "aria-label": "Schede" });
     this._overlay = h("div");
-    this._app = h("div", { class: "app" + (this._narrow ? " narrow" : "") }, this._content, this._tabbar, this._overlay);
+    this._cmdbar = h("button", { class: "cmdbar", "aria-label": "Chiedi all'assistente", onclick: () => this._apriChiedi() },
+      h("span", { text: "Chiedi o scrivi\u2026" }), h("span", { class: "go", "aria-hidden": "true" }, icon("chat", 18)));
+    this._app = h("div", { class: "app" + (this._narrow ? " narrow" : "") }, this._content, this._cmdbar, this._tabbar, this._overlay);
     root.appendChild(style);
     root.appendChild(this._app);
     this._drawTabs();
@@ -366,7 +386,7 @@ class AssistentePanel extends HTMLElement {
 
   _drawTabs() {
     clear(this._tabbar);
-    const voci = [["oggi", "Oggi"], ["posta", "Posta"], ["agenda", "Agenda"], ["wallet", "Wallet"], ["chat", "Chat"]];
+    const voci = [["oggi", "Oggi"], ["posta", "Posta"], ["wallet", "Soldi"], ["agenda", "Agenda"]];
     for (const [id, nome] of voci) {
       const attivo = !this._showSettings && !this._detailId && this._tab === id;
       this._tabbar.appendChild(h("button", {
@@ -377,6 +397,7 @@ class AssistentePanel extends HTMLElement {
   }
 
   _go(tab) {
+    if (tab === "chat") { this._apriChiedi(); return; }
     this._tab = tab;
     this._gen += 1;
     this._drawTabs();
@@ -391,7 +412,7 @@ class AssistentePanel extends HTMLElement {
     else if (tab === "posta") this._viewPosta();
     else if (tab === "agenda") this._viewAgenda();
     else if (tab === "wallet") this._viewWallet();
-    else this._viewChat();
+    else this._viewOggi();
   }
 
   _apriDettaglio(id) { this._detailId = id; this._showSettings = false; this._go(this._tab); }
@@ -493,10 +514,9 @@ class AssistentePanel extends HTMLElement {
         if (t.briefing && (t.briefing.text || t.briefing.title)) {
           b.appendChild(h("section", { class: "card" }, h("div", { class: "lbl", text: t.briefing.title || "Briefing" }), h("p", { text: t.briefing.text || "" })));
         }
-        if (t.bozze_pronte) {
-          b.appendChild(h("button", { class: "btn", onclick: () => { this._filtro = "vedere"; this._go("posta"); } },
-            t.bozze_pronte === 1 ? "C'è 1 bozza da confermare" : "Ci sono " + t.bozze_pronte + " bozze da confermare"));
-        }
+        const coda = h("div", { class: "dec" });
+        b.appendChild(coda);
+        this._decisioni(coda);
         const urgenti = t.urgenti || [];
         const scadenze = t.scadenze || [];
         b.appendChild(h("section", { class: "sec" },
@@ -507,6 +527,45 @@ class AssistentePanel extends HTMLElement {
             h("div", { class: "list" }, scadenze.map((c) => this._riga(c, () => this._apriDettaglio(c.id))))));
         }
       }, "oggi");
+  }
+
+  /* Tutto cio' che aspetta una tua decisione, con il tocco giusto su ogni voce. */
+  _decisioni(box) {
+    const gen = this._gen;
+    this.call("decisioni").then((d) => {
+      if (gen !== this._gen || !d) return;
+      clear(box);
+      const voci = [];
+      for (const bz of (d.bozze || [])) {
+        const invia = h("button", { class: "btn primary" }, "Invia");
+        invia.addEventListener("click", async () => {
+          const si = await this._conferma({ titolo: "Inviare la risposta?", conferma: "Invia", testo: "La mando cos\u00EC com'\u00E8.", dettagli: [bz.titolo, bz.anteprima] });
+          if (si) this._azione(invia, () => this.call("bozza", { id: bz.id, azione: "send" }), "Risposta inviata.", () => this._go(this._tab));
+        });
+        voci.push(h("section", { class: "card" }, h("div", { class: "lbl", text: "Bozza pronta" + (bz.tipo ? " \u00B7 " + bz.tipo : "") }),
+          h("div", { class: "tt", text: bz.titolo || "Risposta" }), h("div", { class: "q", text: bz.anteprima }),
+          h("div", { class: "btn-row" }, invia, h("button", { class: "btn plain", onclick: () => this._apriDettaglio(bz.pratica_id) }, "Cambia"))));
+      }
+      if (d.spese && d.spese.n) {
+        const prime = (d.spese.prime || []).map((x) => (x.desc || "Spesa") + " " + euro(x.importo));
+        voci.push(h("section", { class: "card" }, h("div", { class: "lbl", text: "Wallet \u00B7 " + d.spese.n + (d.spese.n === 1 ? " spesa da verificare" : " spese da verificare") }),
+          prime.length ? h("div", { class: "tt", text: prime.join(" \u00B7 ") }) : null,
+          h("div", { class: "btn-row" }, h("button", { class: "btn primary", onclick: () => this._go("wallet") }, "Controlla"))));
+      }
+      for (const bo of (d.bollette || [])) {
+        voci.push(h("section", { class: "card" }, h("div", { class: "lbl", text: "Bolletta" }), h("div", { class: "tt", text: bo.titolo }),
+          h("div", { class: "kv", text: bo.testo }),
+          h("div", { class: "btn-row" }, h("button", { class: "btn primary", onclick: () => this._apriDettaglio("bollette") }, "Vedi"))));
+      }
+      for (const rb of (d.rimbalzi || [])) {
+        voci.push(h("section", { class: "card" }, h("div", { class: "lbl", text: "Mail non consegnata" }),
+          h("div", { class: "tt", text: rb.destinatario ? "A " + rb.destinatario : "Una mail" }), h("div", { class: "kv", text: rb.motivo }),
+          h("div", { class: "btn-row" }, h("button", { class: "btn plain", onclick: () => { this._filtro = "vedere"; this._go("posta"); } }, "Apri la Posta"))));
+      }
+      if (!voci.length) return;
+      box.appendChild(h("div", { class: "sec-h" }, h("h2", { text: "Da decidere" }), h("span", { class: "badge tint", text: String(voci.length) })));
+      for (const v of voci) box.appendChild(v);
+    }).catch(() => {});
   }
 
   /* -- Posta ------------------------------------------------------------ */
@@ -554,6 +613,14 @@ class AssistentePanel extends HTMLElement {
             if (si) this._azione(tutte, () => this.call("mail_cestina", { keys: el.map((x) => x.key), conferma: true }), "Mail nel cestino.", carica);
           });
           b.appendChild(h("div", { class: "btn-row" }, tutte));
+        }
+        if (this._filtro === "vedere") {
+          const gruppi = [["Tocca a te", (x) => x.semaforo !== "attesa" && !x.rimbalzo], ["Aspetti una risposta", (x) => x.semaforo === "attesa" && !x.rimbalzo], ["Non consegnate", (x) => !!x.rimbalzo]];
+          for (const [titolo, f] of gruppi) {
+            const g = el.filter(f);
+            if (g.length) b.appendChild(h("section", { class: "sec" }, h("div", { class: "eyebrow", text: titolo }), h("div", { class: "list" }, g.map(rigaMail))));
+          }
+          return;
         }
         b.appendChild(h("div", { class: "list" }, el.map(rigaMail)));
       }, this._q ? null : "posta_" + this._filtro);
@@ -1107,7 +1174,9 @@ class AssistentePanel extends HTMLElement {
   }
 
   /* -- Chat ------------------------------------------------------------- */
-  _viewChat() {
+  _apriChiedi() {
+    const chiudi = () => { vivo = false; clear(this._overlay); };
+    let vivo = true;
     const log = h("div", { class: "log", role: "log", "aria-live": "polite" });
     const bolle = h("div", { class: "bubbles" });
     log.appendChild(bolle);
@@ -1115,14 +1184,15 @@ class AssistentePanel extends HTMLElement {
     const invia = h("button", { class: "btn primary", "aria-label": "Invia il messaggio" }, icon("invia", 20));
     invia.style.width = "52px";
     const disegna = () => {
+      if (!vivo) return;
       clear(bolle);
-      if (!this._chat.length) bolle.appendChild(this._msg("Chiedimi cosa hai in sospeso, di spostare un appuntamento o di ricordarti qualcosa."));
+      if (!this._chat.length) bolle.appendChild(this._msg("Chiedimi cosa hai in sospeso, cosa ti ha scritto qualcuno, di spostare un appuntamento o di ricordarti qualcosa. Per scrivere e inviare chiedo sempre conferma."));
       for (const m of this._chat) bolle.appendChild(h("div", { class: "b " + (m.da === "io" ? "me" : "ai"), text: m.testo, role: m.errore ? "alert" : null }));
-      if (this._scrivendo) bolle.appendChild(h("div", { class: "b ai", role: "status", text: "Sta scrivendo…" }));
+      if (this._scrivendo) bolle.appendChild(h("div", { class: "b ai", role: "status", text: "Sta scrivendo\u2026" }));
       log.scrollTop = log.scrollHeight;
     };
-    const manda = async () => {
-      const t = campo.value.trim();
+    const manda = async (testo) => {
+      const t = (testo || campo.value).trim();
       if (!t || this._scrivendo) return;
       campo.value = "";
       this._chat.push({ da: "io", testo: t });
@@ -1131,19 +1201,24 @@ class AssistentePanel extends HTMLElement {
       disegna();
       try {
         const r = await this.call("chat", { text: t });
-        const parlato = r && r.testo;
-        this._chat.push({ da: "ai", testo: parlato || "Non ho una risposta per questo." });
+        this._chat.push({ da: "ai", testo: (r && r.testo) || "Non ho una risposta per questo." });
       } catch (e) {
         this._chat.push({ da: "ai", errore: true, testo: "Non riesco a rispondere adesso. Riprova tra un attimo." });
       }
       this._scrivendo = false;
       invia.disabled = false;
-      if (this._tab === "chat" && !this._detailId && !this._showSettings) disegna();
+      disegna();
     };
-    invia.addEventListener("click", manda);
+    invia.addEventListener("click", () => manda());
     campo.addEventListener("keydown", (ev) => { if (ev.key === "Enter" && !ev.shiftKey) { ev.preventDefault(); manda(); } });
-    this._content.appendChild(h("div", { class: "chat" },
-      h("div", { class: "page", style: null }, this._head(null, "Chat", true)), log, h("div", { class: "composer" }, campo, invia)));
+    const sugg = h("div", { class: "sugg" }, ["Cosa ho in sospeso", "Spese del mese", "Bollette da pagare", "Cosa c'\u00E8 domani"].map((t) =>
+      h("button", { class: "pill", onclick: () => manda(t) }, t)));
+    const foglio = h("div", { class: "sheet chatsheet", role: "dialog", "aria-modal": "true", "aria-label": "Chiedi all'assistente" },
+      h("div", { class: "grab", "aria-hidden": "true" }),
+      h("div", { class: "ch-h" }, h("h2", { text: "Chiedi" }), h("button", { class: "icon-btn", "aria-label": "Chiudi", onclick: chiudi }, icon("chiudi", 20))),
+      h("div", { class: "chat" }, log, sugg, h("div", { class: "composer" }, campo, invia)));
+    clear(this._overlay);
+    this._overlay.appendChild(h("div", { class: "modal", onclick: (ev) => { if (ev.target === ev.currentTarget) chiudi(); } }, foglio));
     disegna();
   }
 

@@ -55,6 +55,9 @@ const card = { id: 1, titolo: "Bolletta", mittente: "Ente", ricevuta: "2026-11-1
 const REGOLA = { id: 3, testo: "le fatture di Dolomiti vanno in Bollette", descrizione: "Quando il mittente contiene Dolomiti: la sposterei in Bollette.", attiva: true, auto: false, puo_spostare: true,
   struttura: { condizioni: { mittente_contiene: "Dolomiti" }, azione: { sposta_in: "Bollette" } } };
 function risp(cmd, args) {
+  if (cmd === "decisioni") return { bozze: [{ id: 5, pratica_id: 1, titolo: "Preventivo cucina", to: "rossi@esempio.it", anteprima: "Buongiorno, confermo il preventivo.", tipo: "conferma" }],
+    spese: { n: 2, prime: [{ desc: "Foorban", importo: -5.6, cat_nome: "Ristoranti" }] }, bollette: [], rimbalzi: [], totale: 2 };
+  if (cmd === "chat") return { testo: "Ok." };
   if (cmd === "settings_get") return { auto_move: false, bozze: true };
   if (cmd === "regole") return [REGOLA];
   if (cmd === "regola_proponi") return { testo: args.testo, struttura: REGOLA.struttura, descrizione: REGOLA.descrizione, corrispondenti: 4, esempi: ["Fattura 1"], puo_spostare: true };
@@ -131,7 +134,7 @@ function risp(cmd, args) {
 {
   const { el, sent } = nuovo();
   await tick(30);
-  all(el.shadowRoot, (n) => n.tag === "button" && n.attrs["aria-label"] === "Wallet")[0].click(); await tick(40);
+  all(el.shadowRoot, (n) => n.tag === "button" && n.attrs["aria-label"] === "Soldi")[0].click(); await tick(40);
   assert.ok(sent.some((s) => s.cmd === "wallet_scheda") && sent.some((s) => s.cmd === "wallet_verifica"));
   assert.ok(el.shadowRoot.textContent.includes("Foorban"), "mostra la spesa da verificare");
   byText(el.shadowRoot, "Approva tutte (1)")[0].click(); await tick(10);
@@ -145,7 +148,7 @@ function risp(cmd, args) {
 {
   const { el, sent } = nuovo();
   await tick(30);
-  all(el.shadowRoot, (n) => n.tag === "button" && n.attrs["aria-label"] === "Wallet")[0].click(); await tick(30);
+  all(el.shadowRoot, (n) => n.tag === "button" && n.attrs["aria-label"] === "Soldi")[0].click(); await tick(30);
   all(el.shadowRoot, (n) => n.tag === "button" && n.attrs["aria-label"] === "Apri le bollette")[0].click(); await tick(40);
   assert.ok(sent.some((s) => s.cmd === "bollette"));
   assert.ok(el.shadowRoot.textContent.includes("Enel"), "mostra la bolletta");
@@ -199,7 +202,7 @@ function risp(cmd, args) {
 {
   const { el, sent } = nuovo();
   await tick(30);
-  all(el.shadowRoot, (n) => n.tag === "button" && n.attrs["aria-label"] === "Wallet")[0].click(); await tick(30);
+  all(el.shadowRoot, (n) => n.tag === "button" && n.attrs["aria-label"] === "Soldi")[0].click(); await tick(30);
   all(el.shadowRoot, (n) => n.tag === "button" && n.attrs["aria-label"] === "Apri le bollette")[0].click(); await tick(40);
   assert.ok(el.shadowRoot.textContent.includes("Più alta del solito"), "badge anomalia nella lista");
   assert.ok(el.shadowRoot.textContent.includes("Offerta X"), "avviso di risparmio");
@@ -279,7 +282,7 @@ function risp(cmd, args) {
 {
   const { el, sent } = nuovo();
   await tick(30);
-  all(el.shadowRoot, (n) => n.tag === "button" && n.attrs["aria-label"] === "Wallet")[0].click(); await tick(30);
+  all(el.shadowRoot, (n) => n.tag === "button" && n.attrs["aria-label"] === "Soldi")[0].click(); await tick(30);
   all(el.shadowRoot, (n) => n.tag === "button" && n.attrs["aria-label"] === "Apri le bollette")[0].click(); await tick(40);
   assert.ok(el.shadowRoot.textContent.includes("Il mio contratto"), "scheda del contratto");
   byText(el.shadowRoot, "Salva il contratto")[0].click(); await tick(10);
@@ -288,5 +291,26 @@ function risp(cmd, args) {
   conf[conf.length - 1].click(); await tick(30);
   const c = sent.find((s) => s.cmd === "contratto_salva");
   assert.ok(c && c.args.conferma === true);
+}
+// 13. Nuovo layout: 4 schede, barra Chiedi sempre visibile, coda "Da decidere" in Oggi
+{
+  const { el, sent } = nuovo();
+  await tick(40);
+  const nomi = all(el.shadowRoot, (n) => n.tag === "button").map((n) => n.attrs["aria-label"]);
+  for (const t of ["Oggi", "Posta", "Soldi", "Agenda"]) assert.ok(nomi.includes(t), "scheda " + t);
+  assert.ok(!nomi.includes("Chat") && !nomi.includes("Wallet"), "niente piu' scheda Chat ne' Wallet");
+  assert.ok(sent.some((x) => x.cmd === "decisioni"), "Oggi chiede le decisioni");
+  assert.ok(el.shadowRoot.textContent.includes("Da decidere"), "coda di decisioni");
+  assert.ok(el.shadowRoot.textContent.includes("Preventivo cucina"), "bozza nella coda");
+  const inviaBozza = byText(el.shadowRoot, "Invia")[0];
+  inviaBozza.click(); await tick(10);
+  assert.ok(!sent.some((x) => x.cmd === "bozza"), "nessun invio prima della conferma");
+  byText(el.shadowRoot, "Annulla")[0].click(); await tick(10);
+  assert.ok(!sent.some((x) => x.cmd === "bozza"), "annullato: nessun invio");
+  all(el.shadowRoot, (n) => n.tag === "button" && n.attrs["aria-label"] === "Chiedi all'assistente")[0].click(); await tick(10);
+  assert.ok(all(el.shadowRoot, (n) => n.attrs && n.attrs.role === "dialog" && n.attrs["aria-label"] === "Chiedi all'assistente").length, "si apre il pannello Chiedi");
+  byText(el.shadowRoot, "Spese del mese")[0].click(); await tick(30);
+  const ch = sent.find((x) => x.cmd === "chat");
+  assert.ok(ch && ch.args.text === "Spese del mese", "il suggerimento parte come messaggio");
 }
 console.log("panel_smoke: ok");

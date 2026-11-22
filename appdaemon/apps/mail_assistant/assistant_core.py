@@ -1969,6 +1969,47 @@ class Assistant:
         st['ia_attiva'] = bool((self.flags or {}).get('ia_attiva') and self.setting('usa_ia'))
         return self._ok(st)
 
+    def _api_decisioni(self, args):
+        """Tutto cio' che aspetta una tua decisione, in un posto solo (schermata Oggi)."""
+        out = {'bozze': [], 'spese': {'n': 0, 'prime': []}, 'bollette': [], 'rimbalzi': []}
+        for b in self.pending_drafts(5):
+            d = self._bozza_dict(b) if 'pratica_id' in b and 'to' not in b else dict(b)
+            out['bozze'].append({'id': d['id'], 'pratica_id': d.get('pratica_id'), 'titolo': d.get('titolo', ''),
+                                 'to': d.get('to', ''), 'anteprima': re.sub(r'\s+', ' ', d.get('testo') or '')[:160],
+                                 'tipo': d.get('tipo', '')})
+        if self._wallet_ok():
+            try:
+                v = self.wallet_da_verificare()
+                out['spese'] = {'n': len(v), 'prime': [{'desc': x['desc'], 'importo': x['importo'], 'cat_nome': x['cat_nome']}
+                                                       for x in v[:2]]}
+            except Exception as e:
+                self.log('decisioni wallet: %s' % type(e).__name__)
+        try:
+            righe = self._bollette_righe()
+            oggi = self.now().date()
+            for r in righe:
+                if r['stato'] == 'ignorata' or (r.get('ricevuta') or '')[:10] < (oggi - timedelta(days=45)).isoformat():
+                    continue
+                for a in extra.anomalie_bolletta(r, righe):
+                    if a['gravita'] != 'info':
+                        out['bollette'].append({'id': r['id'], 'titolo': '%s %s' % (r['fornitore'], r['tipo']), 'testo': a['titolo']})
+                        break
+        except Exception as e:
+            self.log('decisioni bollette: %s' % type(e).__name__)
+        for m in self.db.all("SELECT key, meta FROM messaggi WHERE categoria='rimbalzo' ORDER BY ricevuto DESC LIMIT 10"):
+            try:
+                mt = json.loads(m['meta'])
+            except ValueError:
+                continue
+            if mt.get('citato') and mt.get('visto'):
+                continue
+            rb = mt.get('rimbalzo') or {}
+            out['rimbalzi'].append({'key': m['key'], 'destinatario': rb.get('destinatario') or '', 'motivo': rb.get('motivo') or ''})
+            if len(out['rimbalzi']) >= 3:
+                break
+        out['totale'] = len(out['bozze']) + (1 if out['spese']['n'] else 0) + len(out['bollette']) + len(out['rimbalzi'])
+        return self._ok(out)
+
     def _api_home(self, args):
         """Schermata Oggi in una sola richiesta: briefing e stato dei servizi."""
         return self._ok({'today': self._api_today(args)['data'], 'status': self._api_status(args)['data']})
