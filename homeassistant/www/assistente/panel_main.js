@@ -836,6 +836,7 @@ class AssistentePanel extends HTMLElement {
     if (c.importo !== null && c.importo !== undefined && c.importo !== "") chips.appendChild(h("span", { class: "badge", text: euro(c.importo) }));
     if (c.priorita) chips.appendChild(h("span", { class: "badge", text: "Priorità " + c.priorita }));
     if (c.richiede_risposta) chips.appendChild(h("span", { class: "badge tint", text: "Chiede una risposta" }));
+    for (const rg of (c.regole || [])) chips.appendChild(h("span", { class: "badge tint", text: rg }));
     if (chips.firstChild) b.appendChild(chips);
     if (c.azione) b.appendChild(h("div", { class: "card" }, h("div", { class: "lbl", text: "Cosa serve" }), h("p", { text: c.azione })));
 
@@ -1058,6 +1059,77 @@ class AssistentePanel extends HTMLElement {
       ([s, serv], b) => this._disegnaImpostazioni(s || {}, serv, b));
   }
 
+  /* Regole scritte in italiano: propongono; spostano da sole solo se accendi "Automatica". */
+  _sezioneRegole(b) {
+    const sec = h("section", { class: "sec" }, h("div", { class: "eyebrow", text: "Le mie regole" }));
+    const campo = h("textarea", { class: "field", rows: "2", placeholder: "Es. le fatture di Dolomiti Energia vanno nella cartella Bollette", "aria-label": "Scrivi una regola" });
+    const anteprima = h("div", { class: "list" });
+    const elenco = h("div", { class: "list" });
+    const vai = h("button", { class: "btn primary" }, "Vedi anteprima");
+    sec.appendChild(h("div", { class: "note", text: "Una regola cambia priorità, categoria o scadenza e ti propone la cartella. Non invia e non cancella mai niente. Sposta da sola solo se accendi Automatica." }));
+    sec.appendChild(campo);
+    sec.appendChild(h("div", { class: "btn-row" }, vai));
+    sec.appendChild(anteprima);
+    sec.appendChild(elenco);
+    b.appendChild(sec);
+    const disegnaElenco = (regole) => {
+      clear(elenco);
+      if (!regole || !regole.length) { elenco.appendChild(this._msg("Non hai ancora regole.")); return; }
+      for (const r of regole) {
+        const interruttore = (nome, attivo, on) => {
+          const sw = h("button", { class: "sw", role: "switch", "aria-checked": attivo ? "true" : "false", "aria-label": nome + ": " + r.testo });
+          sw.addEventListener("click", async () => {
+            const nuovo = sw.getAttribute("aria-checked") !== "true";
+            if (nuovo) {
+              const si = await this._conferma({ titolo: nome === "Automatica" ? "Attivare lo spostamento automatico?" : "Attivare la regola?", conferma: "Attiva", pericolo: false,
+                testo: nome === "Automatica" ? "Da ora sposto da sola in «" + ((r.struttura && r.struttura.azione && r.struttura.azione.sposta_in) || "") + "» le nuove mail che corrispondono. Non cancello niente e le ritrovi su Outlook."
+                  : "Da ora applico la regola alle nuove mail, senza spostare niente da sola." });
+              if (!si) return;
+            }
+            sw.disabled = true;
+            try {
+              const d = await this.call("regola_attiva", Object.assign({ id: r.id, conferma: true }, on(nuovo)));
+              disegnaElenco(d && d.regole);
+            } catch (e) { this._toast(e.message); sw.disabled = false; }
+          });
+          return h("div", { class: "sw-row" }, h("div", { class: "m" }, h("div", { class: "tt", text: nome })), sw);
+        };
+        const el = h("button", { class: "btn plain" }, "Elimina");
+        el.addEventListener("click", async () => {
+          const si = await this._conferma({ titolo: "Eliminare la regola?", conferma: "Elimina", pericolo: true, testo: "Elimino solo la regola. Le mail restano dove sono." });
+          if (si) this._azione(el, () => this.call("regola_elimina", { id: r.id, conferma: true }).then((d) => disegnaElenco(d && d.regole)), "Regola eliminata.");
+        });
+        const righe = [h("div", { class: "sw-row", style: "flex-direction:column;align-items:stretch" },
+          h("div", { class: "m" }, h("div", { class: "tt", text: r.testo }), h("div", { class: "ss", text: r.descrizione || "" })))];
+        righe.push(interruttore("Attiva", r.attiva, (v) => ({ attiva: v })));
+        if (r.puo_spostare) righe.push(interruttore("Automatica", r.auto, (v) => ({ auto: v })));
+        righe.push(h("div", { class: "btn-row" }, el));
+        for (const x of righe) elenco.appendChild(x);
+      }
+    };
+    vai.addEventListener("click", () => {
+      const testo = (campo.value || "").trim();
+      if (testo.length < 6) { this._toast("Scrivi la regola in una frase."); return; }
+      clear(anteprima);
+      vai.disabled = true;
+      this.call("regola_proponi", { testo }).then((d) => {
+        vai.disabled = false;
+        const n = d.corrispondenti || 0;
+        const salva = h("button", { class: "btn primary" }, "Salva la regola");
+        salva.addEventListener("click", async () => {
+          const si = await this._conferma({ titolo: "Salvare la regola?", conferma: "Salva", pericolo: false, testo: d.descrizione + " Resta una proposta: non sposta niente da sola." });
+          if (!si) return;
+          this._azione(salva, () => this.call("regola_salva", { testo: d.testo, struttura: d.struttura, conferma: true }).then((x) => { disegnaElenco(x && x.regole); clear(anteprima); campo.value = ""; }), "Regola salvata.");
+        });
+        anteprima.appendChild(h("div", { class: "sw-row", style: "flex-direction:column;align-items:stretch" },
+          h("div", { class: "m" }, h("div", { class: "tt", text: d.descrizione }),
+            h("div", { class: "ss", text: n ? "Si applicherebbe a " + n + (n === 1 ? " mail già letta" : " mail già lette") + (d.esempi && d.esempi.length ? ": " + d.esempi.join(" · ") : "") : "Non corrisponde a nessuna mail già letta." })),
+          h("div", { class: "btn-row" }, salva)));
+      }, (e) => { vai.disabled = false; anteprima.appendChild(this._msg(e.message, true)); });
+    });
+    this.call("regole").then((r) => disegnaElenco(r), (e) => { clear(elenco); elenco.appendChild(this._msg(e.message, true)); });
+  }
+
   /* Stile di scrittura imparato dalla posta inviata (tutto sul Raspberry). */
   _sezioneStile(b) {
     const sec = h("section", { class: "sec" }, h("div", { class: "eyebrow", text: "Stile di scrittura" }));
@@ -1196,6 +1268,7 @@ class AssistentePanel extends HTMLElement {
       b.appendChild(h("section", { class: "sec" }, h("div", { class: "eyebrow", text: titolo }), lista));
       if (titolo === "Posta") b.appendChild(att);
     }
+    this._sezioneRegole(b);
     this._sezioneStile(b);
     this._sezioneStorico(b);
     const coll = h("div", { class: "list" });

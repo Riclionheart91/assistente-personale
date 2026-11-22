@@ -52,7 +52,15 @@ function nuovo({ rispondi = true, timeout } = {}) {
   return { el, sent, hass };
 }
 const card = { id: 1, titolo: "Bolletta", mittente: "Ente", ricevuta: "2026-11-10", scadenza: "2026-12-07", priorita: "alta" };
-function risp(cmd) {
+const REGOLA = { id: 3, testo: "le fatture di Dolomiti vanno in Bollette", descrizione: "Quando il mittente contiene Dolomiti: la sposterei in Bollette.", attiva: true, auto: false, puo_spostare: true,
+  struttura: { condizioni: { mittente_contiene: "Dolomiti" }, azione: { sposta_in: "Bollette" } } };
+function risp(cmd, args) {
+  if (cmd === "settings_get") return { auto_move: false, bozze: true };
+  if (cmd === "regole") return [REGOLA];
+  if (cmd === "regola_proponi") return { testo: args.testo, struttura: REGOLA.struttura, descrizione: REGOLA.descrizione, corrispondenti: 4, esempi: ["Fattura 1"], puo_spostare: true };
+  if (cmd === "regola_salva") return { id: 4, regole: [REGOLA, Object.assign({}, REGOLA, { id: 4 })] };
+  if (cmd === "regola_attiva") return { regole: [Object.assign({}, REGOLA, { auto: args.auto === true, attiva: args.attiva !== false })] };
+  if (cmd === "regola_elimina") return { regole: [] };
   if (cmd === "home") return { today: { data: "2026-11-18", urgenti: [card], scadenze: [], briefing: null }, status: { outlook_collegato: true } };
   if (cmd === "pratiche") return [card];
   if (cmd === "wallet_scheda") return { mese: "2026-10", spese: { dal: "2026-10-27", al: "2026-11-26", totale: 120, n: 3, categorie: [{ nome: "Groceries", importo: 120 }] },
@@ -134,5 +142,46 @@ function risp(cmd) {
   conf[conf.length - 1].click(); await tick(30);
   const a = sent.find((s) => s.cmd === "bolletta_archivia");
   assert.ok(a && a.args.conferma === true && a.args.id === 7);
+}
+// 6. Regole: anteprima senza salvare; salva/attiva/automatica/elimina solo dopo la conferma
+{
+  const { el, sent } = nuovo();
+  await tick(30);
+  all(el.shadowRoot, (n) => n.tag === "button" && n.attrs["aria-label"] === "Impostazioni")[0].click(); await tick(40);
+  assert.ok(sent.some((s) => s.cmd === "regole"));
+  assert.ok(el.shadowRoot.textContent.includes("Le mie regole"));
+  assert.ok(el.shadowRoot.textContent.includes("le fatture di Dolomiti vanno in Bollette"), "elenca la regola");
+  const campo = all(el.shadowRoot, (n) => n.attrs["aria-label"] === "Scrivi una regola")[0];
+  campo.value = "le fatture di Dolomiti Energia vanno nella cartella Bollette";
+  byText(el.shadowRoot, "Vedi anteprima")[0].click(); await tick(30);
+  const pr = sent.find((s) => s.cmd === "regola_proponi");
+  assert.ok(pr && pr.args.testo.includes("Dolomiti"));
+  assert.ok(el.shadowRoot.textContent.includes("Si applicherebbe a 4 mail già lette"));
+  assert.ok(!sent.some((s) => s.cmd === "regola_salva"), "anteprima non salva");
+  const ultimo = (t) => { const l = all(el.shadowRoot, (n) => n.tag === "button" && n.textContent === t); return l[l.length - 1]; };
+  byText(el.shadowRoot, "Salva la regola")[0].click(); await tick(10);
+  assert.ok(!sent.some((s) => s.cmd === "regola_salva"), "nessun salvataggio prima della conferma");
+  ultimo("Annulla").click(); await tick(10);
+  assert.ok(!sent.some((s) => s.cmd === "regola_salva"));
+  byText(el.shadowRoot, "Salva la regola")[0].click(); await tick(10);
+  ultimo("Salva").click(); await tick(30);
+  const sv = sent.find((s) => s.cmd === "regola_salva");
+  assert.ok(sv && sv.args.conferma === true && sv.args.struttura.azione.sposta_in === "Bollette");
+  // automatica: nessuna chiamata finche' non confermi
+  const sw = all(el.shadowRoot, (n) => n.tag === "button" && (n.attrs["aria-label"] || "").startsWith("Automatica"))[0];
+  sw.click(); await tick(10);
+  assert.ok(!sent.some((s) => s.cmd === "regola_attiva"), "automatica: nessuna chiamata prima della conferma");
+  ultimo("Annulla").click(); await tick(10);
+  assert.ok(!sent.some((s) => s.cmd === "regola_attiva"));
+  all(el.shadowRoot, (n) => n.tag === "button" && (n.attrs["aria-label"] || "").startsWith("Automatica"))[0].click(); await tick(10);
+  ultimo("Attiva").click(); await tick(30);
+  const at = sent.find((s) => s.cmd === "regola_attiva");
+  assert.ok(at && at.args.auto === true && at.args.conferma === true && at.args.id === 3);
+  // elimina
+  byText(el.shadowRoot, "Elimina")[0].click(); await tick(10);
+  assert.ok(!sent.some((s) => s.cmd === "regola_elimina"), "nessuna eliminazione prima della conferma");
+  ultimo("Elimina").click(); await tick(30);
+  const el_ = sent.find((s) => s.cmd === "regola_elimina");
+  assert.ok(el_ && el_.args.conferma === true && el_.args.id === 3);
 }
 console.log("panel_smoke: ok");

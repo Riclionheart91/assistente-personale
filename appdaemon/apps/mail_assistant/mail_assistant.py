@@ -308,7 +308,7 @@ class MailAssistant(hass.Hass):
     # comandi di sola lettura: niente aggiornamento del sensore in Home Assistant
     READ_CMDS = frozenset(("status", "today", "home", "pratiche", "pratica", "mail", "mail_dettaglio", "riassunto",
                            "settings_get", "servizio_stato", "ha_agenda", "wallet", "bollette", "bollette_confronta", "stile_stato", "wallet_scheda", "wallet_verifica", "wallet_categorie", "splitwise",
-                           "sposta_proponi", "storico_stato"))
+                           "sposta_proponi", "storico_stato", "regole", "regola_proponi"))
 
     def run_cmd(self, cmd, args):
         """Esegue un comando del pannello (da evento HA o da richiesta HTTP). Ritorna {ok,data,error}."""
@@ -428,6 +428,8 @@ class MailAssistant(hass.Hass):
             return self._chat_bollette()
         if tipo == "scrivi":
             return self._chat_scrivi(it.get("dest", ""), it.get("argomento", ""))
+        if tipo == "regola":
+            return self._chat_regola(it.get("testo") or text)
         if tipo == "riassumi":
             return self._chat_riassumi(it.get("q"))
         if tipo == "chiudi":
@@ -741,6 +743,7 @@ class MailAssistant(hass.Hass):
             "promemoria (titolo, data, ora HH:MM), evento (titolo, data, ora), sospeso, chiudi (q), "
             "bozza (q = risposta a una mail GIA' ricevuta), scrivi (dest = a chi, argomento = di cosa: mail NUOVA a qualcuno, anche per novità o solleciti), "
             "categorizza (movimenti Wallet senza categoria da proporre), "
+            "regola (testo = la frase con cui Riccardo detta una regola permanente sulla posta, es. «le mail di X sono sempre urgenti», «ignora le newsletter di Y»), "
             "risposta (testo = risposta finale breve in italiano, informale, senza emoji, costruita sui risultati degli strumenti).\n"
             "Scegli dal significato della frase, non dalle singole parole. Per domande sui dati (\"cosa mi ha scritto…\", \"quanto…\", "
             "\"quando…\") usa prima uno strumento e poi risposta. Basati solo sui dati visti; non puoi controllare la casa. Non inventare.\n"
@@ -792,6 +795,8 @@ class MailAssistant(hass.Hass):
             return {"tipo": "scrivi", "dest": str(j["dest"])[:60], "argomento": str(j.get("argomento") or "")[:300]}
         if az in ("riassumi", "chiudi", "bozza"):
             return {"tipo": az, "q": str(j.get("q") or "")[:60]}
+        if az == "regola" and j.get("testo"):
+            return {"tipo": "regola", "testo": str(j["testo"])[:300]}
         if az == "risposta" and j.get("testo"):
             return {"tipo": "risposta", "testo": str(j["testo"])}
         return None
@@ -827,6 +832,18 @@ class MailAssistant(hass.Hass):
         return "Aggiungo «%s» al calendario%s? Rispondi sì per confermare." % (
             titolo, self._quando(it["data"], it["ora"]) or " (tutto il giorno)")
 
+    def _chat_regola(self, testo):
+        r = self.assistant.api("regola_proponi", {"testo": testo})
+        if not r.get("ok"):
+            return r.get("error") or "Non sono riuscito a capire la regola."
+        d = r["data"]
+        self.db.kv_set("chat_pending", json.dumps({"tipo": "regola", "testo": d["testo"], "struttura": d["struttura"]}))
+        n = d.get("corrispondenti", 0)
+        quante = "non corrisponde a nessuna mail già letta" if not n else (
+            "si applicherebbe a 1 mail già letta" if n == 1 else "si applicherebbe a %d mail già lette" % n)
+        return "%s Questa regola %s. Resta una proposta: non sposta, non archivia, non invia e non cancella niente da sola. Rispondi sì per salvarla." % (
+            d["descrizione"], quante)
+
     def _chat_conferma(self, invio=False):
         p = self._pending()
         if not p:
@@ -836,6 +853,12 @@ class MailAssistant(hass.Hass):
         if tipo == "chiudi":
             r = self.assistant.api("chiudi", {"id": p["id"]})
             return "Fatto, pratica chiusa." if r.get("ok") else "Non sono riuscito a chiuderla."
+        if tipo == "regola":
+            if invio:
+                return "Non c'è niente da inviare."
+            r = self.assistant.api("regola_salva", {"testo": p.get("testo"), "struttura": p.get("struttura"), "conferma": True})
+            return ("Fatto, regola salvata. Ti propone soltanto: lo spostamento automatico lo accendi tu da Impostazioni."
+                    if r.get("ok") else (r.get("error") or "Non sono riuscito a salvarla."))
         if tipo == "categorie":
             r = self.assistant.api("wallet_categorie_applica", {"conferma": True})
             return ("Fatto: ho categorizzato %d movimenti in Wallet." % r["data"]["applicate"]) if r.get("ok") else (r.get("error") or "Non sono riuscito ad applicarle.")
