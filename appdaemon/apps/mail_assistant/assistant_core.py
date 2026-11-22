@@ -3102,12 +3102,29 @@ class Assistant:
         try:
             self.graph.move_message(gid, self.graph.ensure_folder(cartella))
         except Exception as ex:
-            self.log('sposta errore: %s' % type(ex).__name__)
-            return self._err('Spostamento non riuscito.')
+            tipo, testo = self._graph_errore(ex, 'Spostamento')
+            self.log('sposta errore: %s %s' % (type(ex).__name__, tipo))
+            return self._err(testo)
         self.close_pratica(p['id'], reg=False)
         self.registra('mail_spostata', '%s -> %s (#%s)' % (p['titolo'], cartella, p['id']))
         self._annota(p['id'], 'spostata', cartella)
         return self._ok({'msg': 'Spostata in %s.' % cartella, 'cartella': cartella})
+
+    @staticmethod
+    def _graph_errore(ex, azione):
+        """Spiega perche' Graph ha rifiutato (solo codice/stato, mai contenuti)."""
+        t = str(ex)
+        low = t.lower()
+        if 'itemnotfound' in low or 'not found' in low or '404' in t:
+            return 'gone', '%s non riuscito: la mail non esiste piu\' su Outlook (gia\' spostata o eliminata).' % azione
+        if 'accessdenied' in low or '403' in t or 'forbidden' in low:
+            return 'perm', '%s non riuscito: Outlook nega il permesso (serve Mail.ReadWrite; ricollega l\'account).' % azione
+        if '401' in t or 'invalidauthenticationtoken' in low:
+            return 'auth', '%s non riuscito: accesso a Outlook scaduto, ricollega l\'account.' % azione
+        if '429' in t or 'throttl' in low:
+            return 'busy', '%s non riuscito: Outlook e\' occupato, riprova tra un minuto.' % azione
+        m = re.search(r'\b([45]\d\d)\b', t)
+        return 'altro', '%s non riuscito%s.' % (azione, ' (Outlook ha risposto %s)' % m.group(1) if m else '')
 
     def _api_cestina(self, args):
         if args.get('conferma') is not True:
@@ -3121,8 +3138,10 @@ class Assistant:
         try:
             self.graph.trash_message(gid)  # solo Posta eliminata, mai cancellazione definitiva
         except Exception as ex:
-            self.log('cestina errore: %s' % type(ex).__name__)
-            return self._err('Spostamento nel cestino non riuscito.')
+            tipo, testo = self._graph_errore(ex, 'Spostamento nel cestino')
+            self.log('cestina errore: %s %s' % (type(ex).__name__, tipo))
+            if tipo != 'gone':
+                return self._err(testo)
         self.db.q("UPDATE messaggi SET categoria='cestinata' WHERE key=?", (p['msg_key'],))
         self.close_pratica(p['id'], reg=False)
         self.registra('mail_cestinata', '%s (#%s)' % (p['titolo'], p['id']))
