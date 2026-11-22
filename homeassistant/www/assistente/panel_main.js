@@ -197,6 +197,9 @@ select{width:100%;box-sizing:border-box;padding:12px;border-radius:12px;border:n
 .big{font-size:30px;font-weight:700;letter-spacing:-.5px}
 .seg{display:flex;flex-wrap:wrap;gap:6px;max-width:100%}
 .briefing{gap:4px}
+.navbar{display:flex;align-items:center;justify-content:space-between;padding:0 12px}
+.navbar .icon-btn{font-size:26px;line-height:1}
+.navbar .icon-btn:disabled{opacity:.3}
 .briefing .link{min-height:32px;align-self:flex-start}
 p.brief{font-size:14px;line-height:20px}
 p.brief.clamp{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
@@ -423,6 +426,7 @@ class AssistentePanel extends HTMLElement {
     if (this._showSettings && this._showRegistro) return this._viewRegistro();
     if (this._showSettings) return this._viewImpostazioni();
     if (this._detailId === "bollette") return this._viewBollette();
+    if (this._detailId !== null) this._installaSwipe();
     if (typeof this._detailId === "string" && this._detailId.startsWith("m:")) return this._viewMail(this._detailId.slice(2));
     if (this._detailId !== null) return this._viewDettaglio(this._detailId);
     if (tab === "oggi") this._viewOggi();
@@ -432,8 +436,49 @@ class AssistentePanel extends HTMLElement {
     else this._viewOggi();
   }
 
-  _apriDettaglio(id) { this._detailId = id; this._showSettings = false; this._go(this._tab); }
+  _apriDettaglio(id, lista) {
+    const sid = String(id);
+    if (Array.isArray(lista) && lista.map(String).indexOf(sid) >= 0) this._nav = lista.map(String);
+    else if (!this._nav || this._nav.indexOf(sid) < 0) this._nav = [sid];
+    this._detailId = id; this._showSettings = false; this._go(this._tab);
+  }
   _chiudiDettaglio() { this._detailId = null; this._go(this._tab); }
+  /* Mail precedente / successiva dell'elenco da cui hai aperto (d = -1 o +1). */
+  _vaiNav(d) {
+    const l = this._nav || [];
+    const j = l.indexOf(String(this._detailId)) + d;
+    if (j < 0 || j >= l.length || !l.length) return false;
+    this._detailId = l[j];
+    this._go(this._tab);
+    return true;
+  }
+  _barraNav() {
+    const l = this._nav || [];
+    const i = l.indexOf(String(this._detailId));
+    if (l.length < 2 || i < 0) return null;
+    return h("div", { class: "navbar", role: "group", "aria-label": "Naviga tra le mail" },
+      h("button", { class: "icon-btn", "aria-label": "Mail precedente", disabled: i === 0, onclick: () => this._vaiNav(-1) }, "\u2039"),
+      h("span", { class: "kv", "aria-live": "polite", text: (i + 1) + " di " + l.length }),
+      h("button", { class: "icon-btn", "aria-label": "Mail successiva", disabled: i === l.length - 1, onclick: () => this._vaiNav(1) }, "\u203A"));
+  }
+  _installaSwipe() {
+    if (this._swipeOk) return;
+    this._swipeOk = true;
+    let p = null;
+    this._content.addEventListener("touchstart", (e) => {
+      const t = e.touches[0];
+      p = (e.touches.length === 1 && this._detailId && this._detailId !== "bollette") ? { x: t.clientX, y: t.clientY, t: Date.now(), el: e.target } : null;
+    }, { passive: true });
+    this._content.addEventListener("touchend", (e) => {
+      if (!p || !this._detailId || this._overlay.firstChild) { p = null; return; }
+      const t = e.changedTouches[0];
+      const dx = t.clientX - p.x, dy = t.clientY - p.y, dt = Date.now() - p.t;
+      const el = p.el; p = null;
+      if (Math.abs(dx) < 70 || Math.abs(dx) < Math.abs(dy) * 2 || dt > 800) return;
+      if (el && el.closest && el.closest("input,textarea,select,pre,.noswipe")) return;
+      this._vaiNav(dx < 0 ? 1 : -1);
+    }, { passive: true });
+  }
   _apriImpostazioni() { this._showSettings = true; this._showRegistro = false; this._detailId = null; this._go(this._tab); }
 
   /* -- pezzi comuni ----------------------------------------------------- */
@@ -552,30 +597,61 @@ class AssistentePanel extends HTMLElement {
           b.appendChild(h("div", { class: "card", role: "status" }, h("div", { class: "lbl", text: "Outlook non collegato" }),
             h("p", { text: "Finché non lo colleghi non leggo la posta. Controlla la notifica con il codice sull'iPhone." })));
         }
+        const inBrief = new Set();
         if (t.briefing && (t.briefing.text || t.briefing.title)) {
-          const testo = (t.briefing.text || "").trim();
-          const righe = testo.split("\n").map((x) => x.trim()).filter(Boolean);
-          const corpo = righe.filter((x) => !/^buongiorno/i.test(x));
-          const p = h("p", { class: "brief clamp", text: corpo.join("\n") });
-          const tg = h("button", { class: "link", "aria-expanded": "false" }, "Leggi tutto");
-          tg.addEventListener("click", () => {
-            const aperto = p.classList.toggle("clamp");
-            tg.textContent = aperto ? "Leggi tutto" : "Riduci";
-            tg.setAttribute("aria-expanded", aperto ? "false" : "true");
-          });
-          b.appendChild(h("section", { class: "card briefing" }, h("div", { class: "lbl", text: t.briefing.title || "Briefing" }), p, corpo.length > 3 ? tg : null));
+          const righe = (t.briefing.text || "").split("\n").map((x) => x.trim()).filter(Boolean).filter((x) => !/^buongiorno/i.test(x));
+          const voci = [], libere = [];
+          let sez = "";
+          for (const r of righe) {
+            const m = /^[-\u2022]\s*(.*?)\s*\(#(\d+)\)\s*(.*)$/.exec(r);
+            if (m) voci.push({ sez, id: m[2], titolo: m[1] + (m[3] ? " " + m[3] : "") });
+            else if (/:$/.test(r) && r.length < 40) sez = r.replace(/:$/, "");
+            else libere.push(r);
+          }
+          const card = h("section", { class: "card briefing" }, h("div", { class: "lbl", text: t.briefing.title || "Briefing" }));
+          if (!voci.length) {
+            const p = h("p", { class: "brief clamp", text: righe.join("\n") });
+            const tg = h("button", { class: "link", "aria-expanded": "false" }, "Leggi tutto");
+            tg.addEventListener("click", () => { const c = p.classList.toggle("clamp"); tg.textContent = c ? "Leggi tutto" : "Riduci"; tg.setAttribute("aria-expanded", c ? "false" : "true"); });
+            card.appendChild(p); if (righe.length > 3) card.appendChild(tg);
+          } else {
+            const ids = voci.map((x) => x.id);
+            for (const v of voci) inBrief.add(v.id);
+            for (const r of libere) card.appendChild(h("p", { class: "brief", text: r }));
+            const lista = h("div", { class: "list" });
+            const disegna = (tutte) => {
+              clear(lista);
+              for (const v of (tutte ? voci : voci.slice(0, 4))) {
+                const chiudi = h("button", { class: "btn plain", "aria-label": "Chiudi la pratica " + v.titolo }, "Fatto");
+                chiudi.addEventListener("click", async (ev) => {
+                  ev.stopPropagation();
+                  const si = await this._conferma({ titolo: "Chiudere la pratica?", conferma: "Chiudi", testo: "La segno come fatta: non te la ripropongo.", dettagli: [v.titolo] });
+                  if (si) this._azione(chiudi, () => this.call("chiudi", { id: Number(v.id) }), "Pratica chiusa.", () => { voci.splice(voci.indexOf(v), 1); disegna(tutte); });
+                });
+                lista.appendChild(h("div", { class: "row" },
+                  h("button", { class: "m", style: "background:none;border:none;text-align:left;padding:0;color:inherit", "aria-label": "Apri " + v.titolo, onclick: () => this._apriDettaglio(v.id, ids) },
+                    h("span", { class: "tt", text: v.titolo }), v.sez ? h("span", { class: "ss", text: v.sez }) : null),
+                  chiudi));
+              }
+              if (!tutte && voci.length > 4) lista.appendChild(h("button", { class: "link", onclick: () => disegna(true) }, "Mostra tutte (" + voci.length + ")"));
+            };
+            disegna(false);
+            card.appendChild(lista);
+          }
+          b.appendChild(card);
         }
         const coda = h("div", { class: "dec" });
         b.appendChild(coda);
         this._decisioni(coda);
-        const urgenti = t.urgenti || [];
-        const scadenze = t.scadenze || [];
+        const urgenti = (t.urgenti || []).filter((c) => !inBrief.has(String(c.id)));
+        const scadenze = (t.scadenze || []).filter((c) => !inBrief.has(String(c.id)));
+        const tuttiUrg = (t.urgenti || []).map((c) => c.id).concat((t.scadenze || []).map((c) => c.id));
         b.appendChild(h("section", { class: "sec" },
           h("div", { class: "sec-h" }, h("h2", { text: "Da fare" }), h("button", { class: "link", onclick: () => this._go("posta") }, "Tutte")),
-          urgenti.length ? h("div", { class: "list" }, urgenti.map((c) => this._riga(c, () => this._apriDettaglio(c.id)))) : this._msg("Niente di urgente oggi.")));
+          urgenti.length ? h("div", { class: "list" }, urgenti.map((c) => this._riga(c, () => this._apriDettaglio(c.id, tuttiUrg)))) : (inBrief.size ? null : this._msg("Niente di urgente oggi."))));
         if (scadenze.length) {
           b.appendChild(h("section", { class: "sec" }, h("div", { class: "sec-h" }, h("h2", { text: "Scadenze" })),
-            h("div", { class: "list" }, scadenze.map((c) => this._riga(c, () => this._apriDettaglio(c.id))))));
+            h("div", { class: "list" }, scadenze.map((c) => this._riga(c, () => this._apriDettaglio(c.id, tuttiUrg))))));
         }
       }, "oggi");
   }
@@ -639,7 +715,8 @@ class AssistentePanel extends HTMLElement {
     const rigaMail = (x) => {
       const sotto = [x.etichetta, x.mittente, x.ricevuta ? dataBreve(x.ricevuta) : null,
         x.importo !== null && x.importo !== undefined && x.importo !== "" ? euro(x.importo) : null].filter(Boolean).join(" \u00B7 ");
-      const apri = x.pratica_id ? () => this._apriDettaglio(x.pratica_id) : () => this._apriDettaglio("m:" + x.key);
+      const idx = x.pratica_id ? x.pratica_id : "m:" + x.key;
+      const apri = () => this._apriDettaglio(idx, this._ordineLista);
       const rb = x.rimbalzo || null;
       return h("button", { class: "row" + (rb ? " rimbalzo" : ""), "aria-label": x.etichetta + ": " + x.titolo, onclick: apri },
         x.emoji ? h("span", { class: "emo", "aria-hidden": "true", text: x.emoji }) : null,
@@ -654,6 +731,10 @@ class AssistentePanel extends HTMLElement {
         const c = (r && r.conteggi) || {};
         riepilogo.textContent = SEM.filter(([k]) => c[k]).map(([k, e]) => e + " " + c[k]).join("   ");
         const el = (r && r.mail) || [];
+        const _id = (x) => x.pratica_id ? x.pratica_id : "m:" + x.key;
+        this._ordineLista = (this._filtro === "vedere")
+          ? [(x) => x.semaforo !== "attesa" && !x.rimbalzo, (x) => x.semaforo === "attesa" && !x.rimbalzo, (x) => !!x.rimbalzo].reduce((a, f) => a.concat(el.filter(f).map(_id)), [])
+          : el.map(_id);
         if (!el.length) { b.appendChild(this._msg(this._q ? "Nessuna mail corrisponde alla ricerca." : "Niente qui. Bene così.")); return; }
         if (this._filtro === "scartare") {
           const tutte = h("button", { class: "btn danger" }, "Cestina tutte (" + el.length + ")");
@@ -1039,6 +1120,7 @@ class AssistentePanel extends HTMLElement {
   /* -- Dettaglio pratica ------------------------------------------------ */
   _viewDettaglio(id) {
     const box = h("div", { class: "page" });
+    const nb = this._barraNav(); if (nb) this._content.appendChild(nb);
     this._content.appendChild(box);
     const ricarica = () => this._carica(box, () => this.call("pratica", { id }), (p, b) => this._disegnaPratica(p || {}, b, id, ricarica));
     ricarica();
@@ -1047,6 +1129,7 @@ class AssistentePanel extends HTMLElement {
   /* -- Dettaglio di una mail che non e' una pratica ------------------------ */
   _viewMail(key) {
     const box = h("div", { class: "page" });
+    const nb = this._barraNav(); if (nb) this._content.appendChild(nb);
     this._content.appendChild(box);
     this._carica(box, () => this.call("mail_dettaglio", { key }), (m, b) => {
       m = m || {};
