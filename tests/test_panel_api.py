@@ -283,7 +283,7 @@ class TestImpostazioni(unittest.TestCase):
         a, _ = make()
         d = a.api('settings_get')['data']
         self.assertEqual(d, {'auto_move': False, 'bozze': True, 'briefing': True,
-                             'promemoria': True, 'usa_ia': True, 'impara_inviata': True})
+                             'promemoria': True, 'usa_ia': True, 'impara_inviata': True, 'soglia_risparmio': 30})
         r = a.api('settings_set', {'key': 'auto_move', 'value': True})
         self.assertTrue(r['data']['auto_move'])
         self.assertTrue(a.auto_move_enabled())

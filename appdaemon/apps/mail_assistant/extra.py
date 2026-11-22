@@ -277,6 +277,137 @@ def confronta_offerta(righe, oggi, prezzo, quota_mensile=0.0):
             'bollette': len(ok), 'stimato': stimato}
 
 
+SOGLIA_IMPORTO = 35.0      # % sopra la media dei periodi precedenti
+SOGLIA_UNITARIO = 15.0     # % sopra la media del costo unitario
+SOGLIA_CONSUMO = 50.0      # % di scostamento dal consumo medio
+MIN_STORICO = 3            # bollette confrontabili per importo e consumo
+
+
+def _eur_it(x):
+    return ('%.2f' % x).replace('.', ',') + ' euro'
+
+
+def _num_it(x, dec=1):
+    s = ('%.*f' % (dec, x)).rstrip('0').rstrip('.') if dec else '%d' % round(x)
+    return s.replace('.', ',')
+
+
+def _data_rif(r):
+    return (r.get('periodo_al') or (r.get('ricevuta') or '')[:10] or r.get('scadenza') or '')[:10]
+
+
+def _giorni_periodo(r):
+    try:
+        if r.get('periodo_dal') and r.get('periodo_al'):
+            return max(1, (date.fromisoformat(r['periodo_al']) - date.fromisoformat(r['periodo_dal'])).days + 1)
+    except ValueError:
+        pass
+    return None
+
+
+def _media_normalizzata(campo, bolletta, confr):
+    """Media del campo dei periodi precedenti, riportata alla durata della bolletta se i giorni sono noti."""
+    gb = _giorni_periodo(bolletta)
+    giornalieri = [r[campo] / _giorni_periodo(r) for r in confr if r.get(campo) is not None and _giorni_periodo(r)]
+    if gb and len(giornalieri) >= MIN_STORICO and len(giornalieri) == len([r for r in confr if r.get(campo) is not None]):
+        return sum(giornalieri) / len(giornalieri) * gb, True
+    valori = [r[campo] for r in confr if r.get(campo) is not None]
+    if not valori:
+        return None, False
+    return sum(valori) / len(valori), False
+
+
+def anomalie_bolletta(bolletta, storico):
+    """Anomalie di una bolletta rispetto alle altre dello stesso tipo e fornitore.
+    Ritorna una lista di dict {codice, gravita (alta|media|info), titolo, testo, numeri}, le piu' gravi per prime.
+    Codici: importo_alto, costo_unitario_alto, consumo_alto, consumo_basso, doppia."""
+    tipo = (bolletta.get('tipo') or '').lower()
+    forn = (bolletta.get('fornitore') or '').strip().lower()
+    altre = [r for r in (storico or []) if r.get('id') != bolletta.get('id') and r.get('stato') != 'ignorata'
+             and (r.get('tipo') or '').lower() == tipo and (r.get('fornitore') or '').strip().lower() == forn]
+    out = []
+    # bolletta doppia: stesso periodo (o stessa scadenza e importo) di un'altra
+    for r in altre:
+        stesso_periodo = bolletta.get('periodo_dal') and bolletta.get('periodo_al') and \
+            r.get('periodo_dal') == bolletta['periodo_dal'] and r.get('periodo_al') == bolletta['periodo_al']
+        stessa_scad = (not bolletta.get('periodo_dal') and bolletta.get('scadenza') and bolletta.get('importo')
+                       and r.get('scadenza') == bolletta['scadenza'] and r.get('importo') == bolletta['importo'])
+        if stesso_periodo or stessa_scad:
+            quando = 'dal %s al %s' % (bolletta['periodo_dal'][8:] + '/' + bolletta['periodo_dal'][5:7],
+                                       bolletta['periodo_al'][8:] + '/' + bolletta['periodo_al'][5:7]) \
+                if stesso_periodo else 'con scadenza %s' % bolletta['scadenza']
+            out.append({'codice': 'doppia', 'gravita': 'alta', 'titolo': 'Sembra doppia',
+                        'testo': 'Ho trovato un\'altra bolletta %s di %s per lo stesso periodo (%s): potresti averla ricevuta due volte, '
+                                 'controlla di non pagarla due volte.' % (tipo, bolletta.get('fornitore') or 'questo fornitore', quando),
+                        'numeri': {'altra_id': r.get('id'), 'importo': bolletta.get('importo'), 'importo_altra': r.get('importo')}})
+            break
+    # confronto solo con i periodi precedenti (o tutti, se la data manca)
+    rif = _data_rif(bolletta)
+    prec = [r for r in altre if not rif or not _data_rif(r) or _data_rif(r) < rif]
+    diversi = [r for r in prec if not (bolletta.get('periodo_dal') and r.get('periodo_dal') == bolletta['periodo_dal']
+                                       and r.get('periodo_al') == bolletta.get('periodo_al'))]
+    confr = [r for r in diversi if r.get('importo')]
+    if bolletta.get('importo') and len(confr) >= MIN_STORICO:
+        media, norm = _media_normalizzata('importo', bolletta, confr)
+        if media:
+            pct = (bolletta['importo'] - media) / media * 100
+            if pct > SOGLIA_IMPORTO:
+                out.append({'codice': 'importo_alto', 'gravita': 'alta' if pct > 70 else 'media', 'titolo': 'Più alta del solito',
+                            'testo': 'Questa bolletta %s e\' di %s: circa il %s%% in piu\' della media delle %d precedenti (%s)%s.' % (
+                                tipo, _eur_it(bolletta['importo']), _num_it(pct, 0), len(confr), _eur_it(media),
+                                ', rapportata alla stessa durata' if norm else ''),
+                            'numeri': {'importo': bolletta['importo'], 'media': round(media, 2), 'scostamento_pct': round(pct, 1),
+                                       'bollette': len(confr)}})
+    cu = [r for r in diversi if r.get('costo_unitario')]
+    if bolletta.get('costo_unitario') and len(cu) >= 2:
+        media = sum(r['costo_unitario'] for r in cu) / len(cu)
+        pct = (bolletta['costo_unitario'] - media) / media * 100
+        if pct > SOGLIA_UNITARIO:
+            out.append({'codice': 'costo_unitario_alto', 'gravita': 'alta' if pct > 30 else 'media', 'titolo': 'Costo per unità in salita',
+                        'testo': 'Il costo per %s e\' salito a %s euro, circa il %s%% in piu\' della media precedente (%s euro): '
+                                 'puo\' essere cambiato il prezzo.' % (
+                                     bolletta.get('unita') or 'unita\'', _num_it(bolletta['costo_unitario'], 3),
+                                     _num_it(pct, 0), _num_it(media, 3)),
+                        'numeri': {'costo_unitario': bolletta['costo_unitario'], 'media': round(media, 4), 'scostamento_pct': round(pct, 1)}})
+    cc = [r for r in diversi if r.get('consumo') and r.get('unita') == bolletta.get('unita')]
+    if bolletta.get('consumo') and len(cc) >= MIN_STORICO:
+        media, norm = _media_normalizzata('consumo', bolletta, cc)
+        if media:
+            pct = (bolletta['consumo'] - media) / media * 100
+            u = bolletta.get('unita') or ''
+            if pct > SOGLIA_CONSUMO:
+                out.append({'codice': 'consumo_alto', 'gravita': 'media', 'titolo': 'Consumo alto',
+                            'testo': 'Hai consumato %s %s, circa il %s%% in piu\' della media (%s %s): controlla se c\'e\' una perdita o '
+                                     'un\'apparecchio acceso, oppure se la lettura e\' una stima.' % (
+                                         _num_it(bolletta['consumo']), u, _num_it(pct, 0), _num_it(media), u),
+                            'numeri': {'consumo': bolletta['consumo'], 'media': round(media, 1), 'scostamento_pct': round(pct, 1)}})
+            elif pct < -SOGLIA_CONSUMO:
+                out.append({'codice': 'consumo_basso', 'gravita': 'info', 'titolo': 'Consumo molto basso',
+                            'testo': 'Hai consumato %s %s, circa il %s%% in meno della media (%s %s): se non eri via, controlla la lettura.' % (
+                                _num_it(bolletta['consumo']), u, _num_it(-pct, 0), _num_it(media), u),
+                            'numeri': {'consumo': bolletta['consumo'], 'media': round(media, 1), 'scostamento_pct': round(pct, 1)}})
+    ordine = {'alta': 0, 'media': 1, 'info': 2}
+    out.sort(key=lambda a: ordine[a['gravita']])
+    return out
+
+
+def avvisi_risparmio(offerte, soglia):
+    """Offerte salvate (con campo 'esito' di confronta_offerta) che fanno risparmiare oltre la soglia, in euro l'anno."""
+    return [o for o in offerte if o.get('esito') and o['esito']['risparmio_annuo'] > max(0.0, soglia)]
+
+
+def testo_reclamo_base(bolletta, anomalie, nome, firma):
+    """Bozza semplice senza IA, con i numeri delle anomalie. Non viene mai inviata."""
+    righe = ['Buongiorno,', '',
+             'ho ricevuto la bolletta %s di %s%s e vorrei qualche chiarimento:' % (
+                 bolletta.get('tipo') or '', bolletta.get('fornitore') or 'vostra',
+                 (' del periodo dal %s al %s' % (bolletta['periodo_dal'], bolletta['periodo_al'])) if bolletta.get('periodo_dal') and bolletta.get('periodo_al') else '')]
+    righe += ['- ' + a['testo'] for a in anomalie]
+    righe += ['', 'Vi chiedo di verificare i dati e di inviarmi una spiegazione dettagliata (letture, prezzi applicati e periodo di fatturazione). '
+              'Nel frattempo vi prego di sospendere eventuali addebiti contestati.', '', 'Grazie e cordiali saluti', firma or nome]
+    return '\n'.join(righe)
+
+
 def nome_file_archivio(tipo, fornitore, ricevuta, nome):
     """Percorso relativo stabile: anno/tipo/data_fornitore_nome.ext, senza caratteri pericolosi."""
     def pulito(s, n):

@@ -160,7 +160,7 @@ class MailAssistant(hass.Hass):
             if self.assistant.brief_enabled() and core.brief_due(now, last):
                 brief = self.assistant.build_brief(now)
                 if self.notify(brief["title"], brief["text"], tag="brief", now=now):
-                    self.assistant.mark_brief_sent(now, brief.get("due_ids", []))
+                    self.assistant.mark_brief_sent(now, brief.get("due_ids", []), brief.get("avvisi_keys", []))
                     self._last_brief_date = now.date()
                     self.send_proposals(now)
             self.poll_login()

@@ -58,7 +58,10 @@ function risp(cmd) {
   if (cmd === "wallet_scheda") return { mese: "2026-10", spese: { dal: "2026-10-27", al: "2026-11-26", totale: 120, n: 3, categorie: [{ nome: "Groceries", importo: 120 }] },
     precedente: { totale: 100, alla_stessa_data: true }, condominio: null, splitwise: null, errori: [] };
   if (cmd === "bollette") return { riepilogo: { da_pagare: 87.4, n_da_pagare: 1, scadute: 0, per_tipo: [] }, scansione: { stato: "finito" },
-    bollette: [{ id: 7, tipo: "luce", fornitore: "Enel", importo: 87.4, scadenza: "2026-12-12", giorni: 22, stato: "da_pagare", oggetto: "Bolletta luce", msg_key: null }] };
+    bollette: [{ id: 7, tipo: "luce", fornitore: "Enel", importo: 87.4, scadenza: "2026-12-12", giorni: 22, stato: "da_pagare", oggetto: "Bolletta luce", msg_key: null,
+      anomalie: [{ codice: "importo_alto", gravita: "alta", titolo: "Più alta del solito", testo: "Questa bolletta luce e' di 87,40 euro." }], reclamo: null }],
+    offerte: [], soglia_risparmio: 30, avvisi_risparmio: [{ nome: "Offerta X", esito: { risparmio_annuo: 55 } }] };
+  if (cmd === "bolletta_reclamo") return { testo: "Gentile fornitore, vorrei chiarimenti. Riccardo", ia: true, anomalie: [] };
   if (cmd === "wallet_verifica") return [{ id: "U1", data: "2026-11-19", importo: -5.6, desc: "Foorban", cat_nome: "Ristoranti" }];
   if (cmd === "stile_stato") return { stato: "nessuno" };
   if (cmd === "storico_stato") return { stato: "nessuno" };
@@ -178,5 +181,21 @@ function risp(cmd) {
   assert.ok(t.includes("Newsletter (#4)") && t.includes("22/11/2026 10:30") && t.includes("Mail nel cestino"), "mostra data, tipo e dettaglio");
   byText(el.shadowRoot, "Risposta inviata")[0].click(); await tick(30);
   assert.equal(sent.filter((x) => x.cmd === "registro").pop().args.tipo, "risposta_inviata", "filtro per tipo");
+}
+// 9. Bollette: badge anomalia, avviso risparmio, reclamo solo su richiesta e mai inviato
+{
+  const { el, sent } = nuovo();
+  await tick(30);
+  all(el.shadowRoot, (n) => n.tag === "button" && n.attrs["aria-label"] === "Wallet")[0].click(); await tick(30);
+  all(el.shadowRoot, (n) => n.tag === "button" && n.attrs["aria-label"] === "Apri le bollette")[0].click(); await tick(40);
+  assert.ok(el.shadowRoot.textContent.includes("Più alta del solito"), "badge anomalia nella lista");
+  assert.ok(el.shadowRoot.textContent.includes("Offerta X"), "avviso di risparmio");
+  all(el.shadowRoot, (n) => n.tag === "button" && n.attrs["aria-label"] === "Apri la bolletta Enel")[0].click(); await tick(10);
+  assert.ok(!sent.some((s) => s.cmd === "bolletta_reclamo"), "nessuna bozza finche' non la chiedi");
+  byText(el.shadowRoot, "Prepara una bozza di reclamo")[0].click(); await tick(30);
+  assert.ok(sent.some((s) => s.cmd === "bolletta_reclamo" && s.args.id === 7));
+  assert.ok(byText(el.shadowRoot, "Copia").length > 0, "pulsante Copia");
+  assert.ok(el.shadowRoot.textContent.includes("Non l'ho inviata"));
+  assert.ok(!sent.some((s) => /invia|send/i.test(s.cmd)), "nessun invio");
 }
 console.log("panel_smoke: ok");

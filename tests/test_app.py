@@ -45,7 +45,7 @@ class FakeAssistant:
     def queue_notification(self, t, x): self.queue.append((t, x))
     def brief_enabled(self): return True
     def build_brief(self, now): return {"title": "B", "text": "t", "due_ids": []}
-    def mark_brief_sent(self, now, ids): self.briefs += 1
+    def mark_brief_sent(self, now, ids, avvisi_keys=None): self.briefs += 1
     def pending_drafts(self, n): return []
     def pending_events(self, n): return []
     def setting(self, k): return getattr(self, '_ia', False)
