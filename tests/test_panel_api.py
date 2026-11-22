@@ -327,6 +327,147 @@ class TestImpostazioni(unittest.TestCase):
         self.assertEqual({x['nome']: x['stato'] for x in a.api('servizio_stato')['data']}['IA'], 'spenta')
 
 
+class RecLLM:
+    def __init__(self, out='Ciao, ok. Riccardo'):
+        self.out, self.systems = out, []
+
+    def generate(self, system, prompt, want_json=False, purpose='analisi'):
+        self.systems.append(system)
+        return None if want_json else self.out
+
+
+class TestTipoBozza(unittest.TestCase):
+    def _pid(self, a, ogg, corpo):
+        return a.ingest('outlook', [mail('9', ogg, corpo)])[0]
+
+    def test_tipo_a_regole_nel_prompt_e_salvato(self):
+        llm = RecLLM()
+        a, _ = make(llm)
+        pid = a.ingest('outlook', [mail('9', 'Conferma appuntamento', 'Puoi confermare la visita di giovedi?')])[0]
+        bid = a.make_draft(pid)
+        self.assertIn('Tipo di risposta: conferma', llm.systems[-1])
+        self.assertNotIn('TIPO:', llm.systems[-1])
+        self.assertEqual(a.db.one('SELECT tipo FROM bozze WHERE id=?', (bid,))['tipo'], 'conferma')
+        self.assertEqual(a.api('pratica', {'id': pid})['data']['bozze'][0]['tipo'], 'conferma')
+        self.assertEqual(a._bozza_dict(a.db.one('SELECT * FROM bozze WHERE id=?', (bid,)))['tipo'], 'conferma')
+
+    def test_incerto_sceglie_la_chiamata_di_scrittura(self):
+        llm = RecLLM('TIPO: risposta_informativa\nCiao, ecco. Riccardo')
+        a, _ = make(llm)
+        pid = a.ingest('outlook', [mail('9', 'Ciao', 'Come va?')])[0]
+        bid = a.make_draft(pid)
+        self.assertIn('Scrivi come prima riga', llm.systems[-1])
+        b = a.db.one('SELECT * FROM bozze WHERE id=?', (bid,))
+        self.assertEqual(b['tipo'], 'risposta_informativa')
+        self.assertTrue(b['testo'].startswith('Ciao, ecco'))
+        # tipo inventato: scartato, il testo resta pulito
+        llm.out = 'TIPO: boh\nTesto'
+        b2 = a.db.one('SELECT * FROM bozze WHERE id=?', (a.make_draft(pid),))
+        self.assertIsNone(b2['tipo'])
+        self.assertEqual(b2['testo'], 'Testo')
+
+    def test_revisione_usa_istruzione(self):
+        llm = RecLLM()
+        a, _ = make(llm)
+        pid = a.ingest('outlook', [mail('9', 'Ciao', 'Come va?')])[0]
+        bid = a.make_draft(pid)
+        llm.out = 'No grazie, non posso. Riccardo'
+        nid = a.revise_draft(bid, 'digli di no')
+        self.assertIn('Tipo di risposta: rifiuto', llm.systems[-1])
+        self.assertEqual(a.db.one('SELECT tipo FROM bozze WHERE id=?', (nid,))['tipo'], 'rifiuto')
+
+    def test_migrazione_colonna(self):
+        import sqlite3
+        import tempfile
+        p = os.path.join(tempfile.mkdtemp(), 'v.db')
+        c = sqlite3.connect(p)
+        c.execute('CREATE TABLE bozze(id INTEGER PRIMARY KEY AUTOINCREMENT, pratica_id INTEGER, testo TEXT, stato TEXT, creata TEXT)')
+        c.commit()
+        c.close()
+        d = ac.DB(p)
+        d.q("INSERT INTO bozze(pratica_id,testo,stato,creata,tipo) VALUES(1,'x','pronta','',NULL)")
+        ac.DB(p).close()  # seconda apertura: ALTER gia' fatto, nessun errore
+        d.close()
+
+
+class TestRegistro(unittest.TestCase):
+    def setUp(self):
+        self.a, self.sent = make(FakeLLM())
+        self.ids = self.a.ingest('outlook', [mail('1', 'Fattura energia', 'Importo 82,50 euro, scadenza 30/11/2026.'),
+                                            mail('2', 'Convocazione assemblea', 'Assemblea il 25/11/2026. Fammi sapere se confermi. Testo segreto da non loggare')])
+
+    def tipi(self):
+        return [r['tipo'] for r in self.a.api('registro', {})['data']['righe']]
+
+    def test_azioni_registrate(self):
+        a = self.a
+        p1, p2 = self.ids
+        bid = a.make_draft(p1)
+        a.handle_action('SEND_%d' % bid)
+        bid2 = a.make_draft(p2)
+        a.handle_action('DISCARD_%d' % bid2)
+        a.api('sposta', {'id': p1, 'cartella': 'Bollette', 'conferma': True})
+        a.api('cestina', {'id': p2, 'conferma': True})
+        t = self.tipi()
+        for x in ('risposta_inviata', 'bozza_scartata', 'mail_spostata', 'mail_cestinata'):
+            self.assertIn(x, t)
+        self.assertNotIn('pratica_chiusa', t)  # sposta/cestina non raddoppiano la riga
+        a.api('chiudi', {'id': p1})
+        self.assertEqual(self.tipi()[0], 'pratica_chiusa')
+        tutto = json.dumps(a.api('registro', {})['data'])
+        self.assertNotIn('segreto', tutto)
+        self.assertNotIn('Ciao, ok', tutto)
+
+    def test_nuova_stile_memoria(self):
+        a = self.a
+        a.graph.send_new = lambda *x: None
+        a.invia_nuova('x@y.it', 'Oggetto nuovo', 'corpo privato')
+        self.assertFalse(a.api('stile_azzera', {})['ok'])
+        self.assertEqual(self.tipi().count('stile_azzera'), 0)
+        a.api('stile_azzera', {'conferma': True})
+        a.api('memoria_elimina', {'id': 'm1', 'conferma': True})
+        t = self.tipi()
+        self.assertEqual(t[:3], ['memoria_eliminata', 'stile_azzera', 'mail_inviata'])
+        self.assertNotIn('corpo privato', json.dumps(a.api('registro', {})['data']))
+
+    def test_invio_fallito_esito(self):
+        a, _ = make(FakeLLM())
+        def boom(*x):
+            raise RuntimeError('no')
+        a.graph.send_new = boom
+        with self.assertRaises(RuntimeError):
+            a.invia_nuova('x@y.it', 'Ogg', 'c')
+        r = a.api('registro', {})['data']['righe'][0]
+        self.assertEqual((r['tipo'], r['esito']), ('mail_inviata', 'errore'))
+
+    def test_wallet(self):
+        a = self.a
+        self.assertFalse(a.api('wallet_approva', {'items': [{'id': 'U1'}]})['ok'])
+        self.assertEqual(self.tipi(), [])
+        self.assertTrue(a.api('wallet_approva', {'items': [{'id': 'U1'}, {'id': 'U2'}], 'conferma': True})['ok'])
+        r = a.api('registro', {})['data']['righe'][0]
+        self.assertEqual(r['tipo'], 'wallet_approvate')
+        self.assertIn('2 spese', r['dettaglio'])
+
+    def test_filtro_paginazione_e_tetto(self):
+        a = self.a
+        for i in range(1005):
+            a.registra('prova' if i % 2 else 'altro', 'riga %d' % i)
+        d = a.api('registro', {})['data']
+        self.assertEqual(len(d['righe']), 100)
+        self.assertTrue(d['altre'])
+        self.assertEqual(d['totale'], 1000)
+        self.assertEqual(d['righe'][0]['dettaglio'], 'riga 1004')
+        p2 = a.api('registro', {'offset': 100, 'limit': 5000})['data']
+        self.assertEqual(len(p2['righe']), 100)
+        self.assertEqual(p2['righe'][0]['dettaglio'], 'riga 904')
+        f = a.api('registro', {'tipo': 'prova'})['data']
+        self.assertTrue(all(r['tipo'] == 'prova' for r in f['righe']))
+        self.assertIn('prova', f['tipi'])
+        self.assertFalse(a.api('registro', {'limit': 'x'})['ok'])
+        self.assertEqual(a.db.one('SELECT COUNT(*) n FROM registro')['n'], 1000)
+
+
 if __name__ == '__main__':
     unittest.main()
 
