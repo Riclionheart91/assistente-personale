@@ -196,6 +196,19 @@ select{width:100%;box-sizing:border-box;padding:12px;border-radius:12px;border:n
 .bar>i{display:block;height:100%;background:var(--accent);border-radius:3px}
 .big{font-size:30px;font-weight:700;letter-spacing:-.5px}
 .seg{display:flex;flex-wrap:wrap;gap:6px;max-width:100%}
+.posta .seg{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;gap:6px}
+.posta .seg::-webkit-scrollbar{display:none}
+.posta .pill{min-height:34px;padding:0 12px;flex:none;font-size:13px}
+.posta .search{min-height:38px;font-size:15px}
+.posta h1{font-size:24px;line-height:28px}
+.posta .kv{font-size:12px;margin-top:-4px}
+.posta .row{padding:7px 12px;min-height:44px;gap:8px}
+.posta .row .tt{font-size:14px;font-weight:600}
+.posta .row .ss{font-size:12px}
+.posta .row .emo{width:18px;font-size:14px}
+.posta .badge{font-size:11px;padding:2px 6px}
+.posta .eyebrow{font-size:11px}
+.posta.page,.posta{gap:8px}
 .pill{min-height:44px;padding:0 14px;flex:1 1 auto;border:none;border-radius:22px;background:var(--chip);color:var(--chip-fg);font-size:14px;font-weight:600;white-space:nowrap}
 .pill[aria-pressed="true"]{background:var(--accent);color:#fff}
 .search{min-height:44px;border:none;border-radius:12px;background:var(--card);padding:0 14px;font-size:16px;width:100%}
@@ -570,9 +583,9 @@ class AssistentePanel extends HTMLElement {
 
   /* -- Posta ------------------------------------------------------------ */
   _viewPosta() {
-    const page = h("div", { class: "page" });
+    const page = h("div", { class: "page posta" });
     const lista = h("div");
-    const filtri = [["vedere", "\u{1F534} Da vedere"], ["leggere", "\u{1F7E1} Da leggere"], ["scartare", "\u{1F4E2} Da scartare"],
+    const filtri = [["vedere", "\u{1F534} Da vedere"], ["leggere", "\u{1F7E1} Leggere"], ["scartare", "\u{1F4E2} Scartare"],
       ["chiuse", "\u2705 Chiuse"], ["tutte", "Tutte"]];
     const seg = h("div", { class: "seg", role: "group", "aria-label": "Filtro mail" });
     const riepilogo = h("div", { class: "kv", "aria-live": "polite" });
