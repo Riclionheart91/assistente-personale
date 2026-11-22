@@ -196,6 +196,10 @@ select{width:100%;box-sizing:border-box;padding:12px;border-radius:12px;border:n
 .bar>i{display:block;height:100%;background:var(--accent);border-radius:3px}
 .big{font-size:30px;font-weight:700;letter-spacing:-.5px}
 .seg{display:flex;flex-wrap:wrap;gap:6px;max-width:100%}
+.briefing{gap:4px}
+.briefing .link{min-height:32px;align-self:flex-start}
+p.brief{font-size:14px;line-height:20px}
+p.brief.clamp{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
 .posta .seg{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;gap:6px}
 .posta .seg::-webkit-scrollbar{display:none}
 .posta .pill{min-height:34px;padding:0 12px;flex:none;font-size:13px}
@@ -525,7 +529,17 @@ class AssistentePanel extends HTMLElement {
             h("p", { text: "Finché non lo colleghi non leggo la posta. Controlla la notifica con il codice sull'iPhone." })));
         }
         if (t.briefing && (t.briefing.text || t.briefing.title)) {
-          b.appendChild(h("section", { class: "card" }, h("div", { class: "lbl", text: t.briefing.title || "Briefing" }), h("p", { text: t.briefing.text || "" })));
+          const testo = (t.briefing.text || "").trim();
+          const righe = testo.split("\n").map((x) => x.trim()).filter(Boolean);
+          const corpo = righe.filter((x) => !/^buongiorno/i.test(x));
+          const p = h("p", { class: "brief clamp", text: corpo.join("\n") });
+          const tg = h("button", { class: "link", "aria-expanded": "false" }, "Leggi tutto");
+          tg.addEventListener("click", () => {
+            const aperto = p.classList.toggle("clamp");
+            tg.textContent = aperto ? "Leggi tutto" : "Riduci";
+            tg.setAttribute("aria-expanded", aperto ? "false" : "true");
+          });
+          b.appendChild(h("section", { class: "card briefing" }, h("div", { class: "lbl", text: t.briefing.title || "Briefing" }), p, corpo.length > 3 ? tg : null));
         }
         const coda = h("div", { class: "dec" });
         b.appendChild(coda);
