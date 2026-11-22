@@ -60,6 +60,9 @@ function risp(cmd) {
   if (cmd === "bollette") return { riepilogo: { da_pagare: 87.4, n_da_pagare: 1, scadute: 0, per_tipo: [] }, scansione: { stato: "finito" },
     bollette: [{ id: 7, tipo: "luce", fornitore: "Enel", importo: 87.4, scadenza: "2026-12-12", giorni: 22, stato: "da_pagare", oggetto: "Bolletta luce", msg_key: null }] };
   if (cmd === "wallet_verifica") return [{ id: "U1", data: "2026-11-19", importo: -5.6, desc: "Foorban", cat_nome: "Ristoranti" }];
+  if (cmd === "stile_stato") return { stato: "nessuno" };
+  if (cmd === "storico_stato") return { stato: "nessuno" };
+  if (cmd === "memorie") return [{ id: "m1", ambito: "globale", chiave: "", regola: "Dai sempre del tu" }, { id: "m2", ambito: "mittente", chiave: "mario@esempio.it", regola: "Firma solo con il nome" }];
   if (cmd === "pratica") return { card, messaggio: { da: "Ente", corpo: "<b>x</b>" }, bozze: [], cartella_proposta: "Bollette" };
   return {};
 }
@@ -134,5 +137,23 @@ function risp(cmd) {
   conf[conf.length - 1].click(); await tick(30);
   const a = sent.find((s) => s.cmd === "bolletta_archivia");
   assert.ok(a && a.args.conferma === true && a.args.id === 7);
+}
+// 6. Impostazioni: regole imparate, "Dimentica" parte solo dopo la conferma
+{
+  const { el, sent } = nuovo();
+  await tick(30);
+  all(el.shadowRoot, (n) => n.tag === "button" && n.attrs["aria-label"] === "Impostazioni")[0].click(); await tick(40);
+  assert.ok(sent.some((s) => s.cmd === "memorie"));
+  assert.ok(el.shadowRoot.textContent.includes("Cosa ho imparato dalle tue correzioni"));
+  assert.ok(el.shadowRoot.textContent.includes("Dai sempre del tu"), "mostra la regola");
+  all(el.shadowRoot, (n) => n.tag === "button" && n.attrs["aria-label"] === "Dimentica la regola: Firma solo con il nome")[0].click(); await tick(10);
+  assert.ok(!sent.some((s) => s.cmd === "memoria_elimina"), "nessuna cancellazione prima della conferma");
+  byText(el.shadowRoot, "Annulla")[0].click(); await tick(10);
+  assert.ok(!sent.some((s) => s.cmd === "memoria_elimina"), "annullato: nessuna cancellazione");
+  all(el.shadowRoot, (n) => n.tag === "button" && n.attrs["aria-label"] === "Dimentica la regola: Firma solo con il nome")[0].click(); await tick(10);
+  const conf = all(el.shadowRoot, (n) => n.tag === "button" && n.textContent === "Dimentica");
+  conf[conf.length - 1].click(); await tick(30);
+  const d = sent.find((s) => s.cmd === "memoria_elimina");
+  assert.ok(d && d.args.conferma === true && d.args.id === "m2");
 }
 console.log("panel_smoke: ok");

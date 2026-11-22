@@ -849,7 +849,8 @@ class Assistant:
         regole = (j or {}).get('regole') if isinstance(j, dict) else None
         if not isinstance(regole, list):
             return []
-        addr = (addr or '').lower()
+        trovati = re.findall(r'[\w.+-]+@[\w-]+\.[\w.-]+', addr or '')
+        addr = trovati[0].lower() if trovati else ''
         mem, nuove = self._memorie(), []
         for x in regole[:3]:
             if not isinstance(x, dict) or not str(x.get('regola') or '').strip():
@@ -859,7 +860,7 @@ class Assistant:
             if amb != 'globale' and not chiave:
                 amb, chiave = 'globale', ''
             testo = str(x['regola']).strip()[:200]
-            if any(m['regola'].lower() == testo.lower() and m.get('chiave') == chiave for m in mem):
+            if any(m['regola'].lower() == testo.lower() and m.get('chiave') == chiave for m in mem + nuove):
                 continue
             nuove.append({'id': 'm%d' % int(datetime.now().timestamp() * 1000 + len(nuove)), 'ambito': amb,
                           'chiave': chiave, 'regola': testo})

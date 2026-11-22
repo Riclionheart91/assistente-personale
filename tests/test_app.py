@@ -1,4 +1,4 @@
-import os, sys, types, unittest
+import json, os, sys, types, unittest
 from datetime import datetime
 from unittest import mock
 
@@ -312,6 +312,62 @@ class T(unittest.TestCase):
         self.assertIn("1200", r)
         self.assertEqual(len(visti), 2)
         self.assertIn("Studio Rossi", visti[1])
+
+    def _api_stato(self, stato, chiamate=None):
+        def api(cmd, args):
+            if chiamate is not None:
+                chiamate.append((cmd, args))
+            if cmd == "pratiche":
+                return {"ok": True, "data": [{"id": 5, "titolo": "Preventivo cucina"}], "error": None}
+            if cmd == "pratica_stato":
+                return {"ok": True, "error": None, "data": {"stato": stato, "motivo": "Hai gia' risposto.",
+                        "domande_aperte": ["Quando ci vediamo?"], "promesse": ["Mandare le misure"]}}
+        return api
+
+    def test_chat_stato_pratica_in_attesa(self):
+        app = self._app_chat()
+        app.assistant._ia = True
+        chiamate = []
+        app.assistant.api = self._api_stato("in_attesa", chiamate)
+        app.assistant._gen = lambda *a, **k: '{"azione":"stato_pratica","q":"Mario"}'
+        t = app.chat({"text": "a che punto siamo con Mario?"})["data"]["testo"]
+        self.assertIn("Preventivo cucina", t)
+        self.assertIn("aspettando", t)
+        self.assertIn("Quando ci vediamo?", t)
+        self.assertIn("Mandare le misure", t)
+        self.assertNotIn("Rispondi sì", t)
+        self.assertEqual(app.db.kv.get("chat_pending", ""), "")
+        self.assertIn(("pratica_stato", {"id": 5}), chiamate)
+
+    def test_chat_stato_pratica_concluso_propone_la_chiusura(self):
+        app = self._app_chat()
+        app.assistant._ia = True
+        chiuse = []
+        base = self._api_stato("concluso")
+        def api(cmd, args):
+            if cmd == "chiudi":
+                chiuse.append(args["id"]); return {"ok": True, "data": {}, "error": None}
+            return base(cmd, args)
+        app.assistant.api = api
+        app.assistant._gen = lambda *a, **k: '{"azione":"stato_pratica","q":"Mario"}'
+        t = app.chat({"text": "e' finita con Mario?"})["data"]["testo"]
+        self.assertIn("Rispondi sì", t)
+        self.assertEqual(json.loads(app.db.kv["chat_pending"])["tipo"], "chiudi")
+        self.assertEqual(chiuse, [])  # nessuna chiusura senza conferma
+        app.assistant._gen = lambda *a, **k: None
+        self.assertIn("pratica chiusa", app.chat({"text": "sì"})["data"]["testo"])
+        self.assertEqual(chiuse, [5])
+
+    def test_chat_stato_pratica_non_trovata_o_ia_ko(self):
+        app = self._app_chat()
+        app.assistant._ia = True
+        app.assistant.api = lambda cmd, args: {"ok": True, "data": [], "error": None}
+        app.assistant._gen = lambda *a, **k: '{"azione":"stato_pratica","q":"Zeta"}'
+        self.assertIn("Non trovo una pratica di Zeta", app.chat({"text": "a che punto e' Zeta?"})["data"]["testo"])
+        base = self._api_stato("concluso")
+        app.assistant.api = lambda cmd, args: ({"ok": False, "data": None, "error": "x"} if cmd == "pratica_stato" else base(cmd, args))
+        self.assertIn("Non riesco a capire", app.chat({"text": "a che punto e' Mario?"})["data"]["testo"])
+        self.assertEqual(app.db.kv.get("chat_pending", ""), "")
 
     def test_chat_agente_non_cicla_all_infinito(self):
         app = self._app_chat()

@@ -308,7 +308,7 @@ class MailAssistant(hass.Hass):
     # comandi di sola lettura: niente aggiornamento del sensore in Home Assistant
     READ_CMDS = frozenset(("status", "today", "home", "pratiche", "pratica", "mail", "mail_dettaglio", "riassunto",
                            "settings_get", "servizio_stato", "ha_agenda", "wallet", "bollette", "bollette_confronta", "stile_stato", "wallet_scheda", "wallet_verifica", "wallet_categorie", "splitwise",
-                           "sposta_proponi", "storico_stato"))
+                           "sposta_proponi", "storico_stato", "memorie", "pratica_stato"))
 
     def run_cmd(self, cmd, args):
         """Esegue un comando del pannello (da evento HA o da richiesta HTTP). Ritorna {ok,data,error}."""
@@ -520,6 +520,29 @@ class MailAssistant(hass.Hass):
             out += "\nHo trovato anche: %s." % "; ".join(a["titolo"] for a in altre[:3])
         return out
 
+    _STATI_IT = {"da_rispondere": "tocca a te rispondere", "in_attesa": "stai aspettando una risposta dell'altra persona",
+                 "solo_info": "e' solo informativa, non c'e' niente da fare", "concluso": "sembra conclusa"}
+
+    def _chat_stato_pratica(self, q):
+        c, _ = self._trova_pratica(q)
+        if not c:
+            return ("Non trovo una pratica di %s." % q) if q else "Di quale pratica parli? Dimmi il nome del mittente."
+        r = self.assistant.api("pratica_stato", {"id": c["id"]})
+        if not r.get("ok"):
+            return "Non riesco a capire a che punto e' «%s» adesso." % c["titolo"]
+        d = r["data"]
+        out = "«%s»: %s." % (c["titolo"], self._STATI_IT.get(d.get("stato"), d.get("stato", "")))
+        if d.get("motivo"):
+            out += " " + d["motivo"].rstrip(".") + "."
+        if d.get("domande_aperte"):
+            out += "\nDomande aperte: %s." % "; ".join(d["domande_aperte"])
+        if d.get("promesse"):
+            out += "\nPromesse tue: %s." % "; ".join(d["promesse"])
+        if d.get("stato") == "concluso":
+            self.db.kv_set("chat_pending", json.dumps({"tipo": "chiudi", "id": c["id"], "titolo": c["titolo"]}))
+            out += "\nLa chiudo? Rispondi sì per confermare."
+        return out
+
     def _chat_chiudi(self, q):
         c, _ = self._trova_pratica(q)
         if not c:
@@ -680,7 +703,7 @@ class MailAssistant(hass.Hass):
         return "Da pagare in tutto %.2f €:\n%s" % (tot, "\n".join(righe))
 
     # --- l'IA, se attiva, capisce le frasi che le regole non riconoscono
-    _STRUMENTI = ("cerca_posta", "leggi_mail", "pratiche", "agenda", "spese", "bollette", "splitwise", "condominio", "importi")
+    _STRUMENTI = ("cerca_posta", "leggi_mail", "stato_pratica", "pratiche", "agenda", "spese", "bollette", "splitwise", "condominio", "importi")
 
     _DIRETTI = ("pratiche", "agenda", "spese", "bollette", "splitwise", "condominio", "importi")
 
@@ -694,6 +717,8 @@ class MailAssistant(hass.Hass):
                 return "\n".join("%s | %s | %s | %s" % (e["data"], e["da"], e["oggetto"], e["estratto"]) for e in el)
             if nome == "leggi_mail":
                 return self._chat_riassumi(str(j.get("q") or ""))
+            if nome == "stato_pratica":
+                return self._chat_stato_pratica(str(j.get("q") or ""))
             if nome == "pratiche":
                 return self._chat_sospeso()
             if nome == "agenda":
@@ -734,6 +759,7 @@ class MailAssistant(hass.Hass):
             "STRUMENTI DI LETTURA (usali per cercare i dati prima di rispondere; vedrai il risultato e potrai usarne un altro):\n"
             "- {\"azione\":\"cerca_posta\",\"q\":\"parole chiave\"}: cerca nella posta già letta (mittente, oggetto, testo)\n"
             "- {\"azione\":\"leggi_mail\",\"q\":\"mittente\"}: riassunto di una mail e dei suoi allegati\n"
+            "- {\"azione\":\"stato_pratica\",\"q\":\"nome mittente\"}: a che punto è la conversazione con una persona (domande aperte, promesse, se è conclusa)\n"
             "- {\"azione\":\"pratiche\"}, {\"azione\":\"agenda\",\"data\":\"YYYY-MM-DD\",\"giorni\":1 o 7}, "
             "{\"azione\":\"spese\",\"mese\":\"YYYY-MM\" o vuoto}, {\"azione\":\"bollette\"}, {\"azione\":\"splitwise\"}, "
             "{\"azione\":\"condominio\"}, {\"azione\":\"importi\"}\n"
@@ -757,6 +783,8 @@ class MailAssistant(hass.Hass):
             az = str(j.get("azione", ""))
             if passo == 0 and az in self._DIRETTI:  # visualizzazioni semplici: nessun passo in piu'
                 return self._chat_parse(j, now) or {"tipo": "risposta", "testo": str(self._strumento(az, j, now))[:800]}
+            if az == "stato_pratica":  # risposta gia' completa (puo' proporre la chiusura): niente altri passi
+                return {"tipo": "risposta", "testo": str(self._strumento(az, j, now))[:800]}
             if az in self._STRUMENTI and passo < 3:
                 ris = str(self._strumento(az, j, now))[:1800]
                 prompt += "\n\n[Strumento %s %s]\nRisultato:\n%s\n\nOra rispondi o usa un altro strumento." % (

@@ -1108,6 +1108,38 @@ class AssistentePanel extends HTMLElement {
     ciclo();
   }
 
+  /* Regole imparate dalle correzioni alle bozze (restano sul Raspberry). */
+  _sezioneMemorie(b) {
+    const sec = h("section", { class: "sec" }, h("div", { class: "eyebrow", text: "Cosa ho imparato dalle tue correzioni" }));
+    const corpo = h("div", { class: "list" });
+    sec.appendChild(corpo);
+    b.appendChild(sec);
+    const gen = this._gen;
+    const ambito = (m) => m.ambito === "globale" ? "Sempre" : (m.ambito === "dominio" ? "Per @" : "Per ") + (m.chiave || "");
+    const disegna = (lista) => {
+      clear(corpo);
+      if (!Array.isArray(lista) || !lista.length) {
+        corpo.appendChild(h("div", { class: "sw-row" }, h("div", { class: "m" }, h("div", { class: "tt", text: "Ancora niente: quando correggi una bozza e la mandi, ricavo qui le regole." }))));
+        return;
+      }
+      for (const m of lista) {
+        const dim = h("button", { class: "btn plain", "aria-label": "Dimentica la regola: " + m.regola }, "Dimentica");
+        dim.addEventListener("click", async () => {
+          const si = await this._conferma({ titolo: "Dimenticare questa regola?", conferma: "Dimentica", pericolo: true, testo: "\u00AB" + m.regola + "\u00BB: le prossime bozze non la seguiranno pi\u00F9." });
+          if (si) this._azione(dim, () => this.call("memoria_elimina", { id: m.id, conferma: true }), "Regola dimenticata.", ciclo);
+        });
+        corpo.appendChild(h("div", { class: "sw-row" },
+          h("div", { class: "m" }, h("div", { class: "tt", text: m.regola }), h("div", { class: "ss", text: ambito(m) })), dim));
+      }
+    };
+    const ciclo = async () => {
+      if (gen !== this._gen) return;
+      try { disegna(await this.call("memorie")); }
+      catch (e) { clear(corpo); corpo.appendChild(this._msg(e.message, true)); }
+    };
+    ciclo();
+  }
+
   /* Analisi della posta passata: cerca cosa e' rimasto in sospeso. Non crea niente da sola. */
   _sezioneStorico(b) {
     const sec = h("section", { class: "sec" }, h("div", { class: "eyebrow", text: "Posta passata" }));
@@ -1197,6 +1229,7 @@ class AssistentePanel extends HTMLElement {
       if (titolo === "Posta") b.appendChild(att);
     }
     this._sezioneStile(b);
+    this._sezioneMemorie(b);
     this._sezioneStorico(b);
     const coll = h("div", { class: "list" });
     const elenco = Array.isArray(serv) ? serv : [];
