@@ -680,6 +680,44 @@ class MailAssistant(hass.Hass):
         return "Da pagare in tutto %.2f €:\n%s" % (tot, "\n".join(righe))
 
     # --- l'IA, se attiva, capisce le frasi che le regole non riconoscono
+    _STRUMENTI = ("cerca_posta", "leggi_mail", "pratiche", "agenda", "spese", "bollette", "splitwise", "condominio", "importi")
+
+    _DIRETTI = ("pratiche", "agenda", "spese", "bollette", "splitwise", "condominio", "importi")
+
+    def _strumento(self, nome, j, now):
+        """Esegue uno strumento di SOLA LETTURA e restituisce il testo del risultato."""
+        try:
+            if nome == "cerca_posta":
+                el = self.assistant.cerca_posta(str(j.get("q") or ""))
+                if not el:
+                    return "Nessuna mail trovata."
+                return "\n".join("%s | %s | %s | %s" % (e["data"], e["da"], e["oggetto"], e["estratto"]) for e in el)
+            if nome == "leggi_mail":
+                return self._chat_riassumi(str(j.get("q") or ""))
+            if nome == "pratiche":
+                return self._chat_sospeso()
+            if nome == "agenda":
+                try:
+                    d = datetime.strptime(str(j.get("data", "")), "%Y-%m-%d").date()
+                except ValueError:
+                    d = now.date()
+                return self._chat_agenda({"data": d, "giorni": 7 if j.get("giorni") == 7 else 1})
+            if nome == "spese":
+                mm = str(j.get("mese") or "")
+                return self._chat_spese({"tipo": "spese", "scorso": False,
+                                         "mese_n": int(mm[5:7]) if re.match(r"^\d{4}-(0[1-9]|1[0-2])$", mm) else None})
+            if nome == "bollette":
+                return self._chat_bollette()
+            if nome == "splitwise":
+                return self._chat_splitwise({"tipo": "splitwise"})
+            if nome == "condominio":
+                return self._chat_condominio()
+            if nome == "importi":
+                return self._chat_importi()
+        except Exception as e:  # uno strumento rotto non deve fermare la chat
+            self.assistant.log("chat strumento %s: %s" % (nome, e))
+        return "Non riesco a leggere questo dato."
+
     def _chat_pianifica(self, text, now):
         if not self.assistant.setting("usa_ia"):
             return None
@@ -692,22 +730,44 @@ class MailAssistant(hass.Hass):
             hist = []
         storia = "\n".join("Utente: %s\nAssistente: %s" % (u, a) for u, a in hist[-3:])
         sistema = (
-            "Sei l'assistente personale di Riccardo. Oggi è %s, %s. Capisci cosa vuole e rispondi SOLO con un oggetto JSON "
-            "con il campo \"azione\": agenda (campi data YYYY-MM-DD, giorni 1 o 7), promemoria (titolo, data, ora HH:MM), "
-            "evento (titolo, data, ora), sospeso, importi (importi da pagare nelle pratiche), riassumi (q = nome del mittente), "
-            "chiudi (q), bozza (q = risposta a una mail GIA' ricevuta), scrivi (dest = a chi, argomento = di cosa: mail NUOVA a qualcuno, anche per chiedere novità o fare un sollecito), categorizza (movimenti Wallet senza categoria da proporre), spese (riepilogo spese di un "
-            "mese: mese = YYYY-MM oppure vuoto per il corrente), condominio (salvadanaio e rata condominio), splitwise "
-            "(chi deve cosa), bollette (bollette e fatture da pagare, scadenze), risposta (testo = risposta breve in italiano, informale, senza emoji). "
-            "Scegli l'azione dal significato della frase, non dalle singole parole. Usa risposta per domande generiche e "
-            "basati solo sui dati qui sotto; non puoi controllare la casa. Non inventare.\n"
+            "Sei l'assistente personale di Riccardo. Oggi è %s, %s. Lavori a passi e a ogni passo rispondi SOLO con un oggetto JSON.\n"
+            "STRUMENTI DI LETTURA (usali per cercare i dati prima di rispondere; vedrai il risultato e potrai usarne un altro):\n"
+            "- {\"azione\":\"cerca_posta\",\"q\":\"parole chiave\"}: cerca nella posta già letta (mittente, oggetto, testo)\n"
+            "- {\"azione\":\"leggi_mail\",\"q\":\"mittente\"}: riassunto di una mail e dei suoi allegati\n"
+            "- {\"azione\":\"pratiche\"}, {\"azione\":\"agenda\",\"data\":\"YYYY-MM-DD\",\"giorni\":1 o 7}, "
+            "{\"azione\":\"spese\",\"mese\":\"YYYY-MM\" o vuoto}, {\"azione\":\"bollette\"}, {\"azione\":\"splitwise\"}, "
+            "{\"azione\":\"condominio\"}, {\"azione\":\"importi\"}\n"
+            "AZIONI FINALI (chiudono il ragionamento; quelle che scrivono chiedono comunque conferma a Riccardo): "
+            "promemoria (titolo, data, ora HH:MM), evento (titolo, data, ora), sospeso, chiudi (q), "
+            "bozza (q = risposta a una mail GIA' ricevuta), scrivi (dest = a chi, argomento = di cosa: mail NUOVA a qualcuno, anche per novità o solleciti), "
+            "categorizza (movimenti Wallet senza categoria da proporre), "
+            "risposta (testo = risposta finale breve in italiano, informale, senza emoji, costruita sui risultati degli strumenti).\n"
+            "Scegli dal significato della frase, non dalle singole parole. Per domande sui dati (\"cosa mi ha scritto…\", \"quanto…\", "
+            "\"quando…\") usa prima uno strumento e poi risposta. Basati solo sui dati visti; non puoi controllare la casa. Non inventare.\n"
             "Pratiche aperte:\n%s\nUltimi scambi:\n%s" % (self._data_it(now.date()), now.date().isoformat(), prat or "(nessuna)", storia))
-        out = self.assistant._gen(sistema, core.sanitize(text), True, "chat")
-        try:
-            j = json.loads(out) if out else None
-        except ValueError:
-            j = None
-        if not isinstance(j, dict):
-            return None
+        prompt = core.sanitize(text)
+        for passo in range(4):
+            out = self.assistant._gen(sistema, prompt, True, "chat")
+            try:
+                j = json.loads(out) if out else None
+            except ValueError:
+                j = None
+            if not isinstance(j, dict):
+                return None
+            az = str(j.get("azione", ""))
+            if passo == 0 and az in self._DIRETTI:  # visualizzazioni semplici: nessun passo in piu'
+                return self._chat_parse(j, now) or {"tipo": "risposta", "testo": str(self._strumento(az, j, now))[:800]}
+            if az in self._STRUMENTI and passo < 3:
+                ris = str(self._strumento(az, j, now))[:1800]
+                prompt += "\n\n[Strumento %s %s]\nRisultato:\n%s\n\nOra rispondi o usa un altro strumento." % (
+                    az, json.dumps({k: v for k, v in j.items() if k != "azione"}, ensure_ascii=False)[:150], ris)
+                continue
+            if az in self._STRUMENTI:  # troppi passi: mostra l'ultimo risultato
+                return {"tipo": "risposta", "testo": str(self._strumento(az, j, now))[:800]}
+            return self._chat_parse(j, now)
+        return None
+
+    def _chat_parse(self, j, now):
         az = str(j.get("azione", ""))
         try:
             d = datetime.strptime(str(j.get("data", "")), "%Y-%m-%d").date() if j.get("data") else None
@@ -721,6 +781,8 @@ class MailAssistant(hass.Hass):
             return {"tipo": "agenda", "data": d or now.date(), "giorni": 7 if j.get("giorni") == 7 else 1}
         if az in ("promemoria", "evento") and j.get("titolo"):
             return {"tipo": az, "titolo": str(j["titolo"])[:150], "data": d, "ora": ora}
+        if az == "pratiche":
+            return {"tipo": "sospeso"}
         if az in ("sospeso", "importi", "categorizza", "condominio", "splitwise", "bollette"):
             return {"tipo": az}
         if az == "spese":

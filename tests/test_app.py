@@ -295,6 +295,35 @@ class T(unittest.TestCase):
         app.assistant._gen = lambda *a, **k: '{"azione":"risposta","testo":"Bevi acqua."}'
         self.assertEqual(app.chat({"text": "consigli"})["data"]["testo"], "Bevi acqua.")
 
+    def test_chat_agente_cerca_nella_posta_e_risponde(self):
+        app = self._app_chat()
+        app.assistant._ia = True
+        app.assistant.cerca_posta = lambda q, limit=6: [
+            {"data": "2026-11-20", "da": "Studio Rossi", "oggetto": "Preventivo", "estratto": "totale 1200 euro"}]
+        app.assistant.log = lambda *a: None
+        visti = []
+        def gen(sistema, prompt, *a, **k):
+            visti.append(prompt)
+            if "Risultato" not in prompt:
+                return '{"azione":"cerca_posta","q":"architetto preventivo"}'
+            return '{"azione":"risposta","testo":"Lo studio Rossi ti ha scritto: 1200 euro."}'
+        app.assistant._gen = gen
+        r = app.chat({"text": "cosa mi ha scritto l'architetto?"})["data"]["testo"]
+        self.assertIn("1200", r)
+        self.assertEqual(len(visti), 2)
+        self.assertIn("Studio Rossi", visti[1])
+
+    def test_chat_agente_non_cicla_all_infinito(self):
+        app = self._app_chat()
+        app.assistant._ia = True
+        app.assistant.cerca_posta = lambda q, limit=6: []
+        app.assistant.log = lambda *a: None
+        n = []
+        app.assistant._gen = lambda *a, **k: (n.append(1), '{"azione":"cerca_posta","q":"x"}')[1]
+        r = app.chat({"text": "cerca qualcosa di strano"})["data"]["testo"]
+        self.assertLessEqual(len(n), 4)
+        self.assertTrue(r)
+
     def test_find_dict_forme_diverse(self):
         a = {"calendar.personale": {"events": []}}
         for forma in (a, {"result": a}, {"result": {"response": a}}, [{"x": a}]):

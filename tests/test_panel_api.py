@@ -548,6 +548,17 @@ class TestMascheraEWalletCategorie(unittest.TestCase):
         self.assertEqual(patched, [{'id': 'R1', 'categoryId': 'C1'}])
 
 
+class TestCercaPosta(Base):
+    def test_cerca_per_parole_in_oggetto_e_testo(self):
+        r = self.a.cerca_posta('fattura energia')
+        self.assertEqual(len(r), 1)
+        self.assertIn('Fattura', r[0]['oggetto'])
+        self.assertIn('82,50', r[0]['estratto'])
+        self.assertEqual(self.a.cerca_posta('assemblea')[0]['oggetto'][:12], 'Convocazione')
+        self.assertEqual(self.a.cerca_posta('inesistentexyz'), [])
+        self.assertEqual(self.a.cerca_posta('a'), [])
+
+
 class TestHome(unittest.TestCase):
     def test_home_unisce_oggi_e_stato(self):
         a, _ = make()

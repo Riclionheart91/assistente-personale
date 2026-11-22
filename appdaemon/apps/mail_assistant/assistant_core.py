@@ -1866,6 +1866,19 @@ class Assistant:
                'avv', 'sig', 'signor', 'signore', 'signora', 'geometra', 'geom', 'il', 'lo', 'la', 'l', 'studio',
                'ditta', 'sig.ra', 'dr', 'prof', 'professor', 'professore'}
 
+    def cerca_posta(self, q, limit=6):
+        """Ricerca nella posta gia' letta: [{data, da, oggetto, estratto}] dalle piu' recenti."""
+        parole = [w.lower() for w in re.findall(r"[\wÀ-ú]{3,}", q or '')][:4]
+        if not parole:
+            return []
+        cond = ' AND '.join("(lower(mittente||' '||mittente_addr||' '||oggetto||' '||coalesce(corpo,'')) LIKE ?)" for _ in parole)
+        righe = self.db.all(
+            "SELECT mittente, mittente_addr, oggetto, ricevuto, corpo FROM messaggi WHERE " + cond +
+            " ORDER BY ricevuto DESC LIMIT ?",
+            tuple('%' + w.replace('%', '').replace('_', '') + '%' for w in parole) + (int(limit),))
+        return [{'data': (r['ricevuto'] or '')[:10], 'da': r['mittente'] or r['mittente_addr'] or '',
+                 'oggetto': r['oggetto'] or '', 'estratto': re.sub(r'\s+', ' ', r['corpo'] or '')[:200]} for r in righe]
+
     def trova_destinatari(self, testo):
         """[{nome, addr}] dalla posta gia' letta, i piu' recenti per primi."""
         parole = sorted({w.lower() for w in re.findall(r"[\wÀ-ú]{3,}", testo or '') if w.lower() not in self._TITOLI},
