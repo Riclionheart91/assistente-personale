@@ -717,6 +717,9 @@ class AssistentePanel extends HTMLElement {
         }, (e) => { cerca.disabled = false; this._toast(e.message); });
       });
       b.appendChild(h("div", { class: "btn-row" }, cerca));
+      for (const o of d.avvisi_risparmio || []) {
+        b.appendChild(h("div", { class: "note", role: "note", text: "Offerta " + o.nome + ": a occhio risparmieresti circa " + euro(o.esito.risparmio_annuo) + " all'anno (oltre la tua soglia di " + euro(d.soglia_risparmio) + ")." }));
+      }
       const el = d.bollette || [];
       if (!el.length) b.appendChild(this._msg(sc.stato === "mai" || !sc.stato ? "Non ho ancora cercato le bollette: tocca «Cerca nella posta»." : "Nessuna bolletta trovata."));
       else b.appendChild(h("div", { class: "list" }, el.map((x) => {
@@ -726,7 +729,8 @@ class AssistentePanel extends HTMLElement {
           x.stato === "pagata" ? "pagata" : null].filter(Boolean).join(" \u00B7 ");
         return h("button", { class: "row", "aria-label": "Apri la bolletta " + x.fornitore, onclick: () => this._sheetBolletta(x, ricarica) },
           h("span", { class: "emo", "aria-hidden": "true", text: EMO[x.tipo] || "\u{1F9FE}" }),
-          h("span", { class: "m" }, h("span", { class: "tt", text: x.fornitore + " \u00B7 " + x.tipo }), h("span", { class: "ss", text: sotto })),
+          h("span", { class: "m" }, h("span", { class: "tt", text: x.fornitore + " \u00B7 " + x.tipo }), h("span", { class: "ss", text: sotto }),
+            (x.anomalie || []).length ? h("span", { class: "chips" }, x.anomalie.map((a) => h("span", { class: "badge " + (a.gravita === "alta" ? "danger" : a.gravita === "media" ? "warn" : "tint"), text: a.titolo }))) : null),
           h("span", { class: "badge " + cls, text: euro(x.importo) }));
       })));
       // costo per unita' e confronto con un'offerta
@@ -734,7 +738,8 @@ class AssistentePanel extends HTMLElement {
         if (t.unitario_ultimo) b.appendChild(h("div", { class: "kv", text: t.tipo + ": " + t.unitario_ultimo.toFixed(3).replace(".", ",") + " \u20AC per unit\u00E0 nell'ultima bolletta" +
           (t.variazione !== null ? " (" + (t.variazione > 0 ? "+" : "") + t.variazione.toString().replace(".", ",") + "% dalla prima)" : "") }));
       }
-      this._confrontoOfferta(b);
+      this._offerteSalvate(b, d.offerte || [], d.soglia_risparmio, ricarica);
+      this._confrontoOfferta(b, ricarica);
     });
     ricarica();
   }
@@ -757,20 +762,60 @@ class AssistentePanel extends HTMLElement {
     const righe = [x.oggetto, x.importo !== null ? "Importo: " + euro(x.importo) : null, x.scadenza ? "Scadenza: " + dataBreve(x.scadenza) : null,
       x.periodo_dal && x.periodo_al ? "Periodo: " + dataBreve(x.periodo_dal) + " \u2013 " + dataBreve(x.periodo_al) : null,
       x.consumo ? "Consumo: " + x.consumo + " " + (x.unita || "") : null].filter(Boolean);
+    const an = x.anomalie || [];
+    const blocchi = an.map((a) => h("div", { class: "note", role: "note" }, h("span", { class: "badge " + (a.gravita === "alta" ? "danger" : a.gravita === "media" ? "warn" : "tint"), text: a.titolo }), " " + a.testo));
+    const reclamo = h("div", { class: "kv", "aria-live": "polite" });
+    const mostraReclamo = (testo) => {
+      clear(reclamo);
+      const ta = h("textarea", { class: "field", rows: "9", readonly: "readonly", "aria-label": "Bozza di reclamo" });
+      ta.value = testo;
+      const copia = h("button", { class: "btn plain" }, "Copia");
+      copia.addEventListener("click", async () => {
+        try { await navigator.clipboard.writeText(testo); this._toast("Bozza copiata."); } catch (e) { ta.select(); this._toast("Selezionata: copiala a mano."); }
+      });
+      reclamo.appendChild(ta);
+      reclamo.appendChild(h("div", { class: "kv", text: "Non l'ho inviata: copiala e mandala tu dal tuo programma di posta." }));
+      reclamo.appendChild(h("div", { class: "btn-row" }, copia));
+    };
+    if (an.length) {
+      const prepara = h("button", { class: "btn plain" }, x.reclamo ? "Rifai la bozza di reclamo" : "Prepara una bozza di reclamo");
+      prepara.addEventListener("click", () => {
+        prepara.disabled = true;
+        this.call("bolletta_reclamo", { id: x.id }).then((r) => { prepara.disabled = false; x.reclamo = r.testo; mostraReclamo(r.testo); },
+          (e) => { prepara.disabled = false; this._toast(e.message); });
+      });
+      bt.unshift(prepara);
+      if (x.reclamo) mostraReclamo(x.reclamo);
+    }
     const sheet = h("div", { class: "sheet", role: "dialog", "aria-modal": "true", "aria-label": "Bolletta" },
-      h("h2", { text: x.fornitore + " \u00B7 " + x.tipo }), righe.map((t) => h("div", { class: "kv", text: t })), h("div", { class: "btn-row" }, bt));
+      h("h2", { text: x.fornitore + " \u00B7 " + x.tipo }), righe.map((t) => h("div", { class: "kv", text: t })), blocchi, reclamo, h("div", { class: "btn-row" }, bt));
     clear(this._overlay);
     this._overlay.appendChild(h("div", { class: "modal", onclick: (ev) => { if (ev.target === ev.currentTarget) chiudi(); } }, sheet));
   }
 
-  _confrontoOfferta(b) {
+  _offerteSalvate(b, offerte, soglia, ricarica) {
+    if (!offerte.length) return;
+    const lista = h("div", { class: "list" }, offerte.map((o) => {
+      const e = o.esito;
+      const testo = !e ? "Non ho abbastanza bollette per il confronto." : e.risparmio_annuo > 0 ? "Risparmieresti circa " + euro(e.risparmio_annuo) + " all'anno" + (e.risparmio_annuo > soglia ? "" : " (sotto la tua soglia)") : "Spenderesti circa " + euro(-e.risparmio_annuo) + " in pi\u00F9 all'anno";
+      const del = h("button", { class: "btn plain", "aria-label": "Elimina l'offerta " + o.nome }, "Elimina");
+      del.addEventListener("click", async () => {
+        const si = await this._conferma({ titolo: "Eliminare l'offerta?", conferma: "Elimina", testo: "La tolgo dall'elenco delle offerte che tengo d'occhio.", dettagli: [o.nome] });
+        if (si) this._azione(del, () => this.call("offerta_elimina", { id: o.id, conferma: true }), "Offerta eliminata.", ricarica);
+      });
+      return h("div", { class: "kv" }, h("strong", { text: o.nome + " \u00B7 " + o.tipo }), " " + testo + " ", del);
+    }));
+    b.appendChild(h("section", { class: "card", "aria-label": "Offerte che tengo d'occhio" }, h("div", { class: "lbl", text: "Offerte che tengo d'occhio" }), lista));
+  }
+
+  _confrontoOfferta(b, ricarica) {
     const tipo = h("select", { "aria-label": "Tipo di fornitura" }, h("option", { value: "luce" }, "Luce (\u20AC/kWh)"), h("option", { value: "gas" }, "Gas (\u20AC/Smc)"));
     const prezzo = h("input", { class: "search", type: "text", inputmode: "decimal", placeholder: "Prezzo all-in per unit\u00E0, es. 0,24", "aria-label": "Prezzo per unit\u00E0" });
     const quota = h("input", { class: "search", type: "text", inputmode: "decimal", placeholder: "Quota fissa al mese, es. 8", "aria-label": "Quota fissa mensile" });
     const esito = h("div", { class: "kv", "aria-live": "polite" });
     const vai = h("button", { class: "btn primary" }, "Calcola");
+    const num = (v) => parseFloat(String(v).replace(",", "."));
     vai.addEventListener("click", () => {
-      const num = (v) => parseFloat(String(v).replace(",", "."));
       clear(esito);
       vai.disabled = true;
       this.call("bollette_confronta", { tipo: tipo.value, prezzo: num(prezzo.value), quota_mensile: num(quota.value || "0") }).then((r) => {
@@ -780,6 +825,13 @@ class AssistentePanel extends HTMLElement {
           "Oggi spendi circa " + euro(r.attuale_annuo) + ", con l'offerta " + euro(r.nuovo_annuo) + ": " + (ris > 0 ? "risparmi circa " + euro(ris) : "spenderesti " + euro(-ris) + " in pi\u00F9") + " all'anno." +
           (r.stimato ? " Stima approssimativa: non ho letto i periodi di fatturazione." : "") }));
         esito.appendChild(h("div", { class: "kv", text: "Usa il prezzo comprensivo di imposte e oneri, come lo mostra l'offerta. Controlla anche durata e penali." }));
+        const salva = h("button", { class: "btn plain" }, "Tieni d'occhio questa offerta");
+        salva.addEventListener("click", async () => {
+          const si = await this._conferma({ titolo: "Salvare l'offerta?", conferma: "Salva", testo: "La confronto con le tue bollette e te ne parlo nel briefing solo se fa risparmiare oltre la soglia che hai scelto.",
+            dettagli: [tipo.value + " \u00B7 " + prezzo.value + " per unit\u00E0" + (quota.value ? " + " + quota.value + " al mese" : "")] });
+          if (si) this._azione(salva, () => this.call("offerta_salva", { tipo: tipo.value, prezzo: num(prezzo.value), quota_mensile: num(quota.value || "0"), conferma: true }), "Offerta salvata.", ricarica);
+        });
+        esito.appendChild(h("div", { class: "btn-row" }, salva));
       }, (e) => { vai.disabled = false; esito.appendChild(this._msg(e.message, true)); });
     });
     b.appendChild(h("section", { class: "card", "aria-label": "Confronto con un'offerta" },
@@ -1196,6 +1248,14 @@ class AssistentePanel extends HTMLElement {
       b.appendChild(h("section", { class: "sec" }, h("div", { class: "eyebrow", text: titolo }), lista));
       if (titolo === "Posta") b.appendChild(att);
     }
+    const soglia = h("input", { class: "search", type: "text", inputmode: "decimal", "aria-label": "Soglia di risparmio in euro l'anno", value: String(s.soglia_risparmio === undefined ? 30 : s.soglia_risparmio).replace(".", ",") });
+    soglia.addEventListener("change", () => {
+      const n = parseFloat(String(soglia.value).replace(",", "."));
+      if (!(n >= 0)) { this._toast("Scrivi un importo in euro."); return; }
+      this.call("settings_set", { key: "soglia_risparmio", value: n }).then(() => this._toast("Soglia salvata."), (e) => this._toast(e.message));
+    });
+    b.appendChild(h("section", { class: "sec" }, h("div", { class: "eyebrow", text: "Bollette" }),
+      h("div", { class: "kv", text: "Ti avviso di un'offerta salvata solo se fa risparmiare più di questa cifra (euro l'anno)." }), soglia));
     this._sezioneStile(b);
     this._sezioneStorico(b);
     const coll = h("div", { class: "list" });

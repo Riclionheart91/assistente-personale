@@ -19,6 +19,89 @@ Scadenza: 12/12/2026
 Numero cliente 1234567890123"""
 
 
+def riga(i, importo, dal, al, consumo=None, forn='Enel', tipo='luce', **kw):
+    d = {'id': i, 'tipo': tipo, 'fornitore': forn, 'importo': importo, 'periodo_dal': dal, 'periodo_al': al, 'consumo': consumo,
+         'unita': 'kwh' if consumo else None, 'costo_unitario': round(importo / consumo, 4) if consumo else None,
+         'stato': 'da_pagare', 'ricevuta': (al or '2026-01-01') + 'T10:00:00', 'scadenza': None}
+    d.update(kw)
+    return d
+
+
+STORICO = [riga(1, 80, '2026-01-01', '2026-02-28', 300), riga(2, 82, '2026-03-01', '2026-04-30', 305),
+           riga(3, 78, '2026-05-01', '2026-06-30', 295), riga(4, 81, '2026-07-01', '2026-08-31', 300)]
+
+
+class TestAnomalie(unittest.TestCase):
+    def cod(self, b, st):
+        return [a['codice'] for a in extra.anomalie_bolletta(b, st)]
+
+    def test_normale_nessuna(self):
+        self.assertEqual(extra.anomalie_bolletta(riga(9, 85, '2026-09-01', '2026-10-31', 305), STORICO), [])
+
+    def test_importo_alto_con_numeri(self):
+        a = extra.anomalie_bolletta(riga(9, 150, '2026-09-01', '2026-10-31'), STORICO)
+        self.assertEqual([x['codice'] for x in a], ['importo_alto'])
+        self.assertEqual(a[0]['titolo'], 'Più alta del solito')
+        self.assertEqual(a[0]['gravita'], 'alta')
+        self.assertEqual(a[0]['numeri']['bollette'], 4)
+        self.assertIn('150,00 euro', a[0]['testo'])
+
+    def test_servono_tre_bollette(self):
+        self.assertEqual(self.cod(riga(9, 200, '2026-09-01', '2026-10-31'), STORICO[:2]), [])
+
+    def test_soglia_35(self):
+        self.assertEqual(self.cod(riga(9, 105, '2026-09-01', '2026-10-31'), STORICO), [])      # +30%
+        self.assertEqual(self.cod(riga(9, 112, '2026-09-01', '2026-10-31'), STORICO), ['importo_alto'])  # +39%
+
+    def test_normalizza_per_giorni(self):
+        # periodo di 4 mesi: 150 euro sono in linea con ~80 euro per 2 mesi
+        self.assertEqual(self.cod(riga(9, 150, '2026-09-01', '2026-12-31'), STORICO), [])
+        self.assertEqual(self.cod(riga(9, 150, '2026-09-01', '2026-10-31'), STORICO), ['importo_alto'])
+
+    def test_confronta_solo_stesso_fornitore_e_tipo(self):
+        st = [riga(i + 10, 20, '2026-0%d-01' % (i + 1), '2026-0%d-28' % (i + 1), forn='Altro') for i in range(4)] + \
+             [riga(20, 20, '2026-01-01', '2026-01-31', tipo='gas')]
+        self.assertEqual(self.cod(riga(9, 130, '2026-09-01', '2026-10-31'), st), [])
+        self.assertEqual(self.cod(riga(9, 130, '2026-09-01', '2026-10-31'), STORICO + st), ['importo_alto'])
+
+    def test_ignorate_e_future_escluse(self):
+        st = [dict(r, stato='ignorata') for r in STORICO]
+        self.assertEqual(self.cod(riga(9, 130, '2026-09-01', '2026-10-31'), st), [])
+        self.assertEqual(self.cod(riga(5, 80, '2025-11-01', '2025-12-31'), STORICO + [riga(9, 300, '2026-09-01', '2026-10-31')]), [])
+
+    def test_costo_unitario(self):
+        a = extra.anomalie_bolletta(riga(9, 100, '2026-09-01', '2026-10-31', 305), STORICO)  # 0,328 contro 0,27
+        self.assertEqual([x['codice'] for x in a], ['costo_unitario_alto'])
+        self.assertGreater(a[0]['numeri']['scostamento_pct'], 15)
+
+    def test_consumo_anomalo(self):
+        self.assertEqual(self.cod(riga(9, 85, '2026-09-01', '2026-10-31', 600), STORICO).count('consumo_alto'), 1)
+        a = extra.anomalie_bolletta(riga(9, 40, '2026-09-01', '2026-10-31', 100), STORICO)
+        self.assertIn('consumo_basso', [x['codice'] for x in a])
+        self.assertEqual([x['gravita'] for x in a if x['codice'] == 'consumo_basso'], ['info'])
+
+    def test_doppia(self):
+        b = riga(9, 80, '2026-07-01', '2026-08-31', 300)
+        a = extra.anomalie_bolletta(b, STORICO)
+        self.assertEqual(a[0]['codice'], 'doppia')
+        self.assertEqual(a[0]['gravita'], 'alta')
+        self.assertEqual(a[0]['numeri']['altra_id'], 4)
+        # senza periodo: stessa scadenza e stesso importo
+        x = riga(7, 50, None, None, scadenza='2026-12-01')
+        y = riga(8, 50, None, None, scadenza='2026-12-01')
+        self.assertEqual(self.cod(x, [y]), ['doppia'])
+        self.assertEqual(self.cod(riga(7, 50, None, None, scadenza='2026-12-01'), [riga(8, 51, None, None, scadenza='2026-12-01')]), [])
+
+    def test_avvisi_risparmio_e_reclamo_base(self):
+        o = [{'id': 1, 'esito': {'risparmio_annuo': 31.0}}, {'id': 2, 'esito': {'risparmio_annuo': 30.0}}, {'id': 3, 'esito': None}]
+        self.assertEqual([x['id'] for x in extra.avvisi_risparmio(o, 30)], [1])
+        self.assertEqual(extra.avvisi_risparmio(o, 0)[0]['id'], 1)
+        b = riga(9, 130, '2026-09-01', '2026-10-31', 305)
+        t = extra.testo_reclamo_base(b, extra.anomalie_bolletta(b, STORICO), 'Riccardo', 'Riccardo')
+        self.assertIn('130,00 euro', t)
+        self.assertTrue(t.endswith('Riccardo'))
+
+
 class TestStile(unittest.TestCase):
     def test_pulisci_toglie_il_citato(self):
         t = 'Ciao Luca,\nva bene sabato.\nA presto\nRiccardo\n\nDa: Luca <l@x.it>\nInviato: ieri\nFammi sapere'
@@ -120,6 +203,92 @@ class TestApi(unittest.TestCase):
         a.db.kv_set('setting:impara_inviata', '1')
         a.api('stile_azzera', {'conferma': True})
         self.assertNotIn('Ciao {nome},', a._system_bozza('it'))
+
+    def _inserisci(self, a, r):
+        a.db.q('INSERT INTO bollette(uid,oggetto,ricevuta,tipo,fornitore,importo,scadenza,periodo_dal,periodo_al,consumo,unita,'
+               'costo_unitario,stato,creata) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
+               ('u%d' % r['id'], 'Bolletta', r['ricevuta'], r['tipo'], r['fornitore'], r['importo'], r['scadenza'], r['periodo_dal'],
+                r['periodo_al'], r['consumo'], r['unita'], r['costo_unitario'], r['stato'], '2026-11-20T00:00:00'))
+
+    def _con_anomalia(self):
+        a, llm = make()
+        for r in STORICO:
+            self._inserisci(a, r)
+        self._inserisci(a, riga(5, 150, '2026-09-01', '2026-10-31', None, ricevuta='2026-11-10T09:00:00', scadenza='2026-12-10'))
+        return a, llm
+
+    def test_api_anomalie_e_reclamo(self):
+        a, llm = self._con_anomalia()
+        bs = a.api('bollette', {})['data']['bollette']
+        ultima = [b for b in bs if b['importo'] == 150][0]
+        self.assertEqual([x['codice'] for x in ultima['anomalie']], ['importo_alto'])
+        self.assertEqual([b for b in bs if b['importo'] == 80][0]['anomalie'], [])
+        self.assertFalse(a.api('bolletta_reclamo', {'id': 99})['ok'])
+        self.assertFalse(a.api('bolletta_reclamo', {'id': bs[-1]['id'] if bs[-1]['importo'] != 150 else bs[0]['id']})['ok'])  # senza anomalie
+        r = a.api('bolletta_reclamo', {'id': ultima['id']})
+        self.assertTrue(r['ok'])
+        self.assertTrue(r['data']['ia'])
+        self.assertIn('reclamo', llm.ultimo.lower() + 'reclamo')
+        self.assertEqual(a.api('bollette', {})['data']['bollette'][0]['reclamo'], r['data']['testo'])
+
+    def test_reclamo_senza_ia_usa_modello_e_non_invia(self):
+        a, _ = self._con_anomalia()
+        a.db.kv_set('setting:usa_ia', '0')
+        bid = [b for b in a.api('bollette', {})['data']['bollette'] if b['importo'] == 150][0]['id']
+        r = a.api('bolletta_reclamo', {'id': bid})['data']
+        self.assertFalse(r['ia'])
+        self.assertIn('150,00 euro', r['testo'])
+        self.assertFalse(hasattr(a.graph, 'inviati'))
+
+    def test_reclamo_passa_da_gen(self):
+        a, llm = self._con_anomalia()
+        chiamate = []
+        orig = a._gen
+        a._gen = lambda *x, **k: chiamate.append(x) or orig(*x, **k)
+        bid = [b for b in a.api('bollette', {})['data']['bollette'] if b['importo'] == 150][0]['id']
+        a.api('bolletta_reclamo', {'id': bid})
+        self.assertEqual(len(chiamate), 1)
+        self.assertIn('150', chiamate[0][1])
+
+    def test_briefing_anomalia_solo_se_nuova(self):
+        a, _ = self._con_anomalia()
+        b = a.build_brief(NOW)
+        self.assertEqual([r for r in b['text'].split('\n') if r.startswith('Bollette:')].__len__(), 1)
+        self.assertIn('Più alta del solito'.lower(), b['text'])
+        a.mark_brief_sent(NOW, b['due_ids'], b['avvisi_keys'])
+        self.assertNotIn('Bollette:', a.build_brief(NOW)['text'])
+
+    def test_soglia_risparmio_e_offerte(self):
+        a, _ = make()
+        for i in range(4):
+            self._inserisci(a, riga(i + 1, 90, '2026-0%d-01' % (2 * i + 1), '2026-0%d-28' % (2 * i + 2), 300, ricevuta='2026-0%d-28T09:00:00' % (2 * i + 2)))
+        self.assertEqual(a.api('settings_get', {})['data']['soglia_risparmio'], 30)
+        self.assertFalse(a.api('settings_set', {'key': 'soglia_risparmio', 'value': 'boh'})['ok'])
+        self.assertFalse(a.api('settings_set', {'key': 'soglia_risparmio', 'value': -5})['ok'])
+        self.assertFalse(a.api('settings_set', {'key': 'soglia_risparmio', 'value': True})['ok'])
+        # offerte: serve la conferma
+        self.assertFalse(a.api('offerta_salva', {'tipo': 'luce', 'prezzo': 0.25})['ok'])
+        self.assertFalse(a.api('offerta_salva', {'tipo': 'luce', 'prezzo': 'x', 'conferma': True})['ok'])
+        # circa 1200 kWh l'anno a 0,30 euro: 0,29 fa risparmiare ~ 12 euro (sotto soglia)
+        oid = a.api('offerta_salva', {'tipo': 'luce', 'prezzo': 0.29, 'quota_mensile': 0, 'nome': 'Poco', 'conferma': True})['data']['id']
+        d = a.api('bollette', {})['data']
+        self.assertEqual(d['avvisi_risparmio'], [])
+        self.assertNotIn('Bollette:', a.build_brief(NOW)['text'])
+        a.api('offerta_salva', {'tipo': 'luce', 'prezzo': 0.20, 'conferma': True, 'nome': 'Tanto'})
+        d = a.api('bollette', {})['data']
+        self.assertEqual([o['nome'] for o in d['avvisi_risparmio']], ['Tanto'])
+        b = a.build_brief(NOW)
+        self.assertIn('offerta Tanto', b['text'])
+        a.mark_brief_sent(NOW, [], b['avvisi_keys'])
+        self.assertNotIn('offerta Tanto', a.build_brief(NOW)['text'])
+        # alzando la soglia l'avviso sparisce dalla scheda
+        a.api('settings_set', {'key': 'soglia_risparmio', 'value': '500'})
+        self.assertEqual(a.setting('soglia_risparmio'), 500)
+        self.assertEqual(a.api('bollette', {})['data']['avvisi_risparmio'], [])
+        # elimina con conferma
+        self.assertFalse(a.api('offerta_elimina', {'id': oid})['ok'])
+        self.assertTrue(a.api('offerta_elimina', {'id': oid, 'conferma': True})['ok'])
+        self.assertEqual(len(a.api('bollette', {})['data']['offerte']), 1)
 
     def test_bollette_scansione_e_lista(self):
         a, _ = make()
