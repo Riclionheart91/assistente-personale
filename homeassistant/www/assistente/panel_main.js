@@ -256,6 +256,13 @@ select{width:100%;box-sizing:border-box;padding:12px;border-radius:12px;border:n
 `;
 
 /* ---- Pannello --------------------------------------------------------- */
+const TIPI_RISPOSTA = { conferma: "Conferma", rifiuto: "Rifiuto", richiesta_informazioni: "Richiesta informazioni",
+  ringraziamento: "Ringraziamento", sollecito: "Sollecito", risposta_informativa: "Risposta informativa" };
+const ETICHETTE_REGISTRO = { risposta_inviata: "Risposta inviata", mail_inviata: "Mail inviata", bozza_scartata: "Bozza scartata",
+  pratica_chiusa: "Pratica chiusa", mail_spostata: "Mail spostata", mail_cestinata: "Mail nel cestino", wallet_approvate: "Spese approvate",
+  wallet_categorie: "Categorie Wallet", bolletta_archiviata: "Bolletta archiviata", stile_impara: "Stile imparato", stile_azzera: "Stile azzerato",
+  memoria_eliminata: "Memoria eliminata" };
+
 class AssistentePanel extends HTMLElement {
   constructor() {
     super();
@@ -266,6 +273,7 @@ class AssistentePanel extends HTMLElement {
     this._q = "";
     this._detailId = null;
     this._showSettings = false;
+    this._showRegistro = false;
     this._pending = new Map();
     this._subscribing = null;
     this._reqSeq = 0;
@@ -373,6 +381,7 @@ class AssistentePanel extends HTMLElement {
     this._drawTabs();
     clear(this._content);
     this._content.scrollTop = 0;
+    if (this._showSettings && this._showRegistro) return this._viewRegistro();
     if (this._showSettings) return this._viewImpostazioni();
     if (this._detailId === "bollette") return this._viewBollette();
     if (typeof this._detailId === "string" && this._detailId.startsWith("m:")) return this._viewMail(this._detailId.slice(2));
@@ -386,7 +395,7 @@ class AssistentePanel extends HTMLElement {
 
   _apriDettaglio(id) { this._detailId = id; this._showSettings = false; this._go(this._tab); }
   _chiudiDettaglio() { this._detailId = null; this._go(this._tab); }
-  _apriImpostazioni() { this._showSettings = true; this._detailId = null; this._go(this._tab); }
+  _apriImpostazioni() { this._showSettings = true; this._showRegistro = false; this._detailId = null; this._go(this._tab); }
 
   /* -- pezzi comuni ----------------------------------------------------- */
   _head(eyebrow, titolo, conImpostazioni) {
@@ -924,7 +933,9 @@ class AssistentePanel extends HTMLElement {
     });
     scarta.addEventListener("click", () => this._azione(scarta, () => this.call("bozza", { id: bz.id, azione: "discard" }), "Bozza scartata.", ricarica));
     return h("section", { class: "card", "aria-label": "Bozza di risposta" },
-      h("div", { class: "lbl", text: "Bozza di risposta" }), h("p", { text: bz.testo || "" }),
+      h("div", { class: "lbl", text: "Bozza di risposta" }),
+      bz.tipo ? h("span", { class: "badge tint", text: TIPI_RISPOSTA[bz.tipo] || String(bz.tipo).replace(/_/g, " ") }) : null,
+      h("p", { text: bz.testo || "" }),
       h("div", { class: "note", text: "Parte da Outlook solo dopo il tuo tocco su Invia." }),
       istr, h("div", { class: "btn-row" }, invia, modifica, scarta));
   }
@@ -1158,6 +1169,55 @@ class AssistentePanel extends HTMLElement {
     ciclo();
   }
 
+  /* -- Registro delle azioni (sola lettura) ------------------------------ */
+  _viewRegistro() {
+    const box = h("div", { class: "page" });
+    this._content.appendChild(box);
+    box.appendChild(h("button", { class: "back", "aria-label": "Torna alle impostazioni", onclick: () => { this._showRegistro = false; this._go(this._tab); } }, icon("indietro", 22), "Impostazioni"));
+    box.appendChild(h("header", { class: "head" }, h("div", { class: "t" }, h("h1", { text: "Registro" }))));
+    box.appendChild(h("div", { class: "note", text: "Le ultime azioni fatte dall'assistente. Niente testi di mail: solo titoli, importi e numeri." }));
+    const filtri = h("div", { class: "btn-row", role: "group", "aria-label": "Filtra per tipo" });
+    const lista = h("div", { class: "list" });
+    const altre = h("button", { class: "btn plain" }, "Mostra altre");
+    altre.hidden = true;
+    box.appendChild(filtri); box.appendChild(lista); box.appendChild(altre);
+    const gen = this._gen;
+    let tipo = "";
+    let offset = 0;
+    const PAG = 100;
+    const data = (q) => { const m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}:\d{2})/.exec(q || ""); return m ? m[3] + "/" + m[2] + "/" + m[1] + " " + m[4] : String(q || ""); };
+    const carica = (reset) => {
+      if (reset) { offset = 0; clear(lista); lista.appendChild(this._spinner()); }
+      altre.disabled = true;
+      return this.call("registro", { tipo: tipo || undefined, limit: PAG, offset }).then((r) => {
+        if (gen !== this._gen) return;
+        if (reset) clear(lista);
+        r = r || {};
+        if (reset) {
+          clear(filtri);
+          const voci = [["", "Tutto"]].concat((r.tipi || []).map((t) => [t, ETICHETTE_REGISTRO[t] || t.replace(/_/g, " ")]));
+          for (const [v, nome] of voci) {
+            const bt = h("button", { class: "btn " + (v === tipo ? "primary" : "plain"), "aria-pressed": v === tipo ? "true" : "false" }, nome);
+            bt.addEventListener("click", () => { tipo = v; carica(true); });
+            filtri.appendChild(bt);
+          }
+        }
+        const righe = r.righe || [];
+        if (reset && !righe.length) lista.appendChild(this._msg("Ancora niente nel registro."));
+        for (const x of righe) {
+          lista.appendChild(h("div", { class: "sw-row" }, h("div", { class: "m" },
+            h("div", { class: "tt", text: x.dettaglio || "" }),
+            h("div", { class: "ss", text: data(x.quando) + " \u00B7 " + (ETICHETTE_REGISTRO[x.tipo] || String(x.tipo || "").replace(/_/g, " ")) + (x.esito && x.esito !== "ok" ? " \u00B7 non riuscita" : "") }))));
+        }
+        offset += righe.length;
+        altre.hidden = !r.altre;
+        altre.disabled = false;
+      }, (e) => { if (gen !== this._gen) return; clear(lista); lista.appendChild(this._msg(e.message, true)); });
+    };
+    altre.addEventListener("click", () => carica(false));
+    carica(true);
+  }
+
   _disegnaImpostazioni(s, serv, b) {
     const voci = [
       ["Posta", [
@@ -1198,6 +1258,10 @@ class AssistentePanel extends HTMLElement {
     }
     this._sezioneStile(b);
     this._sezioneStorico(b);
+    b.appendChild(h("section", { class: "sec" }, h("div", { class: "eyebrow", text: "Registro" }),
+      h("div", { class: "list" }, h("div", { class: "sw-row" },
+        h("div", { class: "m" }, h("div", { class: "tt", text: "Registro delle azioni" }), h("div", { class: "ss", text: "Cosa ho inviato, spostato, approvato o cancellato." })),
+        h("button", { class: "btn plain", "aria-label": "Apri il registro", onclick: () => { this._showRegistro = true; this._go(this._tab); } }, "Apri")))));
     const coll = h("div", { class: "list" });
     const elenco = Array.isArray(serv) ? serv : [];
     if (!elenco.length) coll.appendChild(this._msg("Stato dei collegamenti non disponibile."));

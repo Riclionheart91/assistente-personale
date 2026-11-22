@@ -60,7 +60,10 @@ function risp(cmd) {
   if (cmd === "bollette") return { riepilogo: { da_pagare: 87.4, n_da_pagare: 1, scadute: 0, per_tipo: [] }, scansione: { stato: "finito" },
     bollette: [{ id: 7, tipo: "luce", fornitore: "Enel", importo: 87.4, scadenza: "2026-12-12", giorni: 22, stato: "da_pagare", oggetto: "Bolletta luce", msg_key: null }] };
   if (cmd === "wallet_verifica") return [{ id: "U1", data: "2026-11-19", importo: -5.6, desc: "Foorban", cat_nome: "Ristoranti" }];
-  if (cmd === "pratica") return { card, messaggio: { da: "Ente", corpo: "<b>x</b>" }, bozze: [], cartella_proposta: "Bollette" };
+  if (cmd === "pratica") return { card, messaggio: { da: "Ente", corpo: "<b>x</b>" }, bozze: [{ id: 5, testo: "Ciao, confermo.", stato: "pronta", tipo: "conferma" }], cartella_proposta: "Bollette" };
+  if (cmd === "registro") return { righe: [{ id: 2, quando: "2026-11-22T10:30:00", tipo: "mail_cestinata", dettaglio: "Newsletter (#4)", esito: "ok" },
+    { id: 1, quando: "2026-11-21T09:05:00", tipo: "risposta_inviata", dettaglio: "Re: Fattura (bozza #3)", esito: "ok" }],
+    totale: 2, tipi: ["mail_cestinata", "risposta_inviata"], offset: 0, limit: 100, altre: false };
   return {};
 }
 
@@ -134,5 +137,25 @@ function risp(cmd) {
   conf[conf.length - 1].click(); await tick(30);
   const a = sent.find((s) => s.cmd === "bolletta_archivia");
   assert.ok(a && a.args.conferma === true && a.args.id === 7);
+}
+// 6. etichetta del tipo di risposta sulla card bozza
+{
+  const { el } = nuovo();
+  await tick(30);
+  all(el.shadowRoot, (n) => n.tag === "button" && n.attrs["aria-label"] && n.attrs["aria-label"].startsWith("Apri la pratica"))[0].click(); await tick(30);
+  assert.ok(all(el.shadowRoot, (n) => n.tag === "span" && n.textContent === "Conferma").length, "etichetta del tipo sulla bozza");
+}
+// 7. Registro: raggiungibile da Impostazioni, sola lettura, con filtro per tipo
+{
+  const { el, sent } = nuovo();
+  await tick(30);
+  all(el.shadowRoot, (n) => n.tag === "button" && n.attrs["aria-label"] === "Impostazioni")[0].click(); await tick(40);
+  all(el.shadowRoot, (n) => n.tag === "button" && n.attrs["aria-label"] === "Apri il registro")[0].click(); await tick(40);
+  const r = sent.find((x) => x.cmd === "registro");
+  assert.ok(r && r.args.limit === 100 && r.args.conferma === undefined, "registro in sola lettura");
+  const t = el.shadowRoot.textContent;
+  assert.ok(t.includes("Newsletter (#4)") && t.includes("22/11/2026 10:30") && t.includes("Mail nel cestino"), "mostra data, tipo e dettaglio");
+  byText(el.shadowRoot, "Risposta inviata")[0].click(); await tick(30);
+  assert.equal(sent.filter((x) => x.cmd === "registro").pop().args.tipo, "risposta_inviata", "filtro per tipo");
 }
 console.log("panel_smoke: ok");

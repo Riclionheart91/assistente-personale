@@ -284,3 +284,64 @@ def nome_file_archivio(tipo, fornitore, ricevuta, nome):
     d = (ricevuta or '')[:10]
     anno = d[:4] if re.match(r'^\d{4}-\d{2}-\d{2}$', d) else 'senza_data'
     return '%s/%s/%s_%s_%s' % (anno, pulito(tipo, 20), d or 'senza_data', pulito(fornitore, 24), pulito(nome, 60))
+
+
+# ------------------------------------------------------------------ tipo di risposta
+
+TIPI_RISPOSTA = ('conferma', 'rifiuto', 'richiesta_informazioni', 'ringraziamento', 'sollecito', 'risposta_informativa')
+
+_PAROLE_TIPO = (
+    ('rifiuto', ('rifiut', 'declin', 'non accett', 'non posso partecipare', 'non sono disponibile', 'dire di no',
+                 'digli di no', 'dille di no', 'no grazie', 'not interested', 'turn down', 'decline')),
+    ('sollecito', ('sollecit', 'promemoria', 'reminder', 'follow up', 'follow-up', 'ancora in attesa',
+                   'nessuna risposta', 'non ho ricevuto risposta', 'restiamo in attesa', 'ultimo avviso', 'ricordami di')),
+    ('ringraziamento', ('ringrazi', 'grazie per', 'thank you', 'thanks for', 'ti ringrazio', 'vi ringrazio')),
+    ('conferma', ('conferma', 'confermi', 'confermare', 'confermo', 'please confirm', 'confirm your', 'prenotazione',
+                  'appuntamento', 'appointment', 'rsvp', 'sei disponibile', 'siete disponibili', 'are you available')),
+    ('richiesta_informazioni', ('preventivo', 'quotation', 'informazioni su', 'chiedere informazioni', 'chiedi informazioni',
+                                'disponibilita', 'availability', 'quanto costa', 'listino', 'chiedigli', 'chiedile',
+                                'chiedere se', 'ask for')),
+    ('risposta_informativa', ('vorrei sapere', 'mi puoi dire', 'puoi dirmi', 'potresti dirmi', 'potete dirmi',
+                              'potreste indicare', 'let me know', 'fammi sapere', 'fateci sapere', 'sapere se',
+                              'could you tell', 'can you tell', 'could you let', 'come funziona', 'a che ora', 'dove si')),
+)
+
+SCHEMI_RISPOSTA = {
+    'conferma': 'Schema: conferma chiara in apertura, poi i dettagli utili (data, ora, luogo, importi) e il prossimo passo.',
+    'rifiuto': 'Schema: tono cortese, ringrazia, rifiuto chiaro, motivo breve senza giustificarti troppo, eventuale alternativa.',
+    'richiesta_informazioni': 'Schema: spiega in una riga perche\' scrivi, elenca le domande precise (a punti se sono piu\' di due), '
+                              'indica entro quando ti serve la risposta.',
+    'ringraziamento': 'Schema: ringraziamento sincero e breve, cosa e\' stato utile, eventuale disponibilita\' a risentirvi.',
+    'sollecito': 'Schema: richiamo gentile alla richiesta precedente, cosa manca, nuova scadenza, nessun tono accusatorio.',
+    'risposta_informativa': 'Schema: rispondi subito alla domanda, aggiungi solo i dettagli necessari, offri di chiarire altro.',
+}
+
+
+def _norm_tipo(t):
+    t = (t or '').lower()
+    for a, b in (('à', 'a'), ('è', 'e'), ('é', 'e'), ('ì', 'i'), ('ò', 'o'), ('ù', 'u')):
+        t = t.replace(a, b)
+    return re.sub(r'\s+', ' ', t)
+
+
+def tipo_risposta(oggetto, corpo):
+    """Tipo di risposta da scrivere, ricavato a regole (nessuna chiamata IA). None se incerto."""
+    testo = _norm_tipo('%s\n%s' % (oggetto or '', (corpo or '')[:1500]))
+    if not testo.strip():
+        return None
+    punti = {}
+    for tipo, parole in _PAROLE_TIPO:
+        n = sum(1 for p in parole if p in testo)
+        if n:
+            punti[tipo] = n
+    if not punti:
+        return None
+    ordine = [t for t, _p in _PAROLE_TIPO]
+    migliore = max(punti.values())
+    primi = [t for t in ordine if punti.get(t) == migliore]
+    # a parita' tra tipi diversi sono incerto: meglio lasciar scegliere all'IA
+    return primi[0] if len(primi) == 1 else None
+
+
+def schema_tipo(tipo):
+    return SCHEMI_RISPOSTA.get(tipo, '')

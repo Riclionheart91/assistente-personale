@@ -183,5 +183,28 @@ class TestApi(unittest.TestCase):
         self.assertEqual(ac.chat_intent('quanto devo pagare', NOW)['tipo'], 'importi')
 
 
+class TestTipoRisposta(unittest.TestCase):
+    def test_tipi_riconosciuti(self):
+        t = extra.tipo_risposta
+        self.assertEqual(t('Conferma appuntamento', 'Puoi confermare la tua presenza?'), 'conferma')
+        self.assertEqual(t('Re: invito', 'Dille di no, non posso partecipare'), 'rifiuto')
+        self.assertEqual(t('Grazie', 'Ti ringrazio per il supporto'), 'ringraziamento')
+        self.assertEqual(t('Reminder', 'Ancora in attesa di un riscontro'), 'sollecito')
+        self.assertEqual(t('Richiesta preventivo', 'Mi serve un preventivo'), 'richiesta_informazioni')
+        self.assertEqual(t('Domanda', 'Vorrei sapere a che ora aprite'), 'risposta_informativa')
+
+    def test_incerto_o_vuoto(self):
+        self.assertIsNone(extra.tipo_risposta('Ciao', 'Come va?'))
+        self.assertIsNone(extra.tipo_risposta('', ''))
+        self.assertIsNone(extra.tipo_risposta(None, None))
+        # due tipi a pari punteggio: incerto
+        self.assertIsNone(extra.tipo_risposta('Grazie per il preventivo', ''))
+
+    def test_schemi(self):
+        for t in extra.TIPI_RISPOSTA:
+            self.assertTrue(extra.schema_tipo(t).startswith('Schema'))
+        self.assertEqual(extra.schema_tipo('boh'), '')
+
+
 if __name__ == '__main__':
     unittest.main()
