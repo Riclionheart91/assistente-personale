@@ -299,7 +299,7 @@ const TIPI_RISPOSTA = { conferma: "Conferma", rifiuto: "Rifiuto", richiesta_info
   ringraziamento: "Ringraziamento", sollecito: "Sollecito", risposta_informativa: "Risposta informativa" };
 const ETICHETTE_REGISTRO = { risposta_inviata: "Risposta inviata", mail_inviata: "Mail inviata", bozza_scartata: "Bozza scartata",
   pratica_chiusa: "Pratica chiusa", mail_spostata: "Mail spostata", mail_cestinata: "Mail nel cestino", wallet_approvate: "Spese approvate",
-  wallet_categorie: "Categorie Wallet", sparite_chiuse: "Pratiche chiuse (mail tolte da Outlook)", sparite_ignorate: "Sparite lasciate aperte", bolletta_archiviata: "Bolletta archiviata", stile_impara: "Stile imparato", stile_azzera: "Stile azzerato",
+  wallet_categorie: "Categorie Wallet", backup: "Copia di sicurezza", mega_invio: "Invio a MEGA", sparite_chiuse: "Pratiche chiuse (mail tolte da Outlook)", sparite_ignorate: "Sparite lasciate aperte", bolletta_archiviata: "Bolletta archiviata", stile_impara: "Stile imparato", stile_azzera: "Stile azzerato",
   memoria_eliminata: "Memoria eliminata" };
 
 class AssistentePanel extends HTMLElement {
@@ -1543,6 +1543,41 @@ class AssistentePanel extends HTMLElement {
   }
 
   /* Regole imparate dalle correzioni alle bozze (restano sul Raspberry). */
+  _sezioneCopie(b) {
+    const sec = h("section", { class: "sec" }, h("div", { class: "eyebrow", text: "Copie di sicurezza e MEGA" }));
+    const corpo = h("div", { class: "list" });
+    sec.appendChild(corpo);
+    b.appendChild(sec);
+    const gen = this._gen;
+    const riga = (t, s) => h("div", { class: "sw-row" }, h("div", { class: "m" }, h("div", { class: "tt", text: t }), s ? h("div", { class: "ss", text: s }) : null));
+    const disegna = (d) => {
+      clear(corpo);
+      d = d || {};
+      corpo.appendChild(riga(d.n ? d.n + " copie sul Raspberry (" + d.peso_mb + " MB)" : "Ancora nessuna copia",
+        (d.ultima ? "Ultima: " + dataBreve(d.ultima) + ". " : "") + "Ogni notte alle 3:30. Tengo 7 giornaliere, 4 settimanali, 6 mensili."));
+      const u = d.ultimo_invio;
+      corpo.appendChild(riga(!d.rclone ? "MEGA: rclone non installato" : (!d.mega_configurato ? "MEGA: da configurare in rclone" : "MEGA collegato"),
+        u ? (u.ok ? "Ultimo invio: " : "Ultimo invio non riuscito: ") + dataBreve(u.quando) + (u.testo ? " \u00B7 " + u.testo : "") : (d.mega_configurato ? "Nessun invio ancora." : "Quando lo configuri, mando copie e archivio bollette.")));
+      const ora = h("button", { class: "btn plain" }, "Fai una copia adesso");
+      ora.addEventListener("click", async () => {
+        const si = await this._conferma({ titolo: "Fare una copia adesso?", conferma: "Fai la copia", testo: "Salvo il database dell'assistente (senza password o token)." + (d.mega_configurato ? " Poi la mando anche a MEGA." : "") });
+        if (si) this._azione(ora, () => this.call("backup_ora", { conferma: true }), "Copia fatta.", carica);
+      });
+      const btns = [ora];
+      if (d.mega_configurato) {
+        const mg = h("button", { class: "btn plain" }, "Invia a MEGA");
+        mg.addEventListener("click", async () => {
+          const si = await this._conferma({ titolo: "Inviare a MEGA?", conferma: "Invia", testo: "Mando le copie di sicurezza e l'archivio delle bollette. Su MEGA non cancello mai i documenti." });
+          if (si) this._azione(mg, () => this.call("mega_invia", { conferma: true }), "Invio avviato.", () => setTimeout(carica, 4000));
+        });
+        btns.push(mg);
+      }
+      corpo.appendChild(h("div", { class: "btn-row" }, btns));
+    };
+    const carica = () => this.call("mega_stato").then((d) => { if (gen === this._gen) disegna(d); }, () => {});
+    carica();
+  }
+
   _sezioneMemorie(b) {
     const sec = h("section", { class: "sec" }, h("div", { class: "eyebrow", text: "Cosa ho imparato dalle tue correzioni" }));
     const corpo = h("div", { class: "list" });
@@ -1735,6 +1770,7 @@ class AssistentePanel extends HTMLElement {
         h("div", { class: "ss", text: "Se nessuno risponde a una mail che hai inviato, ti preparo una bozza di sollecito da approvare. Da 1 a 30 giorni." })), giorni))));
     this._sezioneStile(b);
     this._sezioneMemorie(b);
+    this._sezioneCopie(b);
     this._sezioneStorico(b);
     b.appendChild(h("section", { class: "sec" }, h("div", { class: "eyebrow", text: "Registro" }),
       h("div", { class: "list" }, h("div", { class: "sw-row" },

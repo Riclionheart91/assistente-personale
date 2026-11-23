@@ -104,6 +104,7 @@ class MailAssistant(hass.Hass):
         self._login = None
         self._outlook_error = False
         self.assistant.graph = self.graph
+        self.assistant.data_dir = data_dir
         tok = str(self.args.get("wallet_token") or "").strip()
         stok = str(self.args.get("splitwise_token") or "").strip()
         self.assistant.splitwise = sources.SplitwiseClient(stok) if (len(stok) >= 20 and not stok.startswith("CHIAVE_")) else None
@@ -114,9 +115,16 @@ class MailAssistant(hass.Hass):
         self.register_endpoint(self.on_http, "assistente")  # comandi dalla pagina standalone
         self.run_every(self.tick, "now+5", 60)
         self.run_every(self.sync_mail, "now+30", self.ingest_minutes * 60)
+        self.run_daily(self.notte, "03:30:00")
         self.run_every(self.sync_todo, "now+60", int(a.get("todo_sync_minutes", 10)) * 60)
         self.publish_status()
         self.log("MailAssistant avviato")
+
+    def notte(self, kwargs=None):
+        try:
+            self.assistant.backup_notte()
+        except Exception as e:
+            self.log("Errore copia notturna: %s" % type(e).__name__)
 
     def make_senders(self):
         """Invio risposte: usato dal core SOLO dopo la conferma dalla notifica."""
@@ -310,7 +318,7 @@ class MailAssistant(hass.Hass):
     # comandi di sola lettura: niente aggiornamento del sensore in Home Assistant
     READ_CMDS = frozenset(("status", "today", "home", "pratiche", "pratica", "mail", "mail_dettaglio", "riassunto",
                            "settings_get", "servizio_stato", "ha_agenda", "wallet", "bollette", "bollette_confronta", "stile_stato", "wallet_scheda", "wallet_verifica", "wallet_categorie", "wallet_categorie_elenco", "wallet_cerca", "splitwise",
-                           "sposta_proponi", "storico_stato", "memorie", "pratica_stato", "registro", "regole", "regola_proponi", "contratti", "decisioni", "sparite"))
+                           "sposta_proponi", "storico_stato", "memorie", "pratica_stato", "registro", "regole", "regola_proponi", "contratti", "decisioni", "sparite", "mega_stato"))
 
     def run_cmd(self, cmd, args):
         """Esegue un comando del pannello (da evento HA o da richiesta HTTP). Ritorna {ok,data,error}."""
