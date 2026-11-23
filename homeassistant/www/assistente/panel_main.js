@@ -1779,6 +1779,9 @@ class AssistentePanel extends HTMLElement {
       const rc = this._impRiga("nuvola", "#8E8E93", "Copie e MEGA", "", () => this._impVai("copie"));
       g(this._impRiga("impara", "#AF52DE", "Cosa ho imparato", "", () => this._impVai("impara")), rc,
         this._impRiga("lista", "#8E8E93", "Registro delle azioni", "", () => { this._showRegistro = true; this._go(this._tab); }));
+      let ver = "";
+      try { ver = new URL(import.meta.url).searchParams.get("v") || ""; } catch (e) { ver = ""; }
+      b.appendChild(h("div", { class: "imp-foot", style: "text-align:center", text: "Versione del pannello " + (ver || "sconosciuta") }));
       const gen = this._gen;
       this.call("mega_stato").then((d) => { if (gen === this._gen && d) rc._v.textContent = d.n ? d.n + (d.n === 1 ? " copia" : " copie") : "Nessuna"; }, () => {});
       return;
