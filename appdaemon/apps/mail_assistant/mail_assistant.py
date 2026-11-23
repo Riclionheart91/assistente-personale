@@ -227,6 +227,7 @@ class MailAssistant(hass.Hass):
                         self.assistant.ingest("outlook", mails)
                     self.db.kv_set("outlook_since", now_iso)
                     self._outlook_error = False
+                    self.assistant.controlla_sparite()
             except Exception as e:
                 self._outlook_error = True
                 self.log("Errore sync Outlook: %s" % type(e).__name__)
@@ -309,7 +310,7 @@ class MailAssistant(hass.Hass):
     # comandi di sola lettura: niente aggiornamento del sensore in Home Assistant
     READ_CMDS = frozenset(("status", "today", "home", "pratiche", "pratica", "mail", "mail_dettaglio", "riassunto",
                            "settings_get", "servizio_stato", "ha_agenda", "wallet", "bollette", "bollette_confronta", "stile_stato", "wallet_scheda", "wallet_verifica", "wallet_categorie", "wallet_categorie_elenco", "wallet_cerca", "splitwise",
-                           "sposta_proponi", "storico_stato", "memorie", "pratica_stato", "registro", "regole", "regola_proponi", "contratti", "decisioni"))
+                           "sposta_proponi", "storico_stato", "memorie", "pratica_stato", "registro", "regole", "regola_proponi", "contratti", "decisioni", "sparite"))
 
     def run_cmd(self, cmd, args):
         """Esegue un comando del pannello (da evento HA o da richiesta HTTP). Ritorna {ok,data,error}."""

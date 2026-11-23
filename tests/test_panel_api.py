@@ -734,6 +734,38 @@ class TestRicategorizza(unittest.TestCase):
         self.assertEqual(patched, [{'id': 'R1', 'categoryId': 'C1'}, {'id': 'R2', 'categoryId': 'C1'}])
 
 
+class TestSparite(Base):
+    def test_segnala_e_chiude(self):
+        class G:
+            def dove_e(self, gid):
+                return {'g1': 'sparita', 'g2': 'altrove'}.get(gid, 'inbox')
+        a = self.a
+        a.graph = G()
+        n0 = len(a.db.all("SELECT id FROM pratiche WHERE stato!='chiusa'"))
+        a.db.q("UPDATE messaggi SET account='outlook', ricevuto=?, meta=? WHERE key=(SELECT msg_key FROM pratiche WHERE id=?)",
+               (a.now().isoformat(timespec='seconds'), json.dumps({'graph_id': 'g1'}), self.p1))
+        t = a.controlla_sparite(forza=True)
+        self.assertEqual([x['id'] for x in t], [self.p1])
+        self.assertEqual(t[0]['dove'], 'sparita')
+        self.assertFalse(a.api('sparite_chiudi', {})['ok'])  # senza conferma
+        self.assertEqual(a.api('sparite', {})['data'][0]['id'], self.p1)
+        self.assertEqual(a.api('decisioni', {})['data']['sparite'][0]['id'], self.p1)
+        r = a.api('sparite_chiudi', {'conferma': True, 'ids': [self.p1]})
+        self.assertTrue(r['ok'])
+        self.assertEqual(len(a.db.all("SELECT id FROM pratiche WHERE stato!='chiusa'")), n0 - 1)
+        self.assertEqual(a.api('sparite', {})['data'], [])
+
+    def test_se_outlook_non_risponde_non_segnala(self):
+        class G:
+            def dove_e(self, gid):
+                raise RuntimeError('rete')
+        a = self.a
+        a.graph = G()
+        a.db.q("UPDATE messaggi SET account='outlook', ricevuto=?, meta=? WHERE key=(SELECT msg_key FROM pratiche WHERE id=?)",
+               (a.now().isoformat(timespec='seconds'), json.dumps({'graph_id': 'g1'}), self.p1))
+        self.assertEqual(a.controlla_sparite(forza=True), [])
+
+
 class TestCercaPosta(Base):
     def test_cerca_per_parole_in_oggetto_e_testo(self):
         r = self.a.cerca_posta('fattura energia')

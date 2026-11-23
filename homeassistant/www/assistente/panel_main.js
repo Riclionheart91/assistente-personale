@@ -299,7 +299,7 @@ const TIPI_RISPOSTA = { conferma: "Conferma", rifiuto: "Rifiuto", richiesta_info
   ringraziamento: "Ringraziamento", sollecito: "Sollecito", risposta_informativa: "Risposta informativa" };
 const ETICHETTE_REGISTRO = { risposta_inviata: "Risposta inviata", mail_inviata: "Mail inviata", bozza_scartata: "Bozza scartata",
   pratica_chiusa: "Pratica chiusa", mail_spostata: "Mail spostata", mail_cestinata: "Mail nel cestino", wallet_approvate: "Spese approvate",
-  wallet_categorie: "Categorie Wallet", bolletta_archiviata: "Bolletta archiviata", stile_impara: "Stile imparato", stile_azzera: "Stile azzerato",
+  wallet_categorie: "Categorie Wallet", sparite_chiuse: "Pratiche chiuse (mail tolte da Outlook)", sparite_ignorate: "Sparite lasciate aperte", bolletta_archiviata: "Bolletta archiviata", stile_impara: "Stile imparato", stile_azzera: "Stile azzerato",
   memoria_eliminata: "Memoria eliminata" };
 
 class AssistentePanel extends HTMLElement {
@@ -672,6 +672,21 @@ class AssistentePanel extends HTMLElement {
         voci.push(h("section", { class: "card" }, h("div", { class: "lbl", text: "Bozza pronta" + (bz.tipo ? " \u00B7 " + bz.tipo : "") }),
           h("div", { class: "tt", text: bz.titolo || "Risposta" }), h("div", { class: "q", text: bz.anteprima }),
           h("div", { class: "btn-row" }, invia, h("button", { class: "btn plain", onclick: () => this._apriDettaglio(bz.pratica_id) }, "Cambia"))));
+      }
+      if ((d.sparite || []).length) {
+        const sp = d.sparite;
+        const lavora = (ignora) => async () => {
+          const si = await this._conferma({ titolo: ignora ? "Lasciare aperte?" : "Chiudere " + sp.length + (sp.length === 1 ? " pratica?" : " pratiche?"),
+            conferma: ignora ? "Lascia aperte" : "Chiudi", testo: ignora ? "Non te le segnalo pi\u00F9 come sparite; restano aperte." : "Le segno come chiuse. Le mail non le tocco.",
+            dettagli: sp.slice(0, 6).map((x) => x.titolo).concat(sp.length > 6 ? ["\u2026 e altre " + (sp.length - 6)] : []) });
+          if (si) this._azione(document.createElement("button"), () => this.call("sparite_chiudi", { conferma: true, ids: sp.map((x) => x.id), ignora }),
+            ignora ? "Restano aperte." : "Pratiche chiuse.", () => this._go(this._tab));
+        };
+        voci.push(h("section", { class: "card" }, h("div", { class: "lbl", text: "Sparite da Outlook \u00B7 " + sp.length }),
+          h("div", { class: "kv", text: "Le hai tolte dalla Posta in arrivo o eliminate. Le pratiche sono ancora aperte." }),
+          h("div", { class: "list" }, sp.slice(0, 5).map((x) => h("button", { class: "row", "aria-label": "Apri " + x.titolo, onclick: () => this._apriDettaglio(x.id, sp.map((y) => y.id)) },
+            h("span", { class: "m" }, h("span", { class: "tt", text: x.titolo || "(senza titolo)" }), h("span", { class: "ss", text: (x.mittente || "") + (x.dove === "altrove" ? " \u00B7 spostata" : " \u00B7 eliminata") }))))),
+          h("div", { class: "btn-row" }, h("button", { class: "btn primary", onclick: lavora(false) }, "Chiudi tutte"), h("button", { class: "btn plain", onclick: lavora(true) }, "Lascia aperte"))));
       }
       if (d.spese && d.spese.n) {
         const prime = (d.spese.prime || []).map((x) => (x.desc || "Spesa") + " " + euro(x.importo));

@@ -1969,9 +1969,87 @@ class Assistant:
         st['ia_attiva'] = bool((self.flags or {}).get('ia_attiva') and self.setting('usa_ia'))
         return self._ok(st)
 
+    # ----- mail tolte da Outlook a mano: le segnalo, le chiudi tu
+    def controlla_sparite(self, forza=False):
+        """Ogni ora controlla le pratiche aperte con mail Outlook recenti: se la mail non e' piu' nella Posta in arrivo
+        la segnala (non chiude niente da sola). Se Outlook non risponde, non segnala nulla."""
+        if self.graph is None:
+            return []
+        ora = self.now()
+        try:
+            ultimo = self.db.kv_get('sparite_ts')
+            if not forza and ultimo and (ora - datetime.fromisoformat(ultimo)).total_seconds() < 3600:
+                return self._sparite_lista()
+        except ValueError:
+            pass
+        dal = (ora - timedelta(days=30)).isoformat(timespec='seconds')
+        righe = self.db.all("SELECT p.id, p.titolo, m.meta, m.mittente FROM pratiche p JOIN messaggi m ON m.key=p.msg_key "
+                            "WHERE p.stato!='chiusa' AND m.account='outlook' AND m.ricevuto>=? "
+                            "AND COALESCE(m.categoria,'')!='cestinata' ORDER BY m.ricevuto DESC LIMIT 40", (dal,))
+        try:
+            ign = set(json.loads(self.db.kv_get('sparite_ignorate') or '[]'))
+        except ValueError:
+            ign = set()
+        trovate = []
+        try:
+            for r in righe:
+                try:
+                    gid = json.loads(r['meta'] or '{}').get('graph_id')
+                except ValueError:
+                    gid = None
+                if not gid or r['id'] in ign:
+                    continue
+                dove = self.graph.dove_e(gid)
+                if dove != 'inbox':
+                    trovate.append({'id': r['id'], 'titolo': r['titolo'], 'mittente': r['mittente'], 'dove': dove})
+        except Exception as e:
+            self.log('controllo sparite: %s' % type(e).__name__)
+            return self._sparite_lista()
+        self.db.kv_set('sparite', json.dumps(trovate))
+        self.db.kv_set('sparite_ts', ora.isoformat(timespec='seconds'))
+        return trovate
+
+    def _sparite_lista(self):
+        try:
+            l = json.loads(self.db.kv_get('sparite') or '[]')
+        except ValueError:
+            return []
+        if not l:
+            return []
+        aperte = {r['id'] for r in self.db.all("SELECT id FROM pratiche WHERE stato!='chiusa'")}
+        return [x for x in l if x.get('id') in aperte]
+
+    def _api_sparite(self, args):
+        return self._ok(self._sparite_lista())
+
+    def _api_sparite_chiudi(self, args):
+        """Chiude le pratiche delle mail tolte da Outlook (o le lascia, con ignora). Solo con conferma."""
+        if args.get('conferma') is not True:
+            return self._err('Serve la tua conferma esplicita.')
+        scelte = args.get('ids')
+        lista = self._sparite_lista()
+        validi = {x['id'] for x in lista}
+        ids = [i for i in (scelte if isinstance(scelte, list) else [x['id'] for x in lista]) if i in validi]
+        if not ids:
+            return self._err('Nessuna pratica da chiudere.')
+        if args.get('ignora') is True:
+            try:
+                ign = json.loads(self.db.kv_get('sparite_ignorate') or '[]')
+            except ValueError:
+                ign = []
+            self.db.kv_set('sparite_ignorate', json.dumps((ign + [i for i in ids if i not in ign])[-500:]))
+            self.registra('sparite_ignorate', '%d pratiche lasciate aperte' % len(ids))
+        else:
+            for i in ids:
+                self.close_pratica(i, reg=False)
+                self._annota(i, 'chiusa', 'mail tolta da Outlook')
+            self.registra('sparite_chiuse', '%d pratiche chiuse: mail tolte da Outlook' % len(ids))
+        self.db.kv_set('sparite', json.dumps([x for x in lista if x['id'] not in ids]))
+        return self._ok({'n': len(ids)})
+
     def _api_decisioni(self, args):
         """Tutto cio' che aspetta una tua decisione, in un posto solo (schermata Oggi)."""
-        out = {'bozze': [], 'spese': {'n': 0, 'prime': []}, 'bollette': [], 'rimbalzi': []}
+        out = {'bozze': [], 'spese': {'n': 0, 'prime': []}, 'bollette': [], 'rimbalzi': [], 'sparite': self._sparite_lista()[:20]}
         for b in self.pending_drafts(5):
             d = self._bozza_dict(b) if 'pratica_id' in b and 'to' not in b else dict(b)
             out['bozze'].append({'id': d['id'], 'pratica_id': d.get('pratica_id'), 'titolo': d.get('titolo', ''),
@@ -2007,7 +2085,7 @@ class Assistant:
             out['rimbalzi'].append({'key': m['key'], 'destinatario': rb.get('destinatario') or '', 'motivo': rb.get('motivo') or ''})
             if len(out['rimbalzi']) >= 3:
                 break
-        out['totale'] = len(out['bozze']) + (1 if out['spese']['n'] else 0) + len(out['bollette']) + len(out['rimbalzi'])
+        out['totale'] = len(out['bozze']) + (1 if out['spese']['n'] else 0) + len(out['bollette']) + len(out['rimbalzi']) + (1 if out['sparite'] else 0)
         return self._ok(out)
 
     def _api_home(self, args):

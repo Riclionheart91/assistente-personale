@@ -563,6 +563,22 @@ class GraphClient:
         if st not in (200, 201):
             raise RuntimeError(f"spostamento fallito: {r.get('error', st)}")
 
+    def dove_e(self, graph_id: str) -> str:
+        """'inbox' se la mail e' ancora nella Posta in arrivo, 'altrove' se e' stata spostata/eliminata
+        in un'altra cartella, 'sparita' se non esiste piu'. Solo lettura."""
+        if not getattr(self, "_inbox_id", None):
+            st, r = self._graph("GET", "/me/mailFolders/inbox?$select=id")
+            if st != 200:
+                raise RuntimeError(f"lettura cartella fallita: {r.get('error', st)}")
+            self._inbox_id = r.get("id")
+        gid = urllib.parse.quote(graph_id, safe="")
+        st, r = self._graph("GET", f"/me/messages/{gid}?$select=id,parentFolderId")
+        if st == 404:
+            return "sparita"
+        if st != 200:
+            raise RuntimeError(f"lettura mail fallita: {r.get('error', st)}")
+        return "inbox" if r.get("parentFolderId") == self._inbox_id else "altrove"
+
     def message_body(self, graph_id: str) -> str:
         """Testo di una mail (solo lettura), senza salvarlo."""
         gid = urllib.parse.quote(graph_id, safe="")
