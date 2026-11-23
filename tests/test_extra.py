@@ -149,7 +149,7 @@ class TestBollette(unittest.TestCase):
     def test_nome_archivio_sicuro(self):
         n = extra.nome_file_archivio('luce', 'Enel/../x', '2026-10-31T10:00:00', '../../etc/passwd.pdf')
         self.assertNotIn('..', n.replace('._', ''))
-        self.assertTrue(n.startswith('2026/luce/2026-10-31_'))
+        self.assertTrue(n.startswith('luce/2026/2026-10-31_'))
 
 
 class FakeLLM:
