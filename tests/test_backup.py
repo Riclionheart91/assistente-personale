@@ -37,3 +37,31 @@ class TestBackup(unittest.TestCase):
             self.assertEqual(os.listdir(d).count('token_outlook.json'), 0)
             self.assertFalse([n for n in os.listdir(d) if n.startswith('bk_')])  # nessun file temporaneo
             self.assertEqual(backup.stato(d)['ultima'], '2026-11-23')
+
+
+class TestCodaErrore(unittest.TestCase):
+    def test_tiene_la_fine_senza_data(self):
+        s = '2026/11/23 22:07:46 ERROR : x\n2026/11/23 22:07:46 CRITICAL: Failed to create file system for "mega:A": couldn\'t login: Bad'
+        c = backup._coda_errore(s)
+        self.assertTrue(c.endswith("couldn't login: Bad"))
+        self.assertNotIn('2026/', c)
+        self.assertLessEqual(len(c), 80)
+
+    def test_vuoto(self):
+        self.assertEqual(backup._coda_errore(''), '')
+        self.assertEqual(backup._coda_errore(None), '')
+
+
+class TestExeRclone(unittest.TestCase):
+    def test_preferisce_il_binario_locale(self):
+        with tempfile.TemporaryDirectory() as d:
+            os.makedirs(os.path.join(d, 'bin'))
+            with open(os.path.join(d, 'bin', 'rclone'), 'w') as f:
+                f.write('#!/bin/sh\necho x\n')
+            e = backup._exe(d)
+            self.assertTrue(os.access(e, os.X_OK))
+            self.assertEqual(backup.rclone_pronto(d)[0], True)
+
+    def test_senza_binario_locale_usa_il_sistema(self):
+        with tempfile.TemporaryDirectory() as d:
+            self.assertEqual(backup._exe(d), backup.shutil.which('rclone'))

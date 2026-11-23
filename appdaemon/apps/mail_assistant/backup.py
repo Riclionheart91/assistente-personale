@@ -80,9 +80,25 @@ def crea(data_dir, oggi, cartella=None):
     return dest
 
 
+def _exe(data_dir):
+    """rclone da usare: se esiste data_dir/bin/rclone (versione ufficiale, con il supporto MEGA che il pacchetto Debian non ha)
+    lo uso, copiandolo in /tmp con il permesso di esecuzione; altrimenti quello di sistema."""
+    mio = os.path.join(data_dir, 'bin', 'rclone')
+    if os.path.isfile(mio):
+        dest = os.path.join(tempfile.gettempdir(), 'rclone_assistente')
+        try:
+            if not os.path.isfile(dest) or os.path.getmtime(dest) < os.path.getmtime(mio):
+                shutil.copyfile(mio, dest)
+                os.chmod(dest, 0o755)
+            return dest
+        except OSError:
+            pass
+    return shutil.which('rclone')
+
+
 def rclone_pronto(data_dir):
     """(rclone_presente, configurato). Il file di configurazione e' data_dir/rclone.conf (o quello di sistema)."""
-    exe = shutil.which('rclone')
+    exe = _exe(data_dir)
     if not exe:
         return False, False
     conf = os.path.join(data_dir, 'rclone.conf')
@@ -95,15 +111,24 @@ def rclone_pronto(data_dir):
     return True, 'mega:' in out
 
 
+def _coda_errore(stderr, n=80):
+    """Ultima riga di stderr senza data/livello, tenendo la FINE (li' sta il motivo); il messaggio viene poi troncato a 100."""
+    righe = [x.strip() for x in (stderr or '').splitlines() if x.strip()]
+    if not righe:
+        return ''
+    riga = re.sub(r'^\d{4}/\d\d/\d\d \d\d:\d\d:\d\d\s+', '', righe[-1])
+    riga = re.sub(r'^(ERROR|CRITICAL|NOTICE)\s*:\s*', '', riga)
+    return riga[-n:]
+
+
 def _rclone(data_dir, args, timeout=900):
-    cmd = ['rclone'] + args
+    cmd = [_exe(data_dir) or 'rclone'] + args
     conf = os.path.join(data_dir, 'rclone.conf')
     if os.path.exists(conf):
         cmd += ['--config', conf]
     r = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
     if r.returncode != 0:
-        coda = ' '.join((r.stderr or '').strip().splitlines()[-2:])[-160:]
-        raise RuntimeError('rclone codice %s: %s' % (r.returncode, coda))
+        raise RuntimeError('rclone codice %s: %s' % (r.returncode, _coda_errore(r.stderr)))
     return r.stdout
 
 
