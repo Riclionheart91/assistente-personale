@@ -191,7 +191,7 @@ function risp(cmd, args) {
   const { el, sent } = nuovo();
   await tick(30);
   all(el.shadowRoot, (n) => n.tag === "button" && n.attrs["aria-label"] === "Impostazioni")[0].click(); await tick(40);
-  all(el.shadowRoot, (n) => n.tag === "button" && n.attrs["aria-label"] === "Registro delle azioni")[0].click(); await tick(40);
+  all(el.shadowRoot, (n) => n.tag === "button" && n.className === "imp-row" && n.textContent.startsWith("Registro delle azioni"))[0].click(); await tick(40);
   const r = sent.find((x) => x.cmd === "registro");
   assert.ok(r && r.args.limit === 100 && r.args.conferma === undefined, "registro in sola lettura");
   const t = el.shadowRoot.textContent;
@@ -323,7 +323,7 @@ function risp(cmd, args) {
   const t0 = el.shadowRoot.textContent;
   for (const v of ["Collegamenti", "Notifiche", "Privacy e IA", "Soldi", "Cosa ho imparato", "Copie e MEGA", "Registro delle azioni"]) assert.ok(t0.includes(v), "voce " + v);
   assert.ok(!t0.includes("Briefing del mattino"), "i dettagli stanno nelle sotto-pagine");
-  all(el.shadowRoot, (n) => n.tag === "button" && String(n.attrs["aria-label"] || "").startsWith("Notifiche"))[0].click(); await tick(30);
+  all(el.shadowRoot, (n) => n.tag === "button" && n.className === "imp-row" && n.textContent.startsWith("Notifiche"))[0].click(); await tick(30);
   assert.ok(el.shadowRoot.textContent.includes("Briefing del mattino"), "pagina Notifiche");
   all(el.shadowRoot, (n) => n.tag === "button" && n.attrs["aria-label"] === "Torna alle impostazioni")[0].click(); await tick(30);
   assert.ok(el.shadowRoot.textContent.includes("Privacy e IA") && !el.shadowRoot.textContent.includes("Briefing del mattino"), "si torna all'elenco");

@@ -214,6 +214,7 @@ p.brief.clamp{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertic
 .imp-ico{flex:none;width:30px;height:30px;border-radius:7px;display:flex;align-items:center;justify-content:center;color:#fff}
 .imp-row .nm{flex:1;min-width:0;font-size:16px}
 .imp-row .v{color:var(--sub);font-size:15px;white-space:nowrap}
+.imp-row .v:empty{display:none}
 .imp-row .chev{color:var(--sub);opacity:.6;font-size:22px;line-height:1}
 .imp-foot{font-size:13px;line-height:18px;color:var(--sub);padding:0 16px}
 h1.big-t{font-size:34px;line-height:40px}
@@ -1443,7 +1444,7 @@ class AssistentePanel extends HTMLElement {
   /* Riga stile iPhone: icona colorata, nome, valore a destra, freccia. */
   _impRiga(ico, colore, nome, valore, onclick) {
     const v = h("span", { class: "v", text: valore || "" });
-    const r = h("button", { class: "imp-row", "aria-label": nome + (valore ? ", " + valore : ""), onclick },
+    const r = h("button", { class: "imp-row", onclick },
       h("span", { class: "imp-ico", style: "background:" + colore }, icon(ico, 18)),
       h("span", { class: "nm", text: nome }), v, h("span", { class: "chev", "aria-hidden": "true", text: "\u203A" }));
     r._v = v;
@@ -1789,7 +1790,7 @@ class AssistentePanel extends HTMLElement {
         "Se lo spostamento automatico \u00E8 spento ti chiedo conferma per ogni mail. Le bozze partono solo dopo il tuo tocco su Invia.", att);
       b.appendChild(att);
       const giorni = h("input", { class: "search", type: "number", min: "1", max: "30", step: "1", inputmode: "numeric",
-        "aria-label": "Giorni prima del sollecito", style: "width:72px;text-align:center;min-height:36px", value: String(s.giorni_sollecito || 4) });
+        "aria-label": "Giorni prima del sollecito", style: "width:72px;text-align:center;min-height:44px", value: String(s.giorni_sollecito || 4) });
       giorni.value = String(s.giorni_sollecito || 4);
       giorni.addEventListener("change", async () => {
         const n = Math.round(Number(giorni.value));
@@ -1816,10 +1817,10 @@ class AssistentePanel extends HTMLElement {
     }
     if (sez === "soldi") {
       const soglia = h("input", { class: "search", type: "text", inputmode: "decimal", "aria-label": "Soglia di risparmio in euro l'anno",
-        style: "width:96px;text-align:right;min-height:36px", value: String(s.soglia_risparmio === undefined ? 30 : s.soglia_risparmio).replace(".", ",") });
+        style: "width:96px;text-align:right;min-height:44px", value: String(s.soglia_risparmio === undefined ? 30 : s.soglia_risparmio).replace(".", ",") });
       soglia.addEventListener("change", () => {
         const n = parseFloat(String(soglia.value).replace(",", "."));
-        if (!(n >= 0)) { this._toast("Scrivi un importo in euro."); return; }
+        if (!(n >= 0)) { this._toast("Scrivi un importo in euro."); soglia.value = String(s.soglia_risparmio === undefined ? 30 : s.soglia_risparmio).replace(".", ","); return; }
         this.call("settings_set", { key: "soglia_risparmio", value: n }).then(() => { s.soglia_risparmio = n; this._toast("Soglia salvata."); }, (e) => this._toast(e.message));
       });
       b.appendChild(h("section", { class: "sec" },
