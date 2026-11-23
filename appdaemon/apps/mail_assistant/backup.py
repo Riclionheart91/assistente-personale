@@ -102,7 +102,8 @@ def _rclone(data_dir, args, timeout=900):
         cmd += ['--config', conf]
     r = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
     if r.returncode != 0:
-        raise RuntimeError('rclone codice %s' % r.returncode)
+        coda = ' '.join((r.stderr or '').strip().splitlines()[-2:])[-160:]
+        raise RuntimeError('rclone codice %s: %s' % (r.returncode, coda))
     return r.stdout
 
 
