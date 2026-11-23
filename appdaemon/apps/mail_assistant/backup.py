@@ -12,8 +12,8 @@ from datetime import date, datetime, timedelta
 PREFISSO = 'assistente_'
 GIORNALIERE, SETTIMANALI, MENSILI = 7, 4, 6
 LIMITE_MB = 200            # oltre, la copia non viene inviata (per non pesare)
-REMOTO_BACKUP = 'Backup/assistente'
-REMOTO_ARCHIVIO = 'Bollette'
+REMOTO_BACKUP = 'MEGA Docs/8. Assistente/Backup'
+REMOTO_ARCHIVIO = 'MEGA Docs/1. Banca e pagamenti/Bollette'
 
 
 def _data_da_nome(n):
