@@ -172,6 +172,7 @@ function risp(cmd, args) {
   const { el, sent } = nuovo();
   await tick(30);
   all(el.shadowRoot, (n) => n.tag === "button" && n.attrs["aria-label"] === "Impostazioni")[0].click(); await tick(40);
+  el._impVai("impara"); await tick(40);
   assert.ok(sent.some((s) => s.cmd === "memorie"));
   assert.ok(el.shadowRoot.textContent.includes("Cosa ho imparato dalle tue correzioni"));
   assert.ok(el.shadowRoot.textContent.includes("Dai sempre del tu"), "mostra la regola");
@@ -190,7 +191,7 @@ function risp(cmd, args) {
   const { el, sent } = nuovo();
   await tick(30);
   all(el.shadowRoot, (n) => n.tag === "button" && n.attrs["aria-label"] === "Impostazioni")[0].click(); await tick(40);
-  all(el.shadowRoot, (n) => n.tag === "button" && n.attrs["aria-label"] === "Apri il registro")[0].click(); await tick(40);
+  all(el.shadowRoot, (n) => n.tag === "button" && n.attrs["aria-label"] === "Registro delle azioni")[0].click(); await tick(40);
   const r = sent.find((x) => x.cmd === "registro");
   assert.ok(r && r.args.limit === 100 && r.args.conferma === undefined, "registro in sola lettura");
   const t = el.shadowRoot.textContent;
@@ -219,6 +220,7 @@ function risp(cmd, args) {
   const { el, sent } = nuovo();
   await tick(30);
   all(el.shadowRoot, (n) => n.tag === "button" && n.attrs["aria-label"] === "Impostazioni")[0].click(); await tick(40);
+  el._impVai("posta"); await tick(40);
   assert.ok(sent.some((s) => s.cmd === "regole"));
   assert.ok(el.shadowRoot.textContent.includes("Le mie regole"));
   assert.ok(el.shadowRoot.textContent.includes("le fatture di Dolomiti vanno in Bollette"), "elenca la regola");
@@ -269,7 +271,7 @@ function risp(cmd, args) {
 {
   const { el, sent } = nuovo();
   await tick(30);
-  el._showSettings = true; el._go(el._tab); await tick(60);
+  el._showSettings = true; el._impSez = "posta"; el._go(el._tab); await tick(60);
   const campo = all(el.shadowRoot, (n) => n.attrs["aria-label"] === "Giorni prima del sollecito")[0];
   assert.ok(campo, "campo giorni sollecito");
   campo.value = "99"; (campo.listeners.change || []).forEach((f) => f()); await tick(20);
@@ -312,5 +314,18 @@ function risp(cmd, args) {
   byText(el.shadowRoot, "Spese del mese")[0].click(); await tick(30);
   const ch = sent.find((x) => x.cmd === "chat");
   assert.ok(ch && ch.args.text === "Spese del mese", "il suggerimento parte come messaggio");
+}
+// 14. Impostazioni stile iPhone: elenco di voci, ogni voce apre la sua pagina, "Impostazioni" torna indietro
+{
+  const { el, sent } = nuovo();
+  await tick(30);
+  all(el.shadowRoot, (n) => n.tag === "button" && n.attrs["aria-label"] === "Impostazioni")[0].click(); await tick(40);
+  const t0 = el.shadowRoot.textContent;
+  for (const v of ["Collegamenti", "Notifiche", "Privacy e IA", "Soldi", "Cosa ho imparato", "Copie e MEGA", "Registro delle azioni"]) assert.ok(t0.includes(v), "voce " + v);
+  assert.ok(!t0.includes("Briefing del mattino"), "i dettagli stanno nelle sotto-pagine");
+  all(el.shadowRoot, (n) => n.tag === "button" && String(n.attrs["aria-label"] || "").startsWith("Notifiche"))[0].click(); await tick(30);
+  assert.ok(el.shadowRoot.textContent.includes("Briefing del mattino"), "pagina Notifiche");
+  all(el.shadowRoot, (n) => n.tag === "button" && n.attrs["aria-label"] === "Torna alle impostazioni")[0].click(); await tick(30);
+  assert.ok(el.shadowRoot.textContent.includes("Privacy e IA") && !el.shadowRoot.textContent.includes("Briefing del mattino"), "si torna all'elenco");
 }
 console.log("panel_smoke: ok");

@@ -63,6 +63,12 @@ const ICONS = {
   indietro: ["M15 18l-6-6 6-6"],
   invia: ["M22 2L11 13", "M22 2l-7 20-4-9-9-4 20-7z"],
   chiudi: ["M6 6l12 12", "M18 6L6 18"],
+  notifiche: ["M18 8a6 6 0 10-12 0c0 7-3 9-3 9h18s-3-2-3-9", "M13.7 21a2 2 0 01-3.4 0"],
+  privacy: ["M5 11h14v10H5z", "M8 11V7a4 4 0 018 0v4"],
+  impara: ["M12 2a7 7 0 00-4 12.7V17h8v-2.3A7 7 0 0012 2z", "M9 21h6"],
+  nuvola: ["M18 10a6 6 0 00-11.7-1.5A4.5 4.5 0 007 18h11a4 4 0 000-8z"],
+  lista: ["M8 6h13", "M8 12h13", "M8 18h13", "M3 6h.01", "M3 12h.01", "M3 18h.01"],
+  collega: ["M10 13a5 5 0 007 0l3-3a5 5 0 00-7-7l-1 1", "M14 11a5 5 0 00-7 0l-3 3a5 5 0 007 7l1-1"],
 };
 
 function icon(name, size) {
@@ -203,6 +209,14 @@ select{width:100%;box-sizing:border-box;padding:12px;border-radius:12px;border:n
 .briefing .link{min-height:32px;align-self:flex-start}
 p.brief{font-size:14px;line-height:20px}
 p.brief.clamp{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+.imp-row{display:flex;align-items:center;gap:12px;padding:9px 16px;min-height:48px;border:none;border-bottom:1px solid var(--sep);background:transparent;text-align:left;width:100%;box-sizing:border-box}
+.imp-row:last-child{border-bottom:none}
+.imp-ico{flex:none;width:30px;height:30px;border-radius:7px;display:flex;align-items:center;justify-content:center;color:#fff}
+.imp-row .nm{flex:1;min-width:0;font-size:16px}
+.imp-row .v{color:var(--sub);font-size:15px;white-space:nowrap}
+.imp-row .chev{color:var(--sub);opacity:.6;font-size:22px;line-height:1}
+.imp-foot{font-size:13px;line-height:18px;color:var(--sub);padding:0 16px}
+h1.big-t{font-size:34px;line-height:40px}
 .posta .seg{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;gap:6px}
 .posta .seg::-webkit-scrollbar{display:none}
 .posta .pill{min-height:34px;padding:0 12px;flex:none;font-size:13px}
@@ -479,7 +493,7 @@ class AssistentePanel extends HTMLElement {
       this._vaiNav(dx < 0 ? 1 : -1);
     }, { passive: true });
   }
-  _apriImpostazioni() { this._showSettings = true; this._showRegistro = false; this._detailId = null; this._go(this._tab); }
+  _apriImpostazioni() { this._showSettings = true; this._showRegistro = false; this._impSez = null; this._detailId = null; this._go(this._tab); }
 
   /* -- pezzi comuni ----------------------------------------------------- */
   _head(eyebrow, titolo, conImpostazioni) {
@@ -1410,15 +1424,56 @@ class AssistentePanel extends HTMLElement {
   }
 
   /* -- Impostazioni ----------------------------------------------------- */
+  _impVai(sez) { this._impSez = sez; this._go(this._tab); }
+
   _viewImpostazioni() {
     const box = h("div", { class: "page" });
     this._content.appendChild(box);
-    box.appendChild(h("button", { class: "back", "aria-label": "Torna indietro", onclick: () => { this._showSettings = false; this._go(this._tab); } }, icon("indietro", 22), "Indietro"));
-    box.appendChild(h("header", { class: "head" }, h("div", { class: "t" }, h("h1", { text: "Impostazioni" }))));
-    const corpo = h("div", { class: "page", style: null });
+    const sez = this._impSez || null;
+    const titoli = { posta: "Posta", notifiche: "Notifiche", privacy: "Privacy e IA", soldi: "Soldi", impara: "Cosa ho imparato", copie: "Copie e MEGA", collegamenti: "Collegamenti" };
+    if (sez) box.appendChild(h("button", { class: "back", "aria-label": "Torna alle impostazioni", onclick: () => this._impVai(null) }, icon("indietro", 22), "Impostazioni"));
+    else box.appendChild(h("button", { class: "back", "aria-label": "Torna indietro", onclick: () => { this._showSettings = false; this._go(this._tab); } }, icon("indietro", 22), "Indietro"));
+    box.appendChild(h("header", { class: "head" }, h("div", { class: "t" }, h("h1", { class: sez ? "" : "big-t", text: sez ? (titoli[sez] || "Impostazioni") : "Impostazioni" }))));
+    const corpo = h("div", { class: "page", style: "padding:0" });
     box.appendChild(corpo);
     this._carica(corpo, () => Promise.all([this.call("settings_get"), this.call("servizio_stato").catch(() => [])]),
       ([s, serv], b) => this._disegnaImpostazioni(s || {}, serv, b));
+  }
+
+  /* Riga stile iPhone: icona colorata, nome, valore a destra, freccia. */
+  _impRiga(ico, colore, nome, valore, onclick) {
+    const v = h("span", { class: "v", text: valore || "" });
+    const r = h("button", { class: "imp-row", "aria-label": nome + (valore ? ", " + valore : ""), onclick },
+      h("span", { class: "imp-ico", style: "background:" + colore }, icon(ico, 18)),
+      h("span", { class: "nm", text: nome }), v, h("span", { class: "chev", "aria-hidden": "true", text: "\u203A" }));
+    r._v = v;
+    return r;
+  }
+
+  /* Gruppo di interruttori; la descrizione sta sotto, piccola, come nelle Impostazioni di iPhone. */
+  _gruppoInterruttori(b, s, righe, piede, attAuto) {
+    const lista = h("div", { class: "list" });
+    for (const [chiave, nome] of righe) {
+      const sw = h("button", { class: "sw", role: "switch", "aria-checked": s[chiave] ? "true" : "false", "aria-label": nome });
+      sw.addEventListener("click", async () => {
+        const nuovo = sw.getAttribute("aria-checked") !== "true";
+        if (chiave === "auto_move" && nuovo) {
+          const si = await this._conferma({ titolo: "Attivare lo spostamento automatico?", pericolo: false, conferma: "Attiva",
+            testo: "Da ora sposto da sola le email delle pratiche chiuse nelle cartelle che ti avevo proposto. Non cancello niente e puoi recuperare tutto da Outlook." });
+          if (!si) return;
+        }
+        sw.disabled = true;
+        try {
+          await this.call("settings_set", { key: chiave, value: nuovo });
+          sw.setAttribute("aria-checked", nuovo ? "true" : "false");
+          s[chiave] = nuovo;
+          if (chiave === "auto_move" && attAuto) attAuto.hidden = !nuovo;
+        } catch (e) { this._toast(e.message); }
+        sw.disabled = false;
+      });
+      lista.appendChild(h("div", { class: "sw-row" }, h("div", { class: "m" }, h("div", { class: "tt", text: nome })), sw));
+    }
+    b.appendChild(h("section", { class: "sec" }, lista, piede ? h("div", { class: "imp-foot", text: piede }) : null));
   }
 
   /* Regole scritte in italiano: propongono; spostano da sole solo se accendi "Automatica". */
@@ -1709,83 +1764,88 @@ class AssistentePanel extends HTMLElement {
   }
 
   _disegnaImpostazioni(s, serv, b) {
-    const voci = [
-      ["Posta", [
-        ["auto_move", "Sposta da sola le pratiche chiuse", "Spento: ti chiedo conferma per ogni spostamento. Resta recuperabile da Outlook."],
-        ["bozze", "Proponi bozze di risposta", "Partono solo dopo il tuo tocco su Invia."]]],
-      ["Notifiche", [
-        ["briefing", "Briefing del mattino", "7:30 da lunedì a giovedì, 8:30 il venerdì, 9:00 nel fine settimana."],
-        ["promemoria", "Promemoria sulle pratiche aperte", "A intervalli crescenti, mai dalle 22 alle 7:30."]]],
-      ["Privacy", [
-        ["usa_ia", "Usa l'IA per le bozze", "Il testo esce ripulito da nomi, numeri e indirizzi."],
-        ["impara_inviata", "Impara dalla posta inviata", "Solo in locale sul Raspberry, senza IA esterna."]]],
-    ];
-    const att = h("div", { class: "note", role: "note", text: "Attenzione: se lo accendi, sposto da sola le email delle pratiche chiuse. Ti lascio un riepilogo nel briefing e puoi sempre recuperarle da Outlook." });
-    att.hidden = !s.auto_move;
-    for (const [titolo, righe] of voci) {
-      const lista = h("div", { class: "list" });
-      for (const [chiave, nome, desc] of righe) {
-        const sw = h("button", { class: "sw", role: "switch", "aria-checked": s[chiave] ? "true" : "false", "aria-label": nome });
-        sw.addEventListener("click", async () => {
-          const nuovo = sw.getAttribute("aria-checked") !== "true";
-          if (chiave === "auto_move" && nuovo) {
-            const si = await this._conferma({ titolo: "Attivare lo spostamento automatico?", pericolo: false, conferma: "Attiva",
-              testo: "Da ora sposto da sola le email delle pratiche chiuse nelle cartelle che ti avevo proposto. Non cancello niente e puoi recuperare tutto da Outlook." });
-            if (!si) return;
-          }
-          sw.disabled = true;
-          try {
-            await this.call("settings_set", { key: chiave, value: nuovo });
-            sw.setAttribute("aria-checked", nuovo ? "true" : "false");
-            if (chiave === "auto_move") att.hidden = !nuovo;
-          } catch (e) { this._toast(e.message); }
-          sw.disabled = false;
-        });
-        lista.appendChild(h("div", { class: "sw-row" }, h("div", { class: "m" }, h("div", { class: "tt", text: nome }), h("div", { class: "ss", text: desc })), sw));
-      }
-      b.appendChild(h("section", { class: "sec" }, h("div", { class: "eyebrow", text: titolo }), lista));
-      if (titolo === "Posta") b.appendChild(att);
-    }
-    this._sezioneRegole(b);
-    const soglia = h("input", { class: "search", type: "text", inputmode: "decimal", "aria-label": "Soglia di risparmio in euro l'anno", value: String(s.soglia_risparmio === undefined ? 30 : s.soglia_risparmio).replace(".", ",") });
-    soglia.addEventListener("change", () => {
-      const n = parseFloat(String(soglia.value).replace(",", "."));
-      if (!(n >= 0)) { this._toast("Scrivi un importo in euro."); return; }
-      this.call("settings_set", { key: "soglia_risparmio", value: n }).then(() => this._toast("Soglia salvata."), (e) => this._toast(e.message));
-    });
-    b.appendChild(h("section", { class: "sec" }, h("div", { class: "eyebrow", text: "Bollette" }),
-      h("div", { class: "kv", text: "Ti avviso di un'offerta salvata solo se fa risparmiare più di questa cifra (euro l'anno)." }), soglia));
-    const giorni = h("input", { class: "search", type: "number", min: "1", max: "30", step: "1", inputmode: "numeric",
-      "aria-label": "Giorni prima del sollecito", style: "width:84px;text-align:center", value: String(s.giorni_sollecito || 4) });
-    giorni.value = String(s.giorni_sollecito || 4);
-    giorni.addEventListener("change", async () => {
-      const n = Math.round(Number(giorni.value));
-      if (!(n >= 1 && n <= 30)) { this._toast("Scegli un numero di giorni da 1 a 30."); giorni.value = String(s.giorni_sollecito || 4); return; }
-      try { const r = await this.call("settings_set", { key: "giorni_sollecito", value: n }); s.giorni_sollecito = (r && r.giorni_sollecito) || n; this._toast("Ok, ti avviso dopo " + n + " giorni."); }
-      catch (e) { this._toast(e.message); giorni.value = String(s.giorni_sollecito || 4); }
-    });
-    b.appendChild(h("section", { class: "sec" }, h("div", { class: "eyebrow", text: "Follow-up" }),
-      h("div", { class: "list" }, h("div", { class: "sw-row" }, h("div", { class: "m" },
-        h("div", { class: "tt", text: "Giorni prima del sollecito" }),
-        h("div", { class: "ss", text: "Se nessuno risponde a una mail che hai inviato, ti preparo una bozza di sollecito da approvare. Da 1 a 30 giorni." })), giorni))));
-    this._sezioneStile(b);
-    this._sezioneMemorie(b);
-    this._sezioneCopie(b);
-    this._sezioneStorico(b);
-    b.appendChild(h("section", { class: "sec" }, h("div", { class: "eyebrow", text: "Registro" }),
-      h("div", { class: "list" }, h("div", { class: "sw-row" },
-        h("div", { class: "m" }, h("div", { class: "tt", text: "Registro delle azioni" }), h("div", { class: "ss", text: "Cosa ho inviato, spostato, approvato o cancellato." })),
-        h("button", { class: "btn plain", "aria-label": "Apri il registro", onclick: () => { this._showRegistro = true; this._go(this._tab); } }, "Apri")))));
-    const coll = h("div", { class: "list" });
+    const sez = this._impSez || null;
     const elenco = Array.isArray(serv) ? serv : [];
-    if (!elenco.length) coll.appendChild(this._msg("Stato dei collegamenti non disponibile."));
-    for (const x of elenco) {
-      const ok = /^(ok|collegato|attivo|connesso)$/i.test(String(x.stato));
-      coll.appendChild(h("div", { class: "sw-row" }, h("div", { class: "m" }, h("div", { class: "tt", text: x.nome })),
-        h("span", { class: "badge " + (ok ? "ok" : "warn"), text: String(x.stato) })));
+    const okServ = (x) => /^(ok|collegato|attivo|connesso)$/i.test(String(x.stato));
+    if (!sez) {
+      const daControllare = elenco.filter((x) => !okServ(x)).length;
+      const g = (...righe) => b.appendChild(h("div", { class: "list" }, righe));
+      g(this._impRiga("collega", "#007AFF", "Collegamenti", !elenco.length ? "" : (daControllare ? daControllare + " da controllare" : "Tutto ok"), () => this._impVai("collegamenti")));
+      g(this._impRiga("posta", "#34C759", "Posta", "", () => this._impVai("posta")),
+        this._impRiga("notifiche", "#FF3B30", "Notifiche", "", () => this._impVai("notifiche")),
+        this._impRiga("privacy", "#5856D6", "Privacy e IA", "", () => this._impVai("privacy")),
+        this._impRiga("wallet", "#FF9500", "Soldi", String(s.soglia_risparmio === undefined ? 30 : s.soglia_risparmio).replace(".", ",") + " \u20AC", () => this._impVai("soldi")));
+      const rc = this._impRiga("nuvola", "#8E8E93", "Copie e MEGA", "", () => this._impVai("copie"));
+      g(this._impRiga("impara", "#AF52DE", "Cosa ho imparato", "", () => this._impVai("impara")), rc,
+        this._impRiga("lista", "#8E8E93", "Registro delle azioni", "", () => { this._showRegistro = true; this._go(this._tab); }));
+      const gen = this._gen;
+      this.call("mega_stato").then((d) => { if (gen === this._gen && d) rc._v.textContent = d.n ? d.n + (d.n === 1 ? " copia" : " copie") : "Nessuna"; }, () => {});
+      return;
     }
-    b.appendChild(h("section", { class: "sec" }, h("div", { class: "eyebrow", text: "Collegamenti" }), coll,
-      h("div", { class: "note", text: "Password e chiavi non si inseriscono qui. Restano nel file dei segreti di Home Assistant, che modifichi solo tu." })));
+    if (sez === "posta") {
+      const att = h("div", { class: "imp-foot", role: "note", text: "Attenzione: ora sposto da sola le email delle pratiche chiuse. Ti lascio un riepilogo nel briefing e puoi sempre recuperarle da Outlook." });
+      att.hidden = !s.auto_move;
+      this._gruppoInterruttori(b, s, [["auto_move", "Sposta da sola le pratiche chiuse"], ["bozze", "Proponi bozze di risposta"]],
+        "Se lo spostamento automatico \u00E8 spento ti chiedo conferma per ogni mail. Le bozze partono solo dopo il tuo tocco su Invia.", att);
+      b.appendChild(att);
+      const giorni = h("input", { class: "search", type: "number", min: "1", max: "30", step: "1", inputmode: "numeric",
+        "aria-label": "Giorni prima del sollecito", style: "width:72px;text-align:center;min-height:36px", value: String(s.giorni_sollecito || 4) });
+      giorni.value = String(s.giorni_sollecito || 4);
+      giorni.addEventListener("change", async () => {
+        const n = Math.round(Number(giorni.value));
+        if (!(n >= 1 && n <= 30)) { this._toast("Scegli un numero di giorni da 1 a 30."); giorni.value = String(s.giorni_sollecito || 4); return; }
+        try { const r = await this.call("settings_set", { key: "giorni_sollecito", value: n }); s.giorni_sollecito = (r && r.giorni_sollecito) || n; this._toast("Ok, ti avviso dopo " + n + " giorni."); }
+        catch (e) { this._toast(e.message); giorni.value = String(s.giorni_sollecito || 4); }
+      });
+      b.appendChild(h("section", { class: "sec" },
+        h("div", { class: "list" }, h("div", { class: "sw-row" }, h("div", { class: "m" }, h("div", { class: "tt", text: "Sollecito dopo (giorni)" })), giorni)),
+        h("div", { class: "imp-foot", text: "Se nessuno risponde a una mail che hai inviato, ti preparo una bozza di sollecito da approvare." })));
+      this._sezioneRegole(b);
+      this._sezioneStorico(b);
+      return;
+    }
+    if (sez === "notifiche") {
+      this._gruppoInterruttori(b, s, [["briefing", "Briefing del mattino"], ["promemoria", "Promemoria sulle pratiche aperte"]],
+        "Briefing: 7:30 da luned\u00EC a gioved\u00EC, 8:30 il venerd\u00EC, 9:00 nel fine settimana. I promemoria hanno intervalli crescenti e non arrivano mai dalle 22 alle 7:30.");
+      return;
+    }
+    if (sez === "privacy") {
+      this._gruppoInterruttori(b, s, [["usa_ia", "Usa l'IA per le bozze"], ["impara_inviata", "Impara dalla posta inviata"]],
+        "Con l'IA il testo esce ripulito da nomi, numeri e indirizzi. L'apprendimento dalla posta inviata resta in locale sul Raspberry, senza IA esterna.");
+      return;
+    }
+    if (sez === "soldi") {
+      const soglia = h("input", { class: "search", type: "text", inputmode: "decimal", "aria-label": "Soglia di risparmio in euro l'anno",
+        style: "width:96px;text-align:right;min-height:36px", value: String(s.soglia_risparmio === undefined ? 30 : s.soglia_risparmio).replace(".", ",") });
+      soglia.addEventListener("change", () => {
+        const n = parseFloat(String(soglia.value).replace(",", "."));
+        if (!(n >= 0)) { this._toast("Scrivi un importo in euro."); return; }
+        this.call("settings_set", { key: "soglia_risparmio", value: n }).then(() => { s.soglia_risparmio = n; this._toast("Soglia salvata."); }, (e) => this._toast(e.message));
+      });
+      b.appendChild(h("section", { class: "sec" },
+        h("div", { class: "list" }, h("div", { class: "sw-row" }, h("div", { class: "m" }, h("div", { class: "tt", text: "Soglia di risparmio (\u20AC l'anno)" })), soglia)),
+        h("div", { class: "imp-foot", text: "Ti avviso di un'offerta salvata solo se fa risparmiare pi\u00F9 di questa cifra." })));
+      return;
+    }
+    if (sez === "impara") {
+      this._sezioneStile(b);
+      this._sezioneMemorie(b);
+      return;
+    }
+    if (sez === "copie") {
+      this._sezioneCopie(b);
+      return;
+    }
+    if (sez === "collegamenti") {
+      const coll = h("div", { class: "list" });
+      if (!elenco.length) coll.appendChild(this._msg("Stato dei collegamenti non disponibile."));
+      for (const x of elenco) {
+        coll.appendChild(h("div", { class: "sw-row" }, h("div", { class: "m" }, h("div", { class: "tt", text: x.nome })),
+          h("span", { class: "badge " + (okServ(x) ? "ok" : "warn"), text: String(x.stato) })));
+      }
+      b.appendChild(h("section", { class: "sec" }, coll,
+        h("div", { class: "imp-foot", text: "Password e chiavi non si inseriscono qui. Restano nel file dei segreti di Home Assistant, che modifichi solo tu." })));
+    }
   }
 }
 
