@@ -459,12 +459,13 @@ def testo_reclamo_base(bolletta, anomalie, nome, firma):
 
 
 def nome_file_archivio(tipo, fornitore, ricevuta, nome):
-    """Percorso relativo stabile: argomento/anno/data_fornitore_nome.ext, senza caratteri pericolosi."""
+    """Percorso relativo stabile: argomento/AAAA-MM_fornitore_nome.ext (una cartella per argomento, anno e mese nel nome),
+    senza caratteri pericolosi."""
     def pulito(s, n):
         return re.sub(r'[^\w.\-]+', '_', s or '', flags=re.U).strip('._')[:n] or 'file'
-    d = (ricevuta or '')[:10]
-    anno = d[:4] if re.match(r'^\d{4}-\d{2}-\d{2}$', d) else 'senza_data'
-    return '%s/%s/%s_%s_%s' % (pulito(tipo, 20), anno, d or 'senza_data', pulito(fornitore, 24), pulito(nome, 60))
+    d = (ricevuta or '')[:7]
+    mese = d if re.match(r'^\d{4}-\d{2}$', d) else 'senza_data'
+    return '%s/%s_%s_%s' % (pulito(tipo, 20), mese, pulito(fornitore, 24), pulito(nome, 60))
 
 
 # ------------------------------------------------------------------ tipo di risposta
