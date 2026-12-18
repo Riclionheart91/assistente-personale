@@ -9,6 +9,7 @@ from datetime import datetime, timedelta, timezone
 import motore_elettrodomestici as ME
 import motore_regole as MR
 from moduli import Comando, Modulo, LETTURA, SCRITTURA
+CERT_ORD = {'certo': 0, 'probabile': 1, 'incerto': 2}
 from proposte import MODALITA_PRUDENTE, Proposte, REVERSIBILI, SEMPRE_CONFERMA
 
 DOMINIO = 'casa'
@@ -487,13 +488,75 @@ class ControlliMixin:
         return {'ok': True, 'error': None, 'data': {'testo': 'Ho fatto partire la pulizia generale del robot.'}}
 
     # --- proposte di tutte le aree ------------------------------------------
+    def _proposte_per_utilita(self):
+        """Prima le piu' sicure, poi le piu' recenti (le vecchie in fondo)."""
+        recenti = sorted(self.proposte().aperte(), key=lambda v: str(v.get('creata')), reverse=True)
+        return sorted(recenti, key=lambda v: CERT_ORD.get(v.get('certezza'), 3))
+
     def proposte_elenco(self, args=None):
         dominio = str((args or {}).get('dominio') or '')
         voci = [{'id': v['id'], 'dominio': v['dominio'], 'tipo': v['tipo'], 'titolo': v['titolo'], 'motivo': v['motivo'],
                  'fonte': v['fonte'], 'certezza': v['certezza'], 'livello': v['livello'], 'scade': v['scade'],
                  'nota': (v.get('azione') or {}).get('args', {}).get('nota', ''), 'azione_testo': self._testo_azione(v), 'rifiuta_testo': self._testo_rifiuto(v)}
-                for v in self.proposte().aperte() if not dominio or v['dominio'] == dominio]
+                for v in self._proposte_per_utilita() if not dominio or v['dominio'] == dominio]
         return {'ok': True, 'error': None, 'data': {'voci': voci}}
+
+    # --- pulizia veloce: ignorare un gruppo intero di proposte (mai eseguire o cancellare nulla) ---------------------
+    GRUPPO_MIN_TIPO = 5      # un tipo con almeno tanti aperti diventa un gruppo
+    GRUPPO_VECCHIE_GIORNI = 30
+
+    def _gruppi_proposte(self):
+        """[(id, titolo, [voci])] dei gruppi proponibili, ordinati per numero. Solo proposte APERTE."""
+        import vita_pratiche as VP
+        voci = self.proposte().aperte()
+        now = self.now()
+        out = []
+        ric = [v for v in voci if VP.e_ricevuta_pagamento(v.get('titolo')) or VP.e_ricevuta_pagamento(v.get('motivo'))]
+        if ric:
+            out.append(('ricevute', 'Ricevute e conferme di pagamento', ric))
+        vecchie = []
+        for v in voci:
+            try:
+                if datetime.fromisoformat(v['creata']) < now - timedelta(days=self.GRUPPO_VECCHIE_GIORNI):
+                    vecchie.append(v)
+            except (KeyError, ValueError, TypeError):
+                continue
+        if vecchie:
+            out.append(('vecchie', 'Proposte vecchie (oltre %d giorni)' % self.GRUPPO_VECCHIE_GIORNI, vecchie))
+        per_tipo = {}
+        for v in voci:
+            per_tipo.setdefault((v['dominio'], v['tipo']), []).append(v)
+        for (dom, tipo), lst in per_tipo.items():
+            if len(lst) >= self.GRUPPO_MIN_TIPO:
+                out.append(('tipo:%s|%s' % (dom, tipo), 'Tutte le proposte «%s» (%s)' % (tipo.replace('_', ' '), dom), lst))
+        out.sort(key=lambda g: -len(g[2]))
+        return out
+
+    def proposte_gruppi(self, args=None):
+        gruppi = [{'id': gid, 'titolo': tit, 'n': len(lst), 'esempi': [str(v['titolo'])[:60] for v in lst[:4]]}
+                  for gid, tit, lst in self._gruppi_proposte()]
+        return {'ok': True, 'error': None, 'data': {'gruppi': gruppi}}
+
+    def proposte_ignora_gruppo(self, args):
+        """Ignora (scarta) le proposte di un gruppo. Serve la conferma e il numero atteso: se l'elenco e' cambiato nel frattempo
+        non si fa niente. Non esegue comandi e non cancella dati."""
+        args = args or {}
+        if args.get('conferma') is not True:
+            return {'ok': False, 'data': None, 'error': 'Serve la conferma per ignorare le proposte.'}
+        gid = str(args.get('id') or '')
+        gruppo = next((g for g in self._gruppi_proposte() if g[0] == gid), None)
+        if gruppo is None:
+            return {'ok': False, 'data': None, 'error': 'Gruppo non trovato: riapri l\'elenco.'}
+        try:
+            attese = int(args.get('attese'))
+        except (TypeError, ValueError):
+            return {'ok': False, 'data': None, 'error': 'Indica quante proposte ti aspetti.'}
+        if attese != len(gruppo[2]):
+            return {'ok': False, 'data': None, 'error': 'L\'elenco e\' cambiato (ora sono %d): riaprilo e riprova.' % len(gruppo[2])}
+        P = self.proposte()
+        n = sum(1 for v in gruppo[2] if P.rifiuta(v['id'], 'pulizia in blocco'))
+        self.registra('proposte_ignorate', 'Pulizia veloce «%s»: %d' % (gruppo[1][:60], n))
+        return {'ok': True, 'error': None, 'data': {'ignorate': n}}
 
     def proposta_approva(self, args):
         args = args or {}
@@ -567,6 +630,9 @@ def modulo_controlli(app):
         Comando('robot_avvia', app.robot_avvia, SCRITTURA, conferma=True, lento=True,
                 descrizione='Avvia la pulizia generale del robot aspirapolvere (solo dopo conferma)'),
         Comando('proposte_elenco', app.proposte_elenco, LETTURA, descrizione='Proposte aperte di tutte le aree (filtro dominio)'),
+        Comando('proposte_gruppi', app.proposte_gruppi, LETTURA, descrizione='Gruppi di proposte che si possono ignorare in blocco'),
+        Comando('proposte_ignora_gruppo', app.proposte_ignora_gruppo, SCRITTURA, conferma=True,
+                descrizione='Ignora un gruppo di proposte (con numero atteso e conferma): non esegue e non cancella nulla'),
         Comando('proposta_approva', app.proposta_approva, SCRITTURA, conferma=True,
                 descrizione='Prende in carico una proposta; l\'eventuale comando lo chiede il pannello'),
         Comando('proposta_rifiuta', app.proposta_rifiuta, SCRITTURA, conferma=True, descrizione='Scarta una proposta'),

@@ -208,7 +208,7 @@ class IngestMixin:
             priorita = 'alta' if (scadenza and (scadenza - today).days <= 3) else 'media'
         # una ricevuta di pagamento (senza data da ricordare) o una mail che l'analisi stessa dice «nessuna azione» non e' una cosa da
         # fare: resta tra le informazioni (la ricevuta serve a chiudere la pratica gia' aperta di quel pagamento)
-        e_ricevuta = VP.e_ricevuta_pagamento(m.get('subject'), m.get('from_addr')) and not scadenza
+        e_ricevuta = VP.e_ricevuta_pagamento(m.get('subject'), m.get('from_addr')) and (not scadenza or scadenza <= today)
         if e_ricevuta or (ia and not cl.get('priorita') and VP.e_senza_azione(azione, richiede, scadenza)):
             meta2 = dict(meta)
             if e_ricevuta:

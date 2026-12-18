@@ -170,6 +170,11 @@ function oraBreve(d) {
   return String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0");
 }
 
+/* Saluto in base all'ora DEL TELEFONO (stesse soglie del server): titolo e barra compatta usano questa sola funzione. */
+export function salutoOra(d) {
+  const o = (d instanceof Date ? d : new Date()).getHours();
+  return o < 13 ? "Buongiorno" : o < 18 ? "Buon pomeriggio" : "Buonasera";
+}
 function giorniA(s) {
   const d = parseData(s);
   if (!d) return null;
@@ -1260,8 +1265,10 @@ class AssistentePanel extends HTMLElement {
     const chat = conImpostazioni && !this._senzaChat ? h("button", { class: "icon-btn", "aria-label": "Chiedi a Lio: scrivi o parla", onclick: () => this._apriChiedi() }, icon("chat", 22)) : null;
     // intestazione standard: titolo a sinistra, al massimo due azioni a destra (schermate principali: chat e impostazioni; sottoschermate: una sola azione di testo)
     const bottoni = [extra, chat, imp].filter(Boolean);
+    const h1 = h("h1", { text: titolo });
+    this._ultimoH1 = h1;
     return h("header", { class: "head" },
-      h("div", { class: "t" }, eyebrow ? h("div", { class: "eyebrow", text: eyebrow }) : null, h("h1", { text: titolo })),
+      h("div", { class: "t" }, eyebrow ? h("div", { class: "eyebrow", text: eyebrow }) : null, h1),
       bottoni.length ? h("div", { class: "head-azioni" }, ...bottoni) : null);
   }
 
@@ -1588,6 +1595,7 @@ class AssistentePanel extends HTMLElement {
     });
     const sec = h("section", { class: "adesso", "aria-label": "Adesso" });
     const c = tutte[0];
+    this._adessoId = c ? c.id : null;   // «Cosa farei ora» non la ripete
     if (!c) {
       sec.appendChild(h("div", { class: "eb", text: "Adesso" }));
       sec.appendChild(h("p", { class: "sintesi", role: "status", text: "Niente di urgente: giornata libera." }));
@@ -1646,7 +1654,16 @@ class AssistentePanel extends HTMLElement {
         const gen = this._gen;
         const t = (home && home.today) || {};
         const st = (home && home.status) || null;
-        b.appendChild(this._head(dataLunga(t.data), (t.saluto_ora || "Ciao") + (t.nome ? ", " + t.nome : ""), true));
+        const saluto = () => salutoOra() + (t.nome ? ", " + t.nome : "");
+        const testata = this._head(dataLunga(t.data), saluto(), true);
+        b.appendChild(testata);
+        // il saluto segue l'orologio: ogni minuto e quando l'app torna in primo piano (titolo grande e barra compatta insieme)
+        { const h1 = this._ultimoH1; const gen1 = this._gen;
+          const agg = () => { if (gen1 !== this._gen || !h1 || h1.isConnected === false) return; const nuovo = saluto(); if (h1.textContent !== nuovo) { h1.textContent = nuovo; } };
+          const iv = setInterval(() => { if (gen1 !== this._gen || !h1 || h1.isConnected === false) { clearInterval(iv); return; } agg(); }, 60000);
+          if (iv && iv.unref) iv.unref();
+          const vis = () => { if (gen1 !== this._gen) { document.removeEventListener("visibilitychange", vis); return; } if (!document.hidden) agg(); };
+          if (typeof document.addEventListener === "function") document.addEventListener("visibilitychange", vis); }
         // avvisi di sistema: una striscia sottile
         const avvisi = h("div", { class: "dec" });
         b.appendChild(avvisi);
@@ -1780,8 +1797,18 @@ class AssistentePanel extends HTMLElement {
     const gen = this._gen;
     return this.call("lio_suggerimenti", { tab }).then((d) => {
       if (gen !== this._gen || !d || !(d.schede || []).length) return 0;
+      // una pratica gia' mostrata in «Adesso» non si ripete qui sotto; e ogni pratica compare una sola volta
+      const viste = new Set(tab === "oggi" && this._adessoId != null ? [String(this._adessoId)] : []);
+      const schede = d.schede.filter((sc) => {
+        if (sc.pratica_id === undefined || sc.pratica_id === null) return true;
+        const k = String(sc.pratica_id);
+        if (viste.has(k)) return false;
+        viste.add(k);
+        return true;
+      }).slice(0, 3);
+      if (!schede.length) return 0;
       const sez = h("section", { class: "sec" }, h("div", { class: "eyebrow", text: tab === "oggi" ? "Cosa farei ora" : "Lio ti propone" }));
-      for (const sc of d.schede.slice(0, 3)) {
+      for (const sc of schede) {
         const riga = h("div", { class: "adesso" }, h("div", { class: "eb", text: sc.tipo === "casa" ? "Casa" : sc.tipo === "prova" ? "Chiudo?" : sc.tipo === "ferma" ? "Ferma" : "Da fare" }),
           h("p", { class: "sintesi", text: sc.titolo }), sc.testo ? h("p", { class: "sub", text: sc.testo }) : null);
         const bt = h("div", { class: "btn-row" });
@@ -1808,7 +1835,7 @@ class AssistentePanel extends HTMLElement {
         sez.appendChild(riga);
       }
       box.appendChild(sez);
-      return Math.min(3, d.schede.length);
+      return schede.length;
     }).catch(() => 0);
   }
 

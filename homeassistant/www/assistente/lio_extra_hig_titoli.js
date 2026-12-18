@@ -31,15 +31,18 @@ function titoli(p, W) {
   const inner = doc.createElement("div"); const sp = doc.createElement("span");
   inner.appendChild(sp); bar.appendChild(inner);
   if (cont.parentNode && cont.parentNode.insertBefore) cont.parentNode.insertBefore(bar, cont); else radice.appendChild(bar);
-  let io = null;
+  let io = null, mo = null;
   const mostra = (v) => { bar.className = v ? "hig-bar on" : "hig-bar"; };
   const aggiorna = () => prova(() => {
     if (io) { io.disconnect(); io = null; }
+    if (mo) { mo.disconnect(); mo = null; }
     mostra(false);
     // solo schermate radice: h1 grande dentro .head (non h1.sm dei dettagli)
     const h1 = cont.querySelector ? cont.querySelector(".head h1:not(.sm)") : null;
     if (!h1 || p._detailId) return;
     sp.textContent = h1.textContent || "";
+    // se il titolo cambia da solo (es. il saluto segue l'ora) la barra compatta lo segue: stesso testo, sempre
+    if (W.MutationObserver) { mo = new W.MutationObserver(() => prova(() => { sp.textContent = h1.textContent || ""; })); mo.observe(h1, { childList: true, characterData: true, subtree: true }); }
     if (W.IntersectionObserver) {
       io = new W.IntersectionObserver((es) => prova(() => {
         const e = es[es.length - 1]; if (!e) return;

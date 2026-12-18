@@ -290,15 +290,24 @@ class PersonaMixin:
     def _lio_azione(etichetta, cmd, args=None, conferma=False):
         return {'etichetta': etichetta, 'cmd': cmd, 'args': dict(args or {}), 'conferma_richiesta': bool(conferma)}
 
-    def _lio_scheda(self, sid, tipo, titolo, testo, azioni):
-        # ogni scheda si puo' rimandare: "Dopo"
+    def _lio_scheda(self, sid, tipo, titolo, testo, azioni, pratica_id=None):
+        # ogni scheda si puo' rimandare: "Dopo". `pratica_id` serve a non mostrare due volte la stessa pratica.
         azioni = list(azioni) + [self._lio_azione('Dopo', 'lio_snooze', {'id': sid, 'giorni': 1})]
-        return {'id': sid, 'tipo': tipo, 'titolo': titolo, 'testo': testo, 'azioni': azioni}
+        sc = {'id': sid, 'tipo': tipo, 'titolo': titolo, 'testo': testo, 'azioni': azioni}
+        if pratica_id is not None:
+            sc['pratica_id'] = pratica_id
+        return sc
+
+    @staticmethod
+    def _lio_e_ricevuta(p):
+        """La pratica e' la ricevuta di un pagamento gia' fatto: non e' una cosa da fare (si chiude con la prova)."""
+        import vita_pratiche as VP
+        return VP.e_ricevuta_pagamento(p['titolo'])
 
     def _lio_schede_scadenze(self, oggi):
         out = []
         for p in self.open_pratiche():
-            if not p['scadenza'] or p['stato'] != 'da_fare':
+            if not p['scadenza'] or p['stato'] != 'da_fare' or self._lio_e_ricevuta(p):
                 continue
             try:
                 d = datetime.strptime(str(p['scadenza'])[:10], '%Y-%m-%d').date()
@@ -314,7 +323,7 @@ class PersonaMixin:
             sid = 'scad:%d' % p['id']
             out.append((giorni, self._lio_scheda(sid, 'scadenza', titolo, ('%s %s.%s' % (titolo, when, imp)).strip(),
                 [self._lio_azione('Apri', 'pratica', {'id': p['id']}),
-                 self._lio_azione('Fatto', 'chiudi', {'id': p['id']}, True)])))
+                 self._lio_azione('Fatto', 'chiudi', {'id': p['id']}, True)], pratica_id=p['id'])))
         out.sort(key=lambda x: x[0])
         import vita_pratiche as VP
         return [dict(x[1], urgenza=VP.urgenza('scadenza', x[0])) for x in out]
@@ -330,7 +339,7 @@ class PersonaMixin:
             titolo = clean_title(p['titolo'])
             az = [self._lio_azione('Chiudi', 'chiudi', {'id': p['id']}, True),
                   self._lio_azione('Rimanda', 'pratica_rimanda', {'id': p['id'], 'giorni': 3})]
-            out.append(self._lio_scheda('prova:%d' % p['id'], 'prova', 'Chiudo «%s»?' % titolo[:60], pr['motivo'], az))
+            out.append(self._lio_scheda('prova:%d' % p['id'], 'prova', 'Chiudo «%s»?' % titolo[:60], pr['motivo'], az, pratica_id=p['id']))
         return out
 
     def _lio_schede_ferme(self):
@@ -341,6 +350,8 @@ class PersonaMixin:
         oggi = self.now().date()
         out = []
         for p in self.open_pratiche():
+            if self._lio_e_ricevuta(p):
+                continue
             giorni = self.vita_giorni_fermi(p)
             sc = VP._d(p['scadenza'])
             if giorni < 7 or (sc is not None and sc >= oggi):
@@ -351,14 +362,14 @@ class PersonaMixin:
                   self._lio_azione('Rimanda', 'pratica_rimanda', {'id': p['id'], 'giorni': 7})]
             if callable(getattr(self, 'delega_fn', None)):
                 az.append(self._lio_azione('Delega', 'pratica_delega', {'id': p['id']}, True))
-            out.append((giorni, self._lio_scheda('ferma:%d' % p['id'], 'ferma', '%s \u00B7 ferma da %d giorni' % (titolo[:50], giorni), testo, az)))
+            out.append((giorni, self._lio_scheda('ferma:%d' % p['id'], 'ferma', '%s \u00B7 ferma da %d giorni' % (titolo[:50], giorni), testo, az, pratica_id=p['id'])))
         out.sort(key=lambda x: -x[0])
         return [x[1] for x in out]
 
     def _lio_schede_risposte(self):
         out = []
         for p in self.open_pratiche():
-            if p['stato'] != 'da_fare' or not p['richiede_risposta']:
+            if p['stato'] != 'da_fare' or not p['richiede_risposta'] or self._lio_e_ricevuta(p):
                 continue
             b = self.db.one("SELECT id FROM bozze WHERE pratica_id=? AND stato IN ('pronta','notificata') ORDER BY id DESC", (p['id'],))
             if not b:
@@ -367,7 +378,7 @@ class PersonaMixin:
             out.append(self._lio_scheda('risp:%d' % p['id'], 'risposta', titolo,
                 'Ho preparato una bozza di risposta. Non parte finche\' non la confermi.',
                 [self._lio_azione('Leggi bozza', 'pratica', {'id': p['id']}),
-                 self._lio_azione('Invia', 'bozza', {'azione': 'send', 'id': b['id']}, True)]))
+                 self._lio_azione('Invia', 'bozza', {'azione': 'send', 'id': b['id']}, True)], pratica_id=p['id']))
         return out
 
     def _lio_schede_promo(self):
@@ -471,6 +482,23 @@ class PersonaMixin:
         for g in per_cat:
             for sc in g:
                 sc.setdefault('urgenza', VP.urgenza(sc.get('tipo')))
+        # una pratica compare UNA volta sola (la scheda piu' urgente; a parita' vince la categoria piu' importante) e mai se la
+        # schermata la mostra gia' altrove («Adesso»): il pannello passa `escludi_pratiche`
+        escl = set()
+        for x in (args.get('escludi_pratiche') or []) if isinstance(args.get('escludi_pratiche'), list) else []:
+            try:
+                escl.add(int(x))
+            except (TypeError, ValueError):
+                pass
+        migliore = {}
+        for g in per_cat:
+            for sc in g:
+                pid = sc.get('pratica_id')
+                if pid is not None and (pid not in migliore or sc['urgenza'] > migliore[pid]['urgenza']):
+                    migliore[pid] = sc
+        per_cat = [[sc for sc in g if sc.get('pratica_id') is None or (migliore.get(sc['pratica_id']) is sc and sc['pratica_id'] not in escl)]
+                   for g in per_cat]
+        per_cat = [g for g in per_cat if g]
         if tab == 'oggi':
             prime = sorted((g[0] for g in per_cat), key=lambda sc: -sc['urgenza'])
             resto = sorted((sc for g in per_cat for sc in g[1:]), key=lambda sc: -sc['urgenza'])

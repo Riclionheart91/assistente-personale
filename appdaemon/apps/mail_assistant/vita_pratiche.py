@@ -23,7 +23,12 @@ SOGLIE = {
 _RE_RICEVUTA = re.compile(
     r'ricevuta (del tuo |di |del )?pagamento|hai (inviato|effettuato) un pagamento|pagamento (riuscito|completato|ricevuto|effettuato)'
     r'|conferma (del )?(pagamento|acquisto|ordine)|receipt for your payment|your payment (to|was)|payment (receipt|confirmation)'
-    r'|ricevuta (di )?(acquisto|transazione)', re.I)
+    r'|ricevuta (di )?(acquisto|transazione|ordine|donazione)'
+    # pagamenti IN USCITA gia' eseguiti (PayPal, Satispay, banca, carte...): non c'e' niente da fare
+    r'|pagamento (inviato|eseguito|confermato|disposto|andato a buon fine)'
+    r'|hai (inviato|pagato|effettuato|disposto) (un |il |un\' )?(pagamento|bonifico|denaro|\d)'
+    r'|bonifico (eseguito|disposto|effettuato|inviato)|transazione (completata|riuscita|effettuata|approvata)'
+    r'|(payment|transfer|money) (sent|completed|successful|was sent)|you (sent|paid) |your (order|purchase) (receipt|confirmation)', re.I)
 _RE_NESSUNA_AZIONE = re.compile(r'^\s*(nessuna azione|non (e\' )?richiesta|nulla da fare|prendere nota|solo informativ|email informativ)', re.I)
 
 
@@ -133,8 +138,10 @@ def prova_completamento(p, oggi, bolletta=None, movimenti=None, risposta_inviata
     imp = p.get('importo')
     sc = _d(p.get('scadenza'))
     creata = _d(p.get('creata')) or oggi
-    if proprio_ricevuta and not sc:
-        return {'livello': 'media', 'codice': 'solo_ricevuta',
+    if proprio_ricevuta and (not sc or sc <= creata + timedelta(days=1)):
+        # la mail stessa e' la ricevuta di un pagamento gia' fatto (anche se l'analisi le aveva dato la data di oggi come scadenza):
+        # non c'e' niente da fare. Prova ALTA: si chiude e te lo dico; si puo' riaprire.
+        return {'livello': 'alta', 'codice': 'solo_ricevuta',
                 'motivo': 'E\' solo la ricevuta di un pagamento gia\' fatto: non c\'e\' niente da fare.'}
     if imp and ricevuta and ricevuta.get('importo') is not None and abs(float(ricevuta['importo']) - float(imp)) <= tol:
         return {'livello': 'media', 'codice': 'ricevuta', 'motivo': 'E\' arrivata la ricevuta di un pagamento di %s.' % _euro(imp)}

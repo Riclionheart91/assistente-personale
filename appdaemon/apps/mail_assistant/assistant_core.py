@@ -260,7 +260,10 @@ class Assistant(VitaMixin, PushMixin, IngestMixin, BriefingMixin, AzioniMixin, I
         today = now.date()
         la = today + timedelta(days=self.settings['lookahead_days'])
         urgenti, scadenze = [], []
+        import vita_pratiche as VP
         for p in self.open_pratiche():
+            if VP.e_ricevuta_pagamento(p['titolo']):
+                continue  # la ricevuta di un pagamento gia' fatto non e' una cosa da fare (si chiude da sola con la prova)
             d = _pdate(p['scadenza'])
             if p['stato'] == 'da_fare' and (p['priorita'] == 'alta' or (d and d <= today + timedelta(days=2))):
                 urgenti.append(self._card(p))

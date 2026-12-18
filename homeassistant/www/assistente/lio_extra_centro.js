@@ -116,6 +116,28 @@ export function apriCentro(p, h, sez) {
       if (!r.voci.length) { msg(S1.corpo, "Niente da approvare adesso."); return; }
       const cmdA = r.cmd === "proposta" ? "proposta_approva" : "controlli_approva";
       const cmdR = r.cmd === "proposta" ? "proposta_rifiuta" : "controlli_rifiuta";
+      // pulizia in blocco (anteprima + conferma): solo «ignora», niente viene eseguito o cancellato
+      if (r.cmd === "proposta" && r.voci.length >= 5) {
+        try {
+          const gg = await call("proposte_gruppi", {});
+          const gruppi = ((gg && gg.gruppi) || []).slice(0, 5);
+          if (gruppi.length) {
+            const box = h("div", { class: "ct-card" }, h("div", { class: "ct-t", text: "Pulizia veloce" }),
+              h("div", { class: "ct-s", text: "Sono " + r.voci.length + ". Prima di una per una, puoi ignorarne un gruppo intero: vedi l'anteprima e confermi." }));
+            for (const g of gruppi) {
+              const b = h("button", { class: "btn plain", style: "min-height:44px;width:100%;text-align:left;margin-top:8px" }, "Ignora: " + g.titolo + " (" + g.n + ")");
+              b.addEventListener("click", async () => {
+                const dett = (g.esempi || []).slice(0, 4).concat(g.n > 4 ? ["…e altre " + (g.n - 4)] : []);
+                const si = await p._conferma({ titolo: "Ignorare " + g.n + (g.n === 1 ? " proposta?" : " proposte?"), conferma: "Ignora " + g.n,
+                  testo: g.titolo + ". Non le ripropongo per un po'. Non cambia nient'altro: nessun file o dato viene cancellato.", dettagli: dett });
+                if (si) p._azione(b, () => call("proposte_ignora_gruppo", { id: g.id, attese: g.n, conferma: true }), "Ignorate.", carica1);
+              });
+              box.appendChild(b);
+            }
+            S1.corpo.appendChild(box);
+          }
+        } catch (e) { /* senza gruppi resta l'elenco */ }
+      }
       for (const v of r.voci) {
         const certo = String(v.certezza || "").toLowerCase() === "certo";
         const bg = h("div", { class: "ct-badges" },
