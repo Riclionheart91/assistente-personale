@@ -7,10 +7,12 @@ from __future__ import annotations
 
 import html as html_mod
 import imaplib
+import inspect
 import json
 import os
 import re
 import smtplib
+import threading
 import time
 import urllib.error
 import urllib.parse
@@ -57,6 +59,22 @@ class _HtmlText(HTMLParser):
     def handle_data(self, data):
         if not self._salta:
             self.parti.append(data)
+
+
+_RE_HTML = re.compile(r"<\s*(!doctype|html|head|body|div|p|br|table|tr|td|span|a|b|i|u|strong|em|style|script|img|ul|li|h[1-6])\b", re.I)
+_INVISIBILI = re.compile("[\u034f\u200b-\u200f\u2028\u2029\u202a-\u202e\u2060-\u2064\ufeff\u00ad\u180e]")
+
+
+def corpo_leggibile(testo: str) -> str:
+    """Testo da mostrare di una mail: se contiene HTML lo converte, toglie i caratteri invisibili (quelli dei
+    preheader delle newsletter) e le righe vuote in eccesso. Se non resta niente di leggibile ritorna ''."""
+    t = testo or ""
+    if _RE_HTML.search(t):
+        t = strip_html(t)
+    t = _INVISIBILI.sub("", t).replace("\xa0", " ").replace("\r", "")
+    t = re.sub(r"[ \t]+\n", "\n", t)
+    t = re.sub(r"\n{3,}", "\n\n", t).strip()
+    return t if len(re.findall(r"[A-Za-z0-9\u00C0-\u024F]", t)) >= 3 else ""
 
 
 def strip_html(html: str) -> str:
@@ -165,6 +183,7 @@ class GmailImap:
         self._pwd = app_password
         self.host = host
         self.folder = folder
+        self.uidvalidity = None
         # imap_factory(host) -> oggetto con interfaccia imaplib
         self._factory = imap_factory or (lambda h: imaplib.IMAP4_SSL(h))
 
@@ -178,6 +197,13 @@ class GmailImap:
         try:
             imap.login(self.user, self._pwd)
             imap.select(self.folder, readonly=True)
+            self.uidvalidity = None
+            try:  # se cambia, gli UID di prima non valgono piu'
+                _t, _d = imap.response("UIDVALIDITY")
+                if _d and _d[0]:
+                    self.uidvalidity = int(_d[0])
+            except Exception:
+                pass
             if last_uid <= 0:
                 da = date.today() - timedelta(days=since_days)
                 crit = ("SINCE", self._data_imap(da))
@@ -188,7 +214,8 @@ class GmailImap:
                 return []
             uids = sorted(int(x) for x in dati[0].split())
             # "n:*" restituisce sempre almeno l'ultimo messaggio: filtro esplicito
-            uids = [u for u in uids if u > last_uid][-limit:]
+            # dalle piu' vecchie: il cursore avanza fino all'ultima letta e le altre arrivano al giro dopo
+            uids = [u for u in uids if u > last_uid][:limit]
             risultato = []
             for u in uids:
                 stato, parti = imap.uid("FETCH", str(u), "(BODY.PEEK[])")
@@ -276,6 +303,19 @@ def _http_default(method, url, headers=None, data=None, form=None, json_body=Non
         return status, {}
 
 
+def _codice_errore(r, st) -> str:
+    """Codice d'errore di Graph/Wallet (es. ErrorAccessDenied), mai il contenuto del messaggio."""
+    e = (r or {}).get("error") if isinstance(r, dict) else None
+    if isinstance(e, dict):
+        return str(e.get("code") or st)
+    return str(e or st)
+
+
+class _Elenco(list):
+    """Lista di mail con un flag: `completo` e' False se la lettura si e' fermata prima della fine."""
+    completo = True
+
+
 def _utc_z(iso_locale: str) -> str:
     """ISO naive locale -> UTC con Z (richiesto dai filtri Graph)."""
     dt = datetime.fromisoformat(iso_locale)
@@ -323,6 +363,7 @@ class GraphClient:
             "refresh_token": tok.get("refresh_token")
             or (vecchio or {}).get("refresh_token", ""),
             "expires_at": self._now() + int(tok.get("expires_in", 3600)),
+            "scope": tok.get("scope") or (vecchio or {}).get("scope", ""),
         }
         fd = os.open(self.token_path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
         with os.fdopen(fd, "w", encoding="utf-8") as f:
@@ -332,6 +373,19 @@ class GraphClient:
     def has_token(self) -> bool:
         t = self._carica()
         return bool(t and t.get("refresh_token"))
+
+    def scopes(self) -> set[str] | None:
+        """Permessi concessi da Microsoft all'ultimo accesso (minuscolo); None se non li conosco."""
+        t = self._carica()
+        sc = (t or {}).get("scope") or ""
+        return {x.lower() for x in sc.split()} if sc.strip() else None
+
+    def puo_inviare(self) -> bool | None:
+        """True/False se so se c'e' il permesso Mail.Send, None se il token e' vecchio e non lo dice."""
+        sc = self.scopes()
+        if sc is None:
+            return None
+        return any(x.endswith("mail.send") for x in sc)
 
     def start_device_login(self) -> dict:
         st, r = self._http("POST", self._url_auth("devicecode"),
@@ -385,8 +439,9 @@ class GraphClient:
         return self._http(method, url, headers=hdr, json_body=json_body)
 
     # --- posta ----------------------------------------------------------
-    def inbox_since(self, since_iso: str, top: int = 50, folder: str = "inbox") -> list[dict]:
-        """Legge da una cartella (nome noto: inbox, sentitems, archive... oppure id)."""
+    def inbox_since(self, since_iso: str, top: int = 50, folder: str = "inbox", max_pages: int = 10) -> list[dict]:
+        """Legge da una cartella (nome noto: inbox, sentitems, archive... oppure id), dalla piu' vecchia, seguendo le pagine.
+        Il risultato ha l'attributo `completo`: False se restano pagine non lette (si riparte dall'ultima mail letta)."""
         params = {
             "$filter": f"receivedDateTime ge {_utc_z(since_iso)}",
             "$orderby": "receivedDateTime asc",
@@ -396,11 +451,18 @@ class GraphClient:
             "$expand": "attachments($select=name)",
         }
         q = urllib.parse.urlencode(params, quote_via=urllib.parse.quote)
-        st, r = self._graph("GET", f"/me/mailFolders/{urllib.parse.quote(folder, safe='')}/messages?{q}",
-                            extra={"Prefer": 'outlook.body-content-type="text"'})
-        if st != 200:
-            raise RuntimeError(f"lettura posta Graph fallita: {r.get('error', st)}")
-        return [self._mail_da_graph(m) for m in r.get("value", [])]
+        url = f"/me/mailFolders/{urllib.parse.quote(folder, safe='')}/messages?{q}"
+        out = _Elenco()
+        pagine = 0
+        while url and pagine < max_pages:
+            st, r = self._graph("GET", url, extra={"Prefer": 'outlook.body-content-type="text"'})
+            if st != 200:
+                raise RuntimeError(f"lettura posta Graph fallita: {r.get('error', st)}")
+            out.extend(self._mail_da_graph(m) for m in r.get("value", []))
+            url = r.get("@odata.nextLink")
+            pagine += 1
+        out.completo = not url
+        return out
 
     def mail_pages(self, since_iso: str, folder: str = "inbox", top: int = 50,
                    max_items: int = 1500) -> list[dict]:
@@ -422,6 +484,22 @@ class GraphClient:
             out.extend(self._mail_da_graph(m) for m in r.get("value", []))
             url = r.get("@odata.nextLink")
         return out[:max_items]
+
+    def ids_in_cartella(self, since_iso: str, folder: str = "inbox", max_items: int = 1000):
+        """Gli id delle mail di una cartella ricevute da una certa data. Solo lettura.
+        Ritorna (insieme di id, completo): completo e' False se la lista e' stata tagliata o non e' finita."""
+        params = {"$filter": f"receivedDateTime ge {_utc_z(since_iso)}", "$orderby": "receivedDateTime desc",
+                  "$top": "100", "$select": "id"}
+        q = urllib.parse.urlencode(params, quote_via=urllib.parse.quote)
+        url = f"/me/mailFolders/{urllib.parse.quote(folder, safe='')}/messages?{q}"
+        ids = set()
+        while url and len(ids) < max_items:
+            st, r = self._graph("GET", url)
+            if st != 200:
+                raise RuntimeError(f"lettura posta Graph fallita: {r.get('error', st)}")
+            ids.update(m.get("id") for m in r.get("value", []) if m.get("id"))
+            url = r.get("@odata.nextLink")
+        return ids, not url
 
     @staticmethod
     def _mail_da_graph(m: dict) -> dict:
@@ -454,21 +532,20 @@ class GraphClient:
 
     def allegati_testo(self, graph_id: str) -> list[dict]:
         """[{nome, testo|None, motivo}] per gli allegati di una mail (solo lettura, max 4 file)."""
-        gid = urllib.parse.quote(graph_id, safe="")
-        st, r = self._graph("GET", f"/me/messages/{gid}/attachments?$top={MAX_ALLEGATI * 2}"
-                                   "&$select=name,contentType,size,isInline,contentBytes")
-        if st != 200:
-            raise RuntimeError(f"lettura allegati fallita: {r.get('error', st)}")
         out = []
-        for a in r.get("value", []):
-            if a.get("isInline") or len(out) >= MAX_ALLEGATI:
+        for a in self.allegati_elenco(graph_id):
+            if a["inline"] or len(out) >= MAX_ALLEGATI:
                 continue
-            nome = a.get("name", "") or "(senza nome)"
-            if int(a.get("size") or 0) > MAX_ALLEGATO_BYTES or not a.get("contentBytes"):
+            nome = a["nome"]
+            if a["dimensione"] > MAX_ALLEGATO_BYTES:
                 out.append({"nome": nome, "testo": None, "motivo": "troppo grande o non scaricabile"})
                 continue
-            import base64
-            testo = estrai_testo(nome, a.get("contentType", ""), base64.b64decode(a["contentBytes"]))
+            try:
+                d = self.allegato_dati_uno(graph_id, a["id"])
+            except RuntimeError:
+                out.append({"nome": nome, "testo": None, "motivo": "troppo grande o non scaricabile"})
+                continue
+            testo = estrai_testo(nome, a["tipo"], d["dati"])
             out.append({"nome": nome, "testo": testo,
                         "motivo": "" if testo else "testo non leggibile (scansione o formato non gestito)"})
         return out
@@ -477,36 +554,84 @@ class GraphClient:
         """Invia una mail nuova (SOLO dopo la conferma dell'utente). Resta in Posta inviata."""
         if not re.fullmatch(r"[^@\s<>,;]+@[^@\s<>,;]+\.[A-Za-z]{2,}", to or ""):
             raise ValueError("indirizzo non valido")
+        if self.puo_inviare() is False:
+            raise RuntimeError("permesso Mail.Send non concesso al token")
         st, r = self._graph("POST", "/me/sendMail", json_body={
             "message": {"subject": (subject or "")[:200], "body": {"contentType": "Text", "content": body},
                         "toRecipients": [{"emailAddress": {"address": to}}]},
             "saveToSentItems": True})
         if st not in (200, 202):
-            raise RuntimeError(f"invio Graph fallito: {r.get('error', st)}")
+            raise RuntimeError(f"invio Graph fallito: {_codice_errore(r, st)} (http {st})")
 
     def allegati_dati(self, graph_id: str) -> list[dict]:
         """[{nome, dati}] degli allegati (non incorporati, max 4 file, max 8 MB l'uno) per archiviarne una copia."""
-        import base64
+        out = []
+        for a in self.allegati_elenco(graph_id):
+            if a["inline"] or len(out) >= MAX_ALLEGATI or a["dimensione"] > 8_000_000:
+                continue
+            try:
+                d = self.allegato_dati_uno(graph_id, a["id"])
+            except RuntimeError:
+                continue
+            out.append({"nome": d["nome"], "dati": d["dati"]})
+        return out
+
+    def id_da_message_id(self, message_id: str) -> str:
+        """ID Graph attuale di una mail dal suo Message-ID (l'ID cambia se la mail cambia cartella). '' se non c'e' piu'."""
+        mid = (message_id or "").replace("'", "''")
+        if not mid:
+            return ""
+        q = urllib.parse.urlencode({"$filter": f"internetMessageId eq '{mid}'", "$select": "id", "$top": "1"},
+                                   quote_via=urllib.parse.quote)
+        st, r = self._graph("GET", f"/me/messages?{q}")
+        if st != 200:
+            raise RuntimeError(f"ricerca mail fallita: {r.get('error', st)}")
+        v = r.get("value") or []
+        return v[0].get("id", "") if v else ""
+
+    def allegati_elenco(self, graph_id: str) -> list[dict]:
+        """[{id, nome, tipo, dimensione, inline, content_id}] degli allegati, SENZA scaricarne il contenuto."""
         gid = urllib.parse.quote(graph_id, safe="")
-        st, r = self._graph("GET", f"/me/messages/{gid}/attachments?$top={MAX_ALLEGATI * 2}"
-                                   "&$select=name,size,isInline,contentBytes")
+        st, r = self._graph("GET", f"/me/messages/{gid}/attachments?$top=50"
+                                   "&$select=id,name,contentType,size,isInline")
         if st != 200:
             raise RuntimeError(f"lettura allegati fallita: {r.get('error', st)}")
-        out = []
-        for a in r.get("value", []):
-            if a.get("isInline") or len(out) >= MAX_ALLEGATI or not a.get("contentBytes"):
-                continue
-            if int(a.get("size") or 0) > 8_000_000:
-                continue
-            out.append({"nome": a.get("name", "") or "allegato", "dati": base64.b64decode(a["contentBytes"])})
-        return out
+        return [{"id": a.get("id", ""), "nome": a.get("name", "") or "allegato",
+                 "tipo": (a.get("contentType") or "").lower(), "dimensione": int(a.get("size") or 0),
+                 "inline": bool(a.get("isInline")), "content_id": a.get("contentId") or ""}
+                for a in r.get("value", []) if a.get("id")]
+
+    def allegato_dati_uno(self, graph_id: str, att_id: str) -> dict:
+        """{nome, tipo, inline, dati(bytes)} di UN allegato (solo lettura)."""
+        import base64
+        gid = urllib.parse.quote(graph_id, safe="")
+        aid = urllib.parse.quote(att_id, safe="")
+        # niente $select: contentBytes esiste solo sul tipo fileAttachment e con $select Graph risponde 400
+        st, r = self._graph("GET", f"/me/messages/{gid}/attachments/{aid}")
+        if st != 200:
+            raise RuntimeError(f"lettura allegato fallita: {r.get('error', st)}")
+        if not r.get("contentBytes"):
+            raise RuntimeError("allegato senza contenuto scaricabile")
+        return {"nome": r.get("name", "") or "allegato", "tipo": (r.get("contentType") or "").lower(),
+                "inline": bool(r.get("isInline")), "dati": base64.b64decode(r["contentBytes"])}
+
+    def immagini_esterne(self, graph_id: str) -> int:
+        """Quante immagini remote (http/https) contiene il corpo HTML. Solo conteggio: non le scarica mai."""
+        gid = urllib.parse.quote(graph_id, safe="")
+        st, r = self._graph("GET", f"/me/messages/{gid}?$select=body")
+        if st != 200:
+            return 0
+        b = r.get("body") or {}
+        if (b.get("contentType") or "").lower() != "html":
+            return 0
+        return len(re.findall(r"<img\b[^>]*?\bsrc\s*=\s*[\"']?\s*https?://", b.get("content") or "", flags=re.I))
 
     def reply(self, graph_id: str, comment: str) -> None:
         gid = urllib.parse.quote(graph_id, safe="")
         st, r = self._graph("POST", f"/me/messages/{gid}/reply",
                             json_body={"comment": comment})
         if st not in (200, 201, 202):
-            raise RuntimeError(f"risposta Graph fallita: {r.get('error', st)}")
+            raise RuntimeError(f"risposta Graph fallita: {_codice_errore(r, st)} (http {st})")
 
     # --- cartelle: spostare/cestinare SOLO su richiesta esplicita ---------
     def list_folders(self) -> list[dict]:
@@ -516,19 +641,23 @@ class GraphClient:
         return [{"id": f.get("id"), "nome": f.get("displayName", ""),
                  "padre": f.get("parentFolderId")} for f in r.get("value", [])]
 
-    def list_folders_tree(self, max_folders: int = 400) -> list[dict]:
-        """Tutte le cartelle, sottocartelle comprese (nome = percorso completo)."""
+    def list_folders_tree(self, max_folders: int = 400, salta=(), tempo: float = 0) -> list[dict]:
+        """Tutte le cartelle, sottocartelle comprese (nome = percorso completo).
+        salta: nomi (minuscoli) di cartelle di cui non si scende nei figli; tempo: secondi massimi (0 = nessun limite)."""
+        import time as _t
         out: list[dict] = []
+        fine = _t.monotonic() + tempo if tempo else None
 
         def visita(url: str, prefisso: str, livello: int) -> None:
-            while url and len(out) < max_folders:
+            while url and len(out) < max_folders and not (fine and _t.monotonic() > fine):
                 st, r = self._graph("GET", url)
                 if st != 200:
                     raise RuntimeError(f"elenco cartelle fallito: {r.get('error', st)}")
                 for f in r.get("value", []):
                     nome = prefisso + (f.get("displayName", "") or "")
                     out.append({"id": f.get("id"), "nome": nome, "livello": livello})
-                    if f.get("childFolderCount", 0) and livello < 6:
+                    if (f.get("childFolderCount", 0) and livello < 6
+                            and (f.get("displayName", "") or "").strip().lower() not in salta):
                         visita(f"/me/mailFolders/{urllib.parse.quote(f['id'], safe='')}/childFolders"
                                "?$top=100&$select=id,displayName,childFolderCount", nome + "/", livello + 1)
                 url = r.get("@odata.nextLink")
@@ -556,12 +685,32 @@ class GraphClient:
             raise ValueError("percorso cartella vuoto")
         return parent
 
-    def move_message(self, graph_id: str, folder_id: str) -> None:
+    def move_message(self, graph_id: str, folder_id: str) -> str:
+        """Sposta una mail; ritorna il NUOVO id (Graph lo cambia a ogni spostamento), '' se non lo dice."""
         gid = urllib.parse.quote(graph_id, safe="")
         st, r = self._graph("POST", f"/me/messages/{gid}/move",
                             json_body={"destinationId": folder_id})
         if st not in (200, 201):
             raise RuntimeError(f"spostamento fallito: {r.get('error', st)}")
+        return str((r or {}).get("id") or "") if isinstance(r, dict) else ""
+
+    def ids_messaggi_cartella(self, folder_id: str, massimo: int = 500) -> list[str]:
+        """Id delle mail contenute in UNA cartella (sola lettura)."""
+        out: list[str] = []
+        url = (f"/me/mailFolders/{urllib.parse.quote(folder_id, safe='')}/messages?$top=50&$select=id")
+        while url and len(out) < massimo:
+            st, r = self._graph("GET", url)
+            if st != 200:
+                raise RuntimeError(f"lettura cartella fallita: {r.get('error', st)}")
+            out += [m.get("id") for m in r.get("value", []) if m.get("id")]
+            url = r.get("@odata.nextLink")
+        return out
+
+    def elimina_cartella(self, folder_id: str) -> None:
+        """Elimina una cartella: Outlook la mette in Posta eliminata (si recupera da li')."""
+        st, r = self._graph("DELETE", f"/me/mailFolders/{urllib.parse.quote(folder_id, safe='')}")
+        if st not in (200, 204):
+            raise RuntimeError(f"eliminazione cartella fallita: {r.get('error', st)}")
 
     def dove_e(self, graph_id: str) -> str:
         """'inbox' se la mail e' ancora nella Posta in arrivo, 'altrove' se e' stata spostata/eliminata
@@ -590,9 +739,9 @@ class GraphClient:
         t = b.get("content", "") or ""
         return strip_html(t) if (b.get("contentType", "text").lower() == "html") else t.strip()
 
-    def trash_message(self, graph_id: str) -> None:
-        """Sposta in Posta eliminata (recuperabile). Mai cancellazione definitiva."""
-        self.move_message(graph_id, "deleteditems")
+    def trash_message(self, graph_id: str) -> str:
+        """Sposta in Posta eliminata (recuperabile). Mai cancellazione definitiva. Ritorna il nuovo id."""
+        return self.move_message(graph_id, "deleteditems")
 
     # --- calendario -----------------------------------------------------
     def calendar_view(self, start_iso: str, end_iso: str) -> list[dict]:
@@ -626,22 +775,41 @@ class GraphClient:
 # Router IA con quote
 # ---------------------------------------------------------------------------
 
-def _post_default(url, headers, body):
-    """POST JSON di default. Ritorna (status, dict)."""
+def _post_default(url, headers, body, timeout=60):
+    """POST JSON di default. Ritorna (status, dict). Se c'e' Retry-After lo riporto in dict['_retry_after'] (secondi)."""
     req = urllib.request.Request(url, data=json.dumps(body).encode(),
                                  headers=dict(headers), method="POST")
+    attesa = None
     try:
-        with urllib.request.urlopen(req, timeout=60) as r:
+        with urllib.request.urlopen(req, timeout=timeout) as r:
             status, raw = r.status, r.read()
     except urllib.error.HTTPError as e:
         status, raw = e.code, e.read()
+        try:
+            attesa = int(float(e.headers.get("Retry-After")))
+        except (TypeError, ValueError, AttributeError):
+            attesa = None
     try:
-        return status, json.loads(raw.decode("utf-8"))
+        out = json.loads(raw.decode("utf-8"))
     except ValueError:
-        return status, {}
+        out = {}
+    if not isinstance(out, dict):
+        out = {}
+    if attesa is not None and status != 200:
+        out["_retry_after"] = attesa
+    return status, out
 
 
 _QUOTE_SCOPO = {"analisi": 0.6, "bozza": 0.9, "chat": 1.0}
+# Tempo massimo per chiamata e lunghezza massima della risposta, per scopo. La chat e' interattiva: se un provider
+# non risponde in 20 secondi passo al successivo. Gli altri scopi restano a 60 secondi.
+_TIMEOUT_SCOPO = {"chat": 20}
+_TIMEOUT_DEFAULT = 60
+_MAX_TOKEN_SCOPO = {"chat": 600, "analisi": 500, "bozza": 900}
+_MAX_TOKEN_DEFAULT = 800
+# Pausa di un provider dopo timeout, errore di rete o 5xx (secondi). Un 429 senza Retry-After breve lo esaurisce fino a mezzanotte.
+_PAUSA_PROVIDER = 300
+_RETRY_AFTER_BREVE = 120
 
 
 def _togli_fence(testo: str) -> str:
@@ -665,7 +833,12 @@ def _zip_xml(dati, nomi, limite=20_000_000):
         for n in nomi(list(info)):
             if info[n].file_size > limite:
                 continue
-            out.append(z.read(n).decode("utf-8", "replace"))
+            # la dimensione scritta nell'intestazione puo' mentire (zip bomb): leggo al massimo il limite
+            with z.open(n) as f:
+                dati_n = f.read(limite + 1)
+            if len(dati_n) > limite:
+                continue
+            out.append(dati_n.decode("utf-8", "replace"))
     return out
 
 
@@ -674,31 +847,178 @@ def _xml_testo(xml, fine_riga):
     return html_mod.unescape(re.sub(r"<[^>]+>", " ", xml))
 
 
-def _pdf_testo_semplice(dati: bytes) -> str | None:
-    """Estrazione minima senza librerie: solo PDF con testo normale (non scansioni, non font speciali)."""
+def _pdf_decodifica_stream(dizionario: bytes, raw: bytes) -> bytes | None:
+    """Applica i filtri dichiarati (ASCII85, ASCIIHex, Flate); None se ce n'e' uno che non so leggere (es. immagini)."""
+    import base64
     import zlib
-    pezzi = []
-    for m in re.finditer(rb"stream\r?\n(.*?)\r?\nendstream", dati, re.S):
-        raw = m.group(1)
+    filtri = re.findall(rb"/(ASCII85Decode|A85|ASCIIHexDecode|AHx|FlateDecode|Fl|LZWDecode|LZW|DCTDecode|JPXDecode|CCITTFaxDecode|RunLengthDecode)\b",
+                        dizionario)
+    for f in filtri:
         try:
-            raw = zlib.decompress(raw)
+            if f in (b"ASCII85Decode", b"A85"):
+                d = raw.strip()
+                d = d[2:] if d.startswith(b"<~") else d
+                d = d.split(b"~>")[0]
+                raw = base64.a85decode(d, adobe=False, ignorechars=b" \t\r\n\x00\x0b\x0c")
+            elif f in (b"ASCIIHexDecode", b"AHx"):
+                h = re.sub(rb"[^0-9A-Fa-f]", b"", raw.split(b">")[0])
+                raw = bytes.fromhex(h.decode() + ("0" if len(h) % 2 else ""))
+            elif f in (b"FlateDecode", b"Fl"):
+                try:
+                    raw = zlib.decompress(raw)
+                except zlib.error:
+                    raw = zlib.decompressobj().decompress(raw)  # flusso troncato o con code
+            else:
+                return None
         except Exception:
-            pass
-        if b"BT" not in raw:
+            return None
+    return raw
+
+
+def _pdf_stringa(v: bytes) -> str:
+    """Contenuto di una stringa PDF tra parentesi: escape e ottali (le lettere accentate) -> testo."""
+    def sost(m):
+        c = m.group(1)
+        if c[:1].isdigit():
+            return bytes([int(c, 8) & 255])
+        return {b"n": b"\n", b"r": b"", b"t": b" ", b"b": b"", b"f": b""}.get(c, c)
+    return re.sub(rb"\\([0-7]{1,3}|.)", sost, v, flags=re.S).decode("cp1252", "replace")
+
+
+def _pdf_oggetti(dati: bytes) -> dict:
+    """{numero: corpo} degli oggetti del PDF (quelli non dentro flussi compressi di oggetti)."""
+    return {int(m.group(1)): m.group(2) for m in re.finditer(rb"(?<!\d)(\d+)\s+\d+\s+obj\b(.*?)endobj", dati, re.S)}
+
+
+def _pdf_corpo_stream(dati: bytes, corpo: bytes) -> bytes | None:
+    """Contenuto decodificato dello stream di un oggetto (None se non ha stream o ha filtri che non so leggere)."""
+    m = re.search(rb"stream\r?\n(.*?)\r?\n?endstream", corpo, re.S)
+    if not m:
+        return None
+    return _pdf_decodifica_stream(corpo[:m.start()], m.group(1))
+
+
+def _pdf_cmap(testo: bytes) -> dict:
+    """Tabella ToUnicode: codice -> testo. Legge bfchar e bfrange (anche con elenco)."""
+    def u(h):
+        h = re.sub(rb"\s", b"", h)
+        try:
+            return bytes.fromhex(h.decode()).decode("utf-16-be", "replace")
+        except ValueError:
+            return ""
+    mappa = {}
+    for blocco in re.findall(rb"beginbfchar(.*?)endbfchar", testo, re.S):
+        for a, b in re.findall(rb"<([0-9A-Fa-f\s]+)>\s*<([0-9A-Fa-f\s]+)>", blocco):
+            mappa[int(a, 16)] = u(b)
+    for blocco in re.findall(rb"beginbfrange(.*?)endbfrange", testo, re.S):
+        for lo, hi, dest in re.findall(rb"<([0-9A-Fa-f]+)>\s*<([0-9A-Fa-f]+)>\s*(\[.*?\]|<[0-9A-Fa-f\s]+>)", blocco, re.S):
+            lo, hi = int(lo, 16), int(hi, 16)
+            if hi - lo > 70000:
+                continue
+            if dest.startswith(b"["):
+                for i, x in enumerate(re.findall(rb"<([0-9A-Fa-f\s]+)>", dest)):
+                    mappa[lo + i] = u(x)
+            else:
+                base = u(dest[1:-1])
+                for i in range(hi - lo + 1):
+                    mappa[lo + i] = (base[:-1] + chr(ord(base[-1]) + i)) if base else ""
+    return mappa
+
+
+def _pdf_font_pagina(oggetti: dict, risorse: bytes) -> dict:
+    """{/NomeFont: tabella ToUnicode o None} dalle risorse di una pagina."""
+    m = re.search(rb"/Font\s*(<<.*?>>|\d+\s+\d+\s+R)", risorse, re.S)
+    if not m:
+        return {}
+    d = m.group(1)
+    if not d.startswith(b"<<"):
+        d = oggetti.get(int(d.split()[0]), b"")
+    out = {}
+    for nome, num in re.findall(rb"/([^\s/<>\[\]()]+)\s+(\d+)\s+\d+\s+R", d):
+        f = oggetti.get(int(num), b"")
+        t = re.search(rb"/ToUnicode\s+(\d+)\s+\d+\s+R", f)
+        cm = None
+        if t:
+            cmraw = oggetti.get(int(t.group(1)))
+            cmdati = _pdf_corpo_stream(b"", cmraw) if cmraw else None
+            if cmdati:
+                cm = _pdf_cmap(cmdati)
+        out[nome.decode("latin-1")] = cm
+    return out
+
+
+def _pdf_testo_stream(raw: bytes, font: dict) -> str:
+    """Testo di un content stream: ogni stringa mostrata e' separata dalla successiva (a capo o spazio)."""
+    def dec(b, cm):
+        if cm:
+            larghezza = 2 if any(k > 255 for k in cm) else 1
+            return "".join(cm.get(int.from_bytes(b[i:i + larghezza], "big"), "") for i in range(0, len(b) - larghezza + 1, larghezza))
+        return b.decode("cp1252", "replace")
+
+    def hex_a_bytes(h):
+        h = re.sub(rb"\s", b"", h)
+        return bytes.fromhex((h + (b"0" if len(h) % 2 else b"")).decode())
+
+    cur = None
+    out = []
+    pat = rb"/([^\s/<>\[\]()]+)\s+[-\d.]+\s+Tf|\[((?:\\.|[^\]\\])*)\]\s*TJ|(\((?:\\.|[^\\)])*\))\s*(?:Tj|'|\")|<(?!<)([0-9A-Fa-f\s]*)>\s*Tj|\bTm\b|\bT\*|\bTd\b|\bTD\b"
+    for t in re.finditer(pat, raw, re.S):
+        if t.group(1) is not None:
+            cur = font.get(t.group(1).decode("latin-1"))
+        elif t.group(2) is not None:
+            parte = []
+            for el in re.finditer(rb"\(((?:\\.|[^\\)])*)\)|<([0-9A-Fa-f\s]*)>|(-?\d+\.?\d*)", t.group(2)):
+                if el.group(1) is not None:
+                    parte.append(_pdf_stringa(el.group(1)) if not cur else dec(_pdf_bytes(el.group(1)), cur))
+                elif el.group(2) is not None:
+                    parte.append(dec(hex_a_bytes(el.group(2)), cur))
+                elif float(el.group(3)) < -250:  # spazio tra parole
+                    parte.append(" ")
+            out.append("".join(parte) + " ")
+        elif t.group(3) is not None:
+            s = t.group(3)[1:-1]
+            out.append((_pdf_stringa(s) if not cur else dec(_pdf_bytes(s), cur)) + " ")
+        elif t.group(4) is not None:
+            out.append(dec(hex_a_bytes(t.group(4)), cur) + " ")
+        else:
+            out.append("\n")
+    return "".join(out)
+
+
+def _pdf_bytes(v: bytes) -> bytes:
+    def sost(m):
+        c = m.group(1)
+        if c[:1].isdigit():
+            return bytes([int(c, 8) & 255])
+        return {b"n": b"\n", b"r": b"\r", b"t": b"\t", b"b": b"\b", b"f": b"\f"}.get(c, c)
+    return re.sub(rb"\\([0-7]{1,3}|.)", sost, v, flags=re.S)
+
+
+def _pdf_testo_semplice(dati: bytes) -> str | None:
+    """Estrazione senza librerie: filtri ASCII85/Flate, font semplici e font CID con tabella ToUnicode (Identity-H),
+    testo ruotato (etichette e valori di un grafico) separato, accenti. Pagina per pagina; se la struttura non si legge
+    si scorrono tutti i flussi."""
+    pezzi = []
+    oggetti = _pdf_oggetti(dati)
+    pagine = [(n, b) for n, b in sorted(oggetti.items()) if re.search(rb"/Type\s*/Page\b(?!s)", b)]
+    for _n, b in pagine:
+        font = _pdf_font_pagina(oggetti, b)
+        c = re.search(rb"/Contents\s*(\[.*?\]|\d+\s+\d+\s+R)", b, re.S)
+        if not c:
             continue
-        for bt in re.findall(rb"BT(.*?)ET", raw, re.S):
-            riga = []
-            for t in re.finditer(rb"\((?:\\.|[^\\)])*\)|\[(?:.|\n)*?\]\s*TJ|T\*|Td|TD|'", bt):
-                tok = t.group(0)
-                if tok in (b"T*", b"Td", b"TD", b"'"):
-                    riga.append("\n")
-                    continue
-                for sm in re.finditer(rb"\(((?:\\.|[^\\)])*)\)", tok):
-                    v = sm.group(1)
-                    v = re.sub(rb"\\([nrtbf()\\])", lambda x: {b"n": b"\n", b"r": b"", b"t": b" ", b"b": b"", b"f": b""}.get(x.group(1), x.group(1)), v)
-                    riga.append(v.decode("latin-1"))
-            pezzi.append("".join(riga))
-    t = re.sub(r"[ \t]+", " ", "\n".join(pezzi))
+        for num in re.findall(rb"(\d+)\s+\d+\s+R", c.group(1)):
+            corpo = oggetti.get(int(num))
+            raw = _pdf_corpo_stream(dati, corpo) if corpo else None
+            if raw:
+                pezzi.append(_pdf_testo_stream(raw, font))
+    if len(re.sub(r"\s", "", "".join(pezzi))) <= 20:  # struttura illeggibile: tutti i flussi, font semplici
+        pezzi = []
+        for m in re.finditer(rb"stream\r?\n(.*?)\r?\n?endstream", dati, re.S):
+            dizionario = dati[max(0, m.start() - 600):m.start()].rsplit(b"obj", 1)[-1]
+            raw = _pdf_decodifica_stream(dizionario, m.group(1))
+            if raw and b"BT" in raw:
+                pezzi.append(_pdf_testo_stream(raw, {}))
+    t = re.sub(r"[ \t]*\n[ \t\n]*", "\n", re.sub(r"[ \t]+", " ", "\n".join(pezzi)))
     return t if len(re.sub(r"\s", "", t)) > 20 else None
 
 
@@ -822,13 +1142,48 @@ def estrai_testo(nome: str, ctype: str, dati: bytes) -> str | None:
 
 
 # ---------------------------------------------------------------- Wallet (BudgetBakers): SOLA LETTURA
+MSG_WALLET_LETTURA = ("Wallet rifiuta la scrittura: il token ha solo il permesso di lettura. "
+                      "Crea un token con permesso di scrittura sui movimenti (vedi docs/SBLOCCHI.md).")
+
+
+class WalletSolaLettura(RuntimeError):
+    """Il token Wallet non ha lo scope di scrittura."""
+    sola_lettura = True
+
+
+def _dettaglio_wallet(r) -> str:
+    """Motivo breve che Wallet da' per un rifiuto (solo testo di validazione, mai dati), per capire un 400."""
+    try:
+        if isinstance(r, dict):
+            for k in ("message", "error", "detail", "title"):
+                v = r.get(k)
+                if isinstance(v, (str, dict, list)) and v:
+                    return json.dumps(v, ensure_ascii=False)[:160] if not isinstance(v, str) else v[:160]
+            ris = [x.get("error") for x in (r.get("results") or []) if isinstance(x, dict) and x.get("error")]
+            if ris:
+                return json.dumps(ris[0], ensure_ascii=False)[:160]
+            return json.dumps(r, ensure_ascii=False)[:160] if r else ""
+    except Exception:
+        pass
+    return ""
+
+
 class WalletClient:
-    """API REST di Wallet con token a sola lettura. Nessuna scrittura da qui."""
+    """API REST di Wallet. Letture libere; le scritture (set_categories, patch_records, set_labels) solo su conferma."""
     BASE = "https://rest.budgetbakers.com/wallet"
 
     def __init__(self, token: str, http=None):
         self._token = token
         self._http = http or _http_default
+        self._tl = threading.local()  # il flag 'troncato' e' per thread: piu' letture in parallelo non si pestano
+
+    @property
+    def troncato(self) -> bool:
+        return bool(getattr(self._tl, "troncato", False))
+
+    @troncato.setter
+    def troncato(self, v) -> None:
+        self._tl.troncato = bool(v)
 
     def _get(self, path: str, params: dict | None = None) -> dict:
         q = ("?" + urllib.parse.urlencode(params, doseq=True, quote_via=urllib.parse.quote)) if params else ""
@@ -842,6 +1197,35 @@ class WalletClient:
 
     def accounts(self) -> list[dict]:
         return self._get("/v1/api/accounts", {"limit": 200}).get("accounts", [])
+
+    def _elenco(self, path: str, chiavi: tuple, limite: int = 200) -> list[dict]:
+        """Elenco paginato di un'entita' di sola lettura; tollera il nome della chiave con cui Wallet lo restituisce."""
+        out, offset = [], 0
+        self.elenco_troncato = False
+        for _ in range(5):
+            r = self._get(path, {"limit": limite, "offset": offset})
+            lista = next((r[k] for k in chiavi if isinstance(r.get(k), list)), None)
+            if lista is None:
+                lista = r if isinstance(r, list) else []
+            out.extend(x for x in lista if isinstance(x, dict))
+            if not isinstance(r, dict) or r.get("nextOffset") is None:
+                break
+            offset = r["nextOffset"]
+        else:
+            self.elenco_troncato = True
+        return out
+
+    def standing_orders(self) -> list[dict]:
+        """Pagamenti ricorrenti (sola lettura): id, name, accountId, amount, type, categoryId, recurrenceRule, dueDate..."""
+        return self._elenco("/v1/api/standing-orders", ("standingOrders", "standing-orders", "items", "data"))
+
+    def budgets(self) -> list[dict]:
+        """Budget di Wallet (sola lettura): id, name, type, limit, limitOverrides, closed, categoryIds..."""
+        return self._elenco("/v1/api/budgets", ("budgets", "items", "data"), limite=20)  # per i budget Wallet accetta al massimo 20
+
+    def record_rules(self) -> list[dict]:
+        """Regole sui movimenti (sola lettura): name, keywords, category, labels, fromAccountId/toAccountId."""
+        return self._elenco("/v1/api/record-rules", ("recordRules", "record-rules", "rules", "items", "data"))
 
     def categories(self) -> list[dict]:
         out, offset = [], 0
@@ -861,14 +1245,124 @@ class WalletClient:
         st, r = self._http("PATCH", url, headers={"Authorization": "Bearer " + self._token, "Accept": "application/json"},
                            json_body=[{"id": i["id"], "categoryId": i["categoryId"]} for i in items])
         if st in (401, 403):
-            raise RuntimeError("il token Wallet e' solo in lettura")
+            raise WalletSolaLettura(MSG_WALLET_LETTURA)
         if st != 200:
-            raise RuntimeError("Wallet: errore %s" % st)
+            d = _dettaglio_wallet(r)
+            raise RuntimeError("Wallet: errore %s%s" % (st, (" - " + d) if d else ""))
         return r
+
+    def labels(self) -> list[dict]:
+        """Etichette (hashtag) di Wallet: [{id, name, color, archived}]. Sola lettura (permesso labels.read)."""
+        out, offset = [], 0
+        for _ in range(5):
+            r = self._get("/v1/api/labels", {"limit": 200, "offset": offset})
+            out.extend(r.get("labels", []))
+            if r.get("nextOffset") is None:
+                break
+            offset = r["nextOffset"]
+        return out
+
+    def patch_records(self, items: list[dict]) -> dict:
+        """Aggiorna categoria e/o etichette di movimenti. Ogni voce: {id, categoryId?, labelIds?}.
+        labelIds e' una lista (sostituisce tutte) oppure {add:[...], remove:[...]} (max 50 id per lato).
+        Max 20 movimenti per chiamata (limite Wallet), un id una volta sola, tutto o niente sullo schema.
+        Se Wallet rifiuta singoli movimenti solleva un errore con il numero. SOLO su conferma dell'utente."""
+        if not items or len(items) > 20:
+            raise ValueError("da 1 a 20 movimenti per volta")
+        corpo, visti = [], set()
+        for i in items:
+            rid = str(i.get("id") or "")
+            if not rid or rid in visti:
+                raise ValueError("movimento mancante o ripetuto")
+            visti.add(rid)
+            v = {"id": rid}
+            if i.get("categoryId"):
+                v["categoryId"] = str(i["categoryId"])
+            if "labelIds" in i and i["labelIds"] is not None:
+                li = i["labelIds"]
+                if isinstance(li, dict):
+                    li = {k: [str(x) for x in li.get(k) or []][:50] for k in ("add", "remove") if li.get(k)}
+                    if not li:
+                        li = None
+                else:
+                    li = [str(x) for x in li][:50]
+                if li is not None:
+                    v["labelIds"] = li
+            if len(v) == 1:
+                raise ValueError("niente da cambiare")
+            corpo.append(v)
+        url = self.BASE + "/v1/api/records?validation=strict&returnData=false"
+        st, r = self._http("PATCH", url, headers={"Authorization": "Bearer " + self._token, "Accept": "application/json"},
+                           json_body=corpo)
+        if st in (401, 403):
+            raise WalletSolaLettura(MSG_WALLET_LETTURA)
+        if st == 429:
+            raise RuntimeError("Wallet: troppe richieste, riprovo piu' tardi")
+        if st != 200:
+            d = _dettaglio_wallet(r)
+            raise RuntimeError("Wallet: errore %s%s" % (st, (" - " + d) if d else ""))
+        falliti = [x for x in ((r or {}).get("results") or []) if isinstance(x, dict) and x.get("success") is False]
+        if falliti:
+            d = _dettaglio_wallet({"results": falliti})
+            raise RuntimeError("Wallet: %d movimenti non aggiornati%s" % (len(falliti), (" - " + d) if d else ""))
+        return r
+
+    def create_records(self, items: list[dict]) -> dict:
+        """Crea movimenti [{accountId, amount, recordDate, categoryId?, note?}] (max 20). Non si puo' su conti collegati
+        alla banca. SOLO su conferma dell'utente."""
+        if not items or len(items) > 20:
+            raise ValueError("da 1 a 20 movimenti per volta")
+        corpo = []
+        for i in items:
+            v = {"accountId": str(i["accountId"]), "amount": round(float(i["amount"]), 2), "recordDate": str(i["recordDate"])}
+            if i.get("categoryId"):
+                v["categoryId"] = str(i["categoryId"])
+            if i.get("note"):
+                v["note"] = str(i["note"])[:255]
+            corpo.append(v)
+        url = self.BASE + "/v1/api/records?validation=strict&returnData=true"
+        st, r = self._http("POST", url, headers={"Authorization": "Bearer " + self._token, "Accept": "application/json"},
+                           json_body=corpo)
+        if st in (401, 403):
+            raise WalletSolaLettura(MSG_WALLET_LETTURA)
+        if st == 429:
+            raise RuntimeError("Wallet: troppe richieste, riprovo piu' tardi")
+        if st not in (200, 201):
+            d = _dettaglio_wallet(r)
+            raise RuntimeError("Wallet: errore %s%s" % (st, (" - " + d) if d else ""))
+        falliti = [x for x in ((r or {}).get("results") or []) if isinstance(x, dict) and x.get("success") is False]
+        if falliti:
+            d = _dettaglio_wallet({"results": falliti})
+            raise RuntimeError("Wallet: %d movimenti non creati%s" % (len(falliti), (" - " + d) if d else ""))
+        return r
+
+    def set_labels(self, items: list[dict]) -> dict:
+        """Etichette di movimenti [{id, add:[labelId], remove:[labelId]}] (max 20 per volta). SOLO su conferma."""
+        return self.patch_records([{"id": i["id"], "labelIds": {"add": i.get("add") or [], "remove": i.get("remove") or []}}
+                                   for i in items])
+
+    def verifica_scrittura(self) -> str:
+        """Controllo NON distruttivo del permesso di scrittura: PATCH su un movimento che non esiste.
+        Ritorna 'ok' (il server arriva a valutare il movimento: lo scope c'e'), 'manca' (401/403),
+        'incerto' (altra risposta o rete). Non modifica mai nulla: l'id e' inventato."""
+        url = self.BASE + "/v1/api/records?validation=strict&returnData=false"
+        try:
+            st, _r = self._http("PATCH", url, headers={"Authorization": "Bearer " + self._token,
+                                                       "Accept": "application/json"},
+                                json_body=[{"id": "00000000-0000-4000-8000-00000000dead",
+                                            "categoryId": "5c5c4e23-00c8-8000-8000-000000000000"}])
+        except Exception:
+            return "incerto"
+        if st in (401, 403):
+            return "manca"
+        if st in (200, 400, 404, 409, 422):
+            return "ok"
+        return "incerto"
 
     def records(self, dal: str, al: str, max_pages: int = 8, **filtri) -> list[dict]:
         """Movimenti con recordDate in [dal, al) (YYYY-MM-DD)."""
         out, offset = [], 0
+        self.troncato = False
         for _ in range(max_pages):
             params = {"limit": 200, "offset": offset, "recordDate": ["gte." + dal, "lt." + al]}
             params.update({k: v for k, v in filtri.items() if v})
@@ -877,6 +1371,8 @@ class WalletClient:
             if r.get("nextOffset") is None:
                 break
             offset = r["nextOffset"]
+        else:
+            self.troncato = True  # tetto di pagine raggiunto con altri movimenti ancora da leggere
         return out
 
 
@@ -907,12 +1403,53 @@ class SplitwiseClient:
 
 
 class LLMRouter:
-    def __init__(self, providers, db, today=date.today, http_post=None, log=print):
+    def __init__(self, providers, db, today=date.today, http_post=None, log=print, clock=time.time):
         self.providers = list(providers)
         self.db = db
         self._today = today
         self._post = http_post or _post_default
         self._log = log
+        self._clock = clock
+        # Interruttore per provider (solo in memoria: dopo un riavvio si riprova). Nessuna chiamata mentre e' acceso.
+        self.misura = None     # facoltativa: funzione(voce, ms, ok) che registra i tempi di ogni chiamata (metriche.py)
+        self._pausa = {}       # nome -> istante (clock) fino al quale non lo chiamo
+        self._esaurito = {}    # nome -> giorno (isoformat) in cui ha risposto 429: fino a mezzanotte
+        try:
+            par = inspect.signature(self._post).parameters
+            self._post_timeout = "timeout" in par or any(x.kind == x.VAR_KEYWORD for x in par.values())
+        except (TypeError, ValueError):
+            self._post_timeout = False
+
+    def _disponibile(self, nome, giorno):
+        if self._esaurito.get(nome) == giorno:
+            return False
+        fine = self._pausa.get(nome)
+        if fine is not None:
+            if self._clock() < fine:
+                return False
+            del self._pausa[nome]
+        return True
+
+    def _metti_in_pausa(self, nome, secondi):
+        self._pausa[nome] = self._clock() + max(1, secondi)
+
+    def _segna_tempo(self, nome, t0, ok):
+        f = self.misura
+        if f is None:
+            return
+        try:
+            f('llm:' + nome, (time.monotonic() - t0) * 1000, ok)
+        except Exception:
+            pass
+
+    def _scarta_conteggio(self, giorno, nome):
+        """Una risposta bloccata o vuota non e' lavoro consumato: se il database sa farlo, restituisco la richiesta."""
+        dec = getattr(self.db, "llm_dec", None)
+        if dec:
+            try:
+                dec(giorno, nome)
+            except Exception:
+                pass
 
     def generate(self, system: str, prompt: str, want_json: bool = False,
                  purpose: str = "analisi"):
@@ -923,28 +1460,48 @@ class LLMRouter:
             consentite = int(p.get("daily_limit", 0) * frazione)
             if self.db.llm_count(giorno, nome) >= consentite:
                 continue
+            if not self._disponibile(nome, giorno):
+                continue
             try:
-                url, hdr, body = self._richiesta(p, system, prompt, want_json)
+                url, hdr, body = self._richiesta(p, system, prompt, want_json, _MAX_TOKEN_SCOPO.get(purpose, _MAX_TOKEN_DEFAULT))
             except Exception as e:
                 self._log(f"[llm] {nome}: configurazione non valida ({type(e).__name__})")
                 continue
             # La richiesta sta per partire: da qui conta nella quota
             self.db.llm_inc(giorno, nome)
+            t_post = time.monotonic()
             try:
-                stato, r = self._post(url, hdr, body)
+                if self._post_timeout:
+                    stato, r = self._post(url, hdr, body, timeout=_TIMEOUT_SCOPO.get(purpose, _TIMEOUT_DEFAULT))
+                else:
+                    stato, r = self._post(url, hdr, body)
             except Exception as e:
-                self._log(f"[llm] {nome}: errore di rete ({type(e).__name__})")
+                self._segna_tempo(nome, t_post, False)
+                self._log(f"[llm] {nome}: errore di rete ({type(e).__name__}), in pausa {_PAUSA_PROVIDER // 60} minuti")
+                self._metti_in_pausa(nome, _PAUSA_PROVIDER)
                 continue
+            self._segna_tempo(nome, t_post, stato == 200)
             if stato != 200:
-                self._log(f"[llm] {nome}: http {stato}")
+                attesa = r.get("_retry_after") if isinstance(r, dict) else None
+                attesa = attesa if isinstance(attesa, (int, float)) and attesa > 0 else None
+                if stato == 429 and (attesa is None or attesa > _RETRY_AFTER_BREVE):
+                    self._esaurito[nome] = giorno
+                    self._log(f"[llm] {nome}: http 429, lo salto fino a domani")
+                elif stato == 429 or stato >= 500:
+                    self._metti_in_pausa(nome, attesa or _PAUSA_PROVIDER)
+                    self._log(f"[llm] {nome}: http {stato}, in pausa")
+                else:
+                    self._log(f"[llm] {nome}: http {stato}")
                 continue
             try:
                 testo = self._estrai(p, r)
             except Exception:
                 self._log(f"[llm] {nome}: risposta inattesa")
+                self._scarta_conteggio(giorno, nome)
                 continue
             testo = _togli_fence(testo or "")
             if not testo:
+                self._scarta_conteggio(giorno, nome)
                 continue
             if want_json:
                 try:
@@ -956,12 +1513,14 @@ class LLMRouter:
         return None
 
     @staticmethod
-    def _richiesta(p, system, prompt, want_json):
+    def _richiesta(p, system, prompt, want_json, max_token=None):
         if p["kind"] == "gemini":
             url = ("https://generativelanguage.googleapis.com/v1beta/models/"
                    f"{p['model']}:generateContent")
             hdr = {"Content-Type": "application/json", "x-goog-api-key": p["api_key"]}
             cfg = {"temperature": 0.3}
+            if max_token:
+                cfg["maxOutputTokens"] = int(max_token)
             if want_json:
                 cfg["responseMimeType"] = "application/json"
             body = {
@@ -980,6 +1539,9 @@ class LLMRouter:
                 "messages": [{"role": "system", "content": system},
                              {"role": "user", "content": prompt}],
             }
+            if max_token:
+                # i modelli che ragionano (gpt-oss) contano anche i token di ragionamento nel limite: lascio margine
+                body["max_tokens"] = int(max_token) + (1500 if "gpt-oss" in str(p.get("model", "")) else 0)
             if want_json:
                 body["response_format"] = {"type": "json_object"}
             return url, hdr, body

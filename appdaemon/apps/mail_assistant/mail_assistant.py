@@ -3,6 +3,7 @@ import hmac
 import json
 import os
 import re
+import threading
 import time
 import sys
 from datetime import date, datetime, timedelta
@@ -12,6 +13,30 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import appdaemon.plugins.hass.hassapi as hass  # noqa: E402
 import assistant_core as core  # noqa: E402
 import sources  # noqa: E402
+from emoji_eventi import titolo_evento  # noqa: E402
+import casa  # noqa: E402
+from core_base import FASCE, _senza_accenti, in_quiet_hours, parse_when, segnaposto  # noqa: E402
+import inventario  # noqa: E402
+import metriche  # noqa: E402
+import push  # noqa: E402
+from api_casa import CasaMixin, modulo_casa  # noqa: E402
+from api_controlli import ControlliMixin, modulo_controlli  # noqa: E402
+from api_orchestratore import OrchestratoreMixin, modulo_orchestratore  # noqa: E402
+from api_agente import AgenteMixin, modulo_agente  # noqa: E402
+from api_anagrafica import AnagraficaMixin, modulo_anagrafica  # noqa: E402
+from api_regole_ha import modulo_regole_ha  # noqa: E402
+from api_automazioni import modulo_automazioni  # noqa: E402
+from api_voce_casa import modulo_voce_casa  # noqa: E402
+import voce_casa  # noqa: E402
+from api_cloud_collega import CloudCollegaMixin, modulo_cloud_collega  # noqa: E402
+from api_notifiche_ha import modulo_notifiche_ha  # noqa: E402
+from api_casa_nuovi import modulo_casa_nuovi  # noqa: E402
+import api_utenti  # noqa: E402
+import istanza  # noqa: E402
+import server_persone  # noqa: E402
+from api_chat import (ChatMixin, CARATTERE_LIO, correggi_refusi, find_dict, scelte_chiarimento)  # noqa: E402,F401
+from moduli import Registro, da_assistente, azzera_sensibili  # noqa: E402
+from api_stile import scegli_destinatario  # noqa: E402
 
 # Unico destinatario ammesso per le notifiche (iPhone di Riccardo).
 NOTIFY_TARGET = "notify/mobile_app_rics_iphone"
@@ -41,38 +66,87 @@ def map_action(action):
     prefix, _, rest = str(action).rpartition("_")
     kinds = {"SEND": "send", "EDIT": "edit", "DISCARD": "discard",
              "EVENT": "event_add", "IGNORE": "event_ignore",
-             "MOVE": "move", "KEEP": "keep", "TRASH": "trash"}
+             "MOVE": "move", "KEEP": "keep", "TRASH": "trash", "CLOSE": "close", "LATER": "later"}
     if prefix in kinds and rest.isdigit():
         return kinds[prefix], int(rest)
     return None
 
 
-def find_dict(obj, pred, depth=0):
-    """Primo dizionario annidato che soddisfa pred (la forma della risposta dei servizi varia)."""
-    if depth > 6:
-        return None
-    if isinstance(obj, dict):
-        if pred(obj):
-            return obj
-        for v in obj.values():
-            r = find_dict(v, pred, depth + 1)
-            if r is not None:
-                return r
-    elif isinstance(obj, list):
-        for v in obj:
-            r = find_dict(v, pred, depth + 1)
-            if r is not None:
-                return r
-    return None
+COMANDI_LENTI = frozenset({"agente_provider_prova", "agente_web_prova", "archivio_smb_stato", "archivio_smb_elenco", "archivio_smb_leggi", "push_prova", "lio_suggerimenti", "lio_casa_rapido", "casa_comando", "chat", "mail_cestina", "voce_trascrivi", "sposta", "cestina",
+                           # parlano con servizi esterni (MEGA, Drive, Outlook, Wallet) o aspettano l'IA: mai sul thread comune
+                           "consigli", "cloud_cerca", "cloud_leggi", "mega_cartelle", "mail_allegato", "wallet_cerca", "diag_cpu",
+                           "bollette_riallinea",
+                           # foto di documenti: scrivono file, leggono il testo (se c'e' un lettore) e parlano con MEGA
+                           "documento_foto", "documento_proponi", "documento_crea", "documento_carica_mega"})
 
+class MailAssistant(CasaMixin, ControlliMixin, OrchestratoreMixin, AgenteMixin, AnagraficaMixin, CloudCollegaMixin, ChatMixin, hass.Hass):
+    todo_attivo = True  # initialize() lo mette a False se apps.yaml non dice altrimenti
+    metriche = None     # initialize() crea metriche.Metriche(); nei test resta None
+    SUGG_FRESCO = 30.0     # secondi: una copia dei suggerimenti cosi' giovane si da' senza fare altro
+    SUGG_VALIDA = {"casa": 180.0, "oggi": 600.0}   # fino a quando una copia si da' subito (poi si ricalcola aspettando)
+    SUGG_VALIDA_STD = 1800.0
+    SUGG_RINNOVO = 120.0   # ogni quanto tengo calde le copie mentre l'app viene usata
+    SUGG_VISTA = 1200.0    # una schermata aperta negli ultimi 20 minuti si tiene calda, le altre no
+    SUGG_RITARDO = 1.5     # dopo una modifica aspetto un attimo: piu' modifiche ravvicinate fanno un giro solo
+    _sugg_lock = threading.Lock()
 
-class MailAssistant(hass.Hass):
+    # i mixin (anagrafica) rispondono col formato comune anche quando girano sull'app e non sull'Assistant
+    def _err(self, msg):
+        return {"ok": False, "data": None, "error": msg}
+
+    def _ok(self, data=None):
+        return {"ok": True, "data": data, "error": None}
+
+    @property
+    def moduli(self):
+        """Le aree di Lio si presentano da qui (vedi moduli.py). Nasce alla prima richiesta."""
+        r = self.__dict__.get("_moduli")
+        if r is None:
+            r = Registro()
+            membro = self._membro
+            if not membro:      # l'istanza personale non ha la Casa: la Casa resta tutta nell'istanza di Riccardo
+                r.aggiungi(modulo_casa(self))
+            r.aggiungi(modulo_controlli(self))
+            if not membro:
+                r.aggiungi(modulo_regole_ha(self))
+                r.aggiungi(modulo_automazioni(self))
+                r.aggiungi(modulo_voce_casa(self))
+            r.aggiungi(modulo_orchestratore(self))
+            r.aggiungi(modulo_agente(self))
+            r.aggiungi(modulo_anagrafica(self))
+            r.aggiungi(modulo_cloud_collega(self))
+            if not membro:
+                r.aggiungi(modulo_notifiche_ha(self))
+                r.aggiungi(modulo_casa_nuovi(self))
+                r.aggiungi(api_utenti.modulo_persone(self, lambda: self.persone, self._istanza_stato, self._istanza_azione))
+            # le altre aree: stessi comandi di prima, ora descritti nel registro (lettura/scrittura/conferma/lento)
+            for m in da_assistente(self.assistant, self.READ_CMDS, COMANDI_LENTI):
+                r.aggiungi(m)
+            self.__dict__["_moduli"] = r
+        return r
+
+    @property
+    def _membro(self):
+        return istanza.e_membro(getattr(self, "args", None))
 
     def initialize(self):
         a = self.args
-        self.todo_entity = a.get("todo_entity", "todo.promemoria")
-        self.calendar_entity = a.get("calendar_entity", "calendar.personale")
-        self.other_calendars = a.get("other_calendars", [])  # sola lettura
+        if self._membro:
+            errori = istanza.valida_config(a)
+            if errori:                      # configurazione che mescolerebbe i dati con quelli di Riccardo: non parte
+                for e in errori:
+                    self.log("Istanza personale NON avviata: %s" % e)
+                return
+        self.todo_entity = a.get("todo_entity", "todo.promemoria" if not self._membro else "")
+        # La lista CalDAV "Promemoria ⚠️" non e' la lista vera di Apple (formato nuovo, non raggiungibile da qui):
+        # non ci scrivo piu' finche' non c'e' il collegamento con i Comandi.
+        self.todo_attivo = bool(a.get("todo_attivo", False))
+        # istanza personale: nessun calendario di default (mai quello di Riccardo); scrive solo nel suo e nel condiviso
+        self.calendar_entity = a.get("calendar_entity", "calendar.personale" if not self._membro else "")
+        self.calendario_condiviso = str(a.get("calendario_condiviso") or "")
+        self.other_calendars = list(a.get("other_calendars", []) or [])  # sola lettura
+        if self.calendario_condiviso and self.calendario_condiviso not in self.other_calendars and self.calendario_condiviso != self.calendar_entity:
+            self.other_calendars.append(self.calendario_condiviso)
         self.max_proposals = int(a.get("max_proposals_per_brief", 3))
         self.ingest_minutes = int(a.get("ingest_minutes", 10))
         data_dir = a.get("data_dir", "/config/mail_assistant")
@@ -98,6 +172,8 @@ class MailAssistant(hass.Hass):
         provs = [p for p in (a.get("providers") or [])
                  if p.get("api_key") and not str(p["api_key"]).startswith("CHIAVE_")]
         self.llm = sources.LLMRouter(provs, self.db)
+        self.metriche = metriche.Metriche()
+        self.llm.misura = self.metriche.registra  # tempo e esito di ogni chiamata ai modelli
         self.assistant = core.Assistant(
             self.db, self.llm, self.profile, self.make_senders(), dict(a), now=datetime.now, log=self.log)
         self._last_brief_date = None
@@ -109,22 +185,234 @@ class MailAssistant(hass.Hass):
         stok = str(self.args.get("splitwise_token") or "").strip()
         self.assistant.splitwise = sources.SplitwiseClient(stok) if (len(stok) >= 20 and not stok.startswith("CHIAVE_")) else None
         self.assistant.wallet = sources.WalletClient(tok) if (len(tok) >= 20 and not tok.startswith("CHIAVE_")) else None
+        itok = str(self.args.get("inventario_token") or "").strip()
+        self.assistant.inventario = (inventario.InventarioClient(self.args.get("inventario_url") or inventario.URL_DEFAULT, itok)
+                                     if (len(itok) >= 8 and not itok.startswith("CHIAVE_")) else None)
+        self.assistant.eventi_agenda = self._eventi_prossimi
+        if not self._membro:   # «Delega»: avvisa chi in casa ha l'accesso (categoria casa); nessuno collegato -> 0 e Lio lo dice
+            self.assistant.delega_fn = lambda titolo, testo: self.persone.notifica("casa", "Un favore da Lio: " + titolo, testo, tag="delega", vai="oggi")
+        self.assistant.casa_entita = self._lio_casa_entita
         self.refresh_flags()
-        self.listen_event(self.on_action, "mobile_app_notification_action")
-        self.listen_event(self.on_cmd, "assistente_cmd")  # comandi dal pannello in Home Assistant
-        self.register_endpoint(self.on_http, "assistente")  # comandi dalla pagina standalone
+        self._persone_server = None
+        if self._membro:
+            # Lio personale: niente eventi, endpoint o sensori condivisi con l'istanza di Riccardo. Si parla solo con lui, su 127.0.0.1.
+            try:
+                self._persone_server = server_persone.avvia(
+                    int(a.get("istanza_porta")), lambda d, ip: ({"ok": False, "data": None, "error": "Non trovato."}, 404), [], self.log,
+                    rotte={"/istanza": self._istanza_ingresso})
+            except Exception as e:  # noqa: BLE001
+                self.log("istanza personale: server non avviato: %s" % type(e).__name__)
+        else:
+            self.listen_event(self.on_action, "mobile_app_notification_action")
+            self.listen_event(self.on_cmd, "assistente_cmd")  # comandi dal pannello in Home Assistant
+            self.register_endpoint(self.on_http, "assistente")  # comandi dalla pagina standalone
+            self.register_endpoint(self.on_http_persona, "lio")  # persone con codice personale (partner): solo comandi consentiti
+            porta = self.args.get("persone_porta")
+            if porta:
+                try:
+                    origini = self.args.get("persone_origini") or ["https://riclionheart91.github.io"]
+                    rotte = {"/interno": self._interno_notifica} if len(str(self.args.get("istanza_segreto") or "")) >= istanza.SEGRETO_MIN else None
+                    self._persone_server = server_persone.avvia(int(porta), self._persone_gestisci, origini, self.log, rotte=rotte,
+                                                                    host=server_persone.host_valido(self.args.get("persone_bind")))
+                except Exception as e:  # noqa: BLE001
+                    self.log("persone: server non avviato: %s" % type(e).__name__)
         self.run_every(self.tick, "now+5", 60)
+        if not self._membro:
+            self.run_every(self.heartbeat, "now+2", 60)   # sensor.lio_attivo: se manca, Home Assistant manda lui le notifiche
+        self.run_every(self.push_giro, "now+120", 600)
+        self.run_in(self.agente_giro_avvio, 45)           # lavori dell'Assistente rimasti a meta' per un riavvio
+        if not self._membro:                               # la Casa la guarda solo l'istanza di Riccardo
+            self.run_every(self.controlli_giro, "now+300", 1800)  # controlli sulla casa, ogni mezz'ora
+            self.run_in(self.casa_nuovi_giro, 120)  # nuovi dispositivi: la prima volta memorizza lo stato attuale
+            self.run_every(self.casa_nuovi_giro, "now+21720", 6 * 3600)  # poi ogni 6 ore: propone, non aggiunge mai da solo
+        threading.Thread(target=push.assicura_cryptography, args=(self.log,), daemon=True).start()
         self.run_every(self.sync_mail, "now+30", self.ingest_minutes * 60)
         self.run_daily(self.notte, "03:30:00")
+        if self.assistant.wallet:
+            self.run_every(self.sync_wallet, "now+180", 30 * 60)
         self.run_every(self.sync_todo, "now+60", int(a.get("todo_sync_minutes", 10)) * 60)
+        self.run_every(self._salva_metriche, "now+300", 300)  # riepilogo dei tempi su SQLite, mai una scrittura per comando
         self.publish_status()
+        self.run_in(self._arera_avvio, 90)  # offerte luce e gas da ARERA, scaricate in secondo piano
+        self.run_in(self._preriscalda, 25)  # Soldi pronta alla prima apertura dopo un riavvio
+        self.run_in(self._sugg_preriscalda, 45)  # suggerimenti pronti alla prima apertura dopo un riavvio
         self.log("MailAssistant avviato")
 
+    def _salva_metriche(self, kwargs=None):
+        try:
+            if self.metriche is not None:
+                self.metriche.salva(self.db, date.today().isoformat())
+        except Exception as e:
+            self.log("Errore salvataggio misure: %s" % type(e).__name__)
+
+    def terminate(self):
+        srv = getattr(self, "_persone_server", None)
+        if srv is not None:
+            try:
+                srv.shutdown()
+                srv.server_close()
+            except Exception:  # noqa: BLE001
+                pass
+        self._salva_metriche()
+
+    def _misura(self, voce, ms, ok=True):
+        m = getattr(self, "metriche", None)
+        if m is not None:
+            m.registra(voce, ms, ok)
+
+    def _preriscalda(self, kwargs=None):
+        try:
+            getattr(self.assistant, "scheda_riscalda", lambda: False)()
+        except Exception as e:
+            self.log("Errore riscaldamento Soldi: %s" % type(e).__name__)
+
+    # --- suggerimenti di Lio: la copia piu' recente si da' subito, si rinnova dietro le quinte -------------
+    # Il calcolo tocca Wallet, calendario e casa (1-3 s): chi apre una schermata non deve aspettarlo ogni volta.
+    # Dopo un comando che scrive, o mail nuove, le copie non valgono piu' e quelle viste da poco si rifanno subito.
+    def _sugg_dict(self):
+        return self.__dict__.setdefault("_sugg", {"copie": {}, "gen": 0, "blocchi": {}, "visto": {},
+                                                  "programmato": False, "caldo_giorno": ""})
+
+    def _sugg_schermate(self):
+        return getattr(self.assistant, "LIO_TAB", ("oggi", "posta", "wallet", "agenda", "casa"))
+
+    def _sugg_blocco(self, tab):
+        """Un lucchetto per schermata: due richieste insieme fanno un calcolo solo."""
+        with self._sugg_lock:
+            return self._sugg_dict()["blocchi"].setdefault(tab, threading.Lock())
+
+    def _sugg_buona(self, c, tab, ora, gen, oggi):
+        """Una copia si da' subito solo se: nessuna modifica dopo, stesso giorno, abbastanza giovane per la schermata."""
+        return bool(c and c["gen"] == gen and c["giorno"] == oggi
+                    and ora - c["t"] < self.SUGG_VALIDA.get(tab, self.SUGG_VALIDA_STD))
+
+    def _sugg_copia(self, res):
+        out = json.loads(json.dumps(res))
+        try:
+            if isinstance(out.get("data"), dict):
+                out["data"]["silenzio"] = bool(in_quiet_hours(datetime.now()))  # dipende dall'ora, non dalla copia
+        except Exception:
+            pass
+        return out
+
+    def _sugg_calcola(self, tab):
+        """Calcola (o rifa') i suggerimenti di una schermata e tiene la copia. Chi arriva dopo aspetta e usa quella."""
+        st = self._sugg_dict()
+        with self._sugg_blocco(tab):
+            with self._sugg_lock:
+                gen = st["gen"]
+                c = st["copie"].get(tab)
+            oggi = datetime.now().date().isoformat()
+            if c and c["gen"] == gen and c["giorno"] == oggi and time.monotonic() - c["t"] < self.SUGG_FRESCO:
+                return c["res"]  # l'ha appena rifatta qualcun altro
+            res = self.assistant.api("lio_suggerimenti", {"tab": tab})
+            if res.get("ok"):
+                with self._sugg_lock:
+                    st["copie"][tab] = {"t": time.monotonic(), "gen": gen, "giorno": oggi, "res": res}
+            return res
+
+    def _sugg_rinfresca_dietro(self, schermate, ritardo=0.0):
+        """Rifa' le copie in un thread, una schermata alla volta. Ritorna il thread."""
+        def lavoro():
+            if ritardo:
+                time.sleep(ritardo)
+            with self._sugg_lock:
+                self._sugg_dict()["programmato"] = False
+            for tab in schermate:
+                try:
+                    self._sugg_calcola(tab)
+                except Exception as e:
+                    self.log("Suggerimenti in secondo piano (%s): %s" % (tab, type(e).__name__))
+        t = threading.Thread(target=lavoro, daemon=True)
+        t.start()
+        return t
+
+    def _suggerimenti(self, args):
+        args = args if isinstance(args, dict) else {}
+        tab = str(args.get("tab") or "oggi")
+        if set(args) - {"tab"} or tab not in self._sugg_schermate():
+            return self.assistant.api("lio_suggerimenti", args)  # richiesta fuori dall'ordinario: nessuna copia
+        st = self._sugg_dict()
+        ora = time.monotonic()
+        with self._sugg_lock:
+            st["visto"][tab] = ora
+            c = st["copie"].get(tab)
+            gen = st["gen"]
+        if self._sugg_buona(c, tab, ora, gen, datetime.now().date().isoformat()):
+            if ora - c["t"] >= self.SUGG_FRESCO:
+                self._sugg_rinfresca_dietro([tab])  # la copia si da' subito, la prossima volta sara' piu' fresca
+            return self._sugg_copia(c["res"])
+        return self._sugg_copia(self._sugg_calcola(tab))
+
+    def _sugg_viste(self, ora):
+        st = self._sugg_dict()
+        with self._sugg_lock:
+            return [t for t, v in st["visto"].items() if ora - v < self.SUGG_VISTA]
+
+    def _sugg_sporca(self):
+        """Qualcosa e' cambiato: le copie non valgono piu'; le schermate viste da poco si rifanno subito, dietro le quinte."""
+        try:
+            st = self._sugg_dict()
+            with self._sugg_lock:
+                st["gen"] += 1
+            viste = self._sugg_viste(time.monotonic())
+            with self._sugg_lock:
+                gia = st["programmato"]
+                if viste and not gia:
+                    st["programmato"] = True
+            if viste and not gia:
+                self._sugg_rinfresca_dietro(viste, ritardo=self.SUGG_RITARDO)
+        except Exception as e:
+            self.log("Errore suggerimenti: %s" % type(e).__name__)
+
+    def _sugg_tick(self, now):
+        """Ogni minuto: le schermate aperte da poco si tengono calde; la mattina si preparano tutte prima del briefing."""
+        st = self._sugg_dict()
+        ora = time.monotonic()
+        with self._sugg_lock:
+            copie = dict(st["copie"])
+            gen = st["gen"]
+        da_fare = []
+        if not in_quiet_hours(now):
+            giorno = now.date().isoformat()
+            da_fare = [t for t in self._sugg_viste(ora)
+                       if t not in copie or copie[t]["gen"] != gen or copie[t]["giorno"] != giorno
+                       or ora - copie[t]["t"] >= self.SUGG_RINNOVO]
+        if 6 <= now.hour < 8 and st["caldo_giorno"] != now.date().isoformat():
+            st["caldo_giorno"] = now.date().isoformat()
+            da_fare = list(self._sugg_schermate())
+        if da_fare:
+            self._sugg_rinfresca_dietro(da_fare)
+
+    def _sugg_preriscalda(self, kwargs=None):
+        try:
+            self._sugg_rinfresca_dietro(["oggi", "posta", "wallet"])
+        except Exception as e:
+            self.log("Errore riscaldamento suggerimenti: %s" % type(e).__name__)
+
+    def sync_wallet(self, kwargs=None):
+        """Nota i cambi fatti in Wallet fuori dall'assistente e applica le regole automatiche."""
+        try:
+            self.assistant.api("wallet_sync", {})
+        except Exception as e:
+            self.log("Errore sync Wallet: %s" % type(e).__name__)
+
+    def _arera_avvio(self, kwargs=None):
+        try:
+            self.assistant._api_arera_aggiorna({})
+        except Exception as e:
+            self.log("Errore offerte ARERA: %s" % type(e).__name__)
+
     def notte(self, kwargs=None):
+        self._arera_avvio()
         try:
             self.assistant.backup_notte()
         except Exception as e:
             self.log("Errore copia notturna: %s" % type(e).__name__)
+        try:    # indice leggero dell'archivio in rete (sola lettura, in un thread a parte)
+            threading.Thread(target=self.assistant.smb_scansione, daemon=True).start()
+        except Exception as e:
+            self.log("Errore indice archivio: %s" % type(e).__name__)
 
     def make_senders(self):
         """Invio risposte: usato dal core SOLO dopo la conferma dalla notifica."""
@@ -143,13 +431,85 @@ class MailAssistant(hass.Hass):
         return senders
 
     # --- notifiche -------------------------------------------------------
-    def notify(self, title, text, actions=None, tag=None, now=None):
-        """Invia solo se fuori dal silenzio; altrimenti in coda. Ritorna True se inviata."""
+    VERSIONE_HEARTBEAT = "2026-12-08"
+
+    def casa_nuovi_giro(self, kwargs=None):
+        """Cerca dispositivi nuovi in Home Assistant e li PROPONE nel Centro (api_casa_nuovi.py)."""
+        try:
+            self.moduli                                    # il modulo si registra alla prima richiesta e crea il servizio
+            s = self.__dict__.get("_casa_nuovi")
+            if s is not None:
+                s.giro()
+        except Exception as e:
+            self.log("casa_nuovi giro errore: %s" % type(e).__name__)
+
+    def heartbeat(self, kwargs=None):
+        """Ogni minuto dice a Home Assistant che Lio e' vivo (sensor.lio_attivo). Se il segnale manca o ha piu' di 3 minuti,
+        le automazioni mandano le notifiche direttamente (script.lio_notifica) e solo in quel caso."""
+        try:
+            self.set_state("sensor.lio_attivo", state="on", attributes={
+                "ultimo_ping": datetime.now().astimezone().isoformat(timespec="seconds"), "versione": self.VERSIONE_HEARTBEAT,
+                "friendly_name": "Lio attivo", "icon": "mdi:robot-happy"})
+        except Exception as e:
+            self.log("heartbeat errore: %s" % type(e).__name__)
+
+    def _notifica_ha(self, titolo, testo, tag="lio"):
+        """Ripiego: l'app Home Assistant (notify.mobile_app_*). Il target e' fisso."""
+        if self._membro:        # mai sul telefono di Riccardo: l'istanza personale chiede a lui di avvisare LEI
+            return self._avvisa_lei("Lio", titolo, testo, tag)
+        self.call_service(NOTIFY_TARGET, title=titolo, message=testo, data={"tag": tag})
+
+    def _avvisa_lei(self, categoria, titolo, testo, tag="lio", vai="oggi", urgente=False):
+        return istanza.spedisci_notifica(int(self.args.get("principale_porta") or 0), self.args.get("istanza_segreto"),
+                                         str(self.args.get("profilo_id") or ""), istanza.CATEGORIA_PERSONALE, titolo, testo, tag, vai, urgente)
+
+    def call_service(self, service, **kwargs):
+        """L'istanza personale puo' chiamare solo i servizi elencati in istanza.py (calendari suoi, liste sue, lettura)."""
+        if self._membro:
+            motivo = istanza.servizio_vietato(self.args, service, kwargs)
+            if motivo:
+                self.log("Istanza personale: %s negato (%s)" % (service, motivo))
+                return None
+        return super().call_service(service, **kwargs)
+
+    def push_giro(self, kwargs=None):
+        """Ogni 10 minuti: scadenze, bollette, mail urgenti e proposte nuove. Web push se c'e' un dispositivo iscritto, altrimenti l'app HA."""
+        try:
+            push.invia_avvisi(self.assistant.db, datetime.now(), lambda t, x: self._notifica_ha(t, x, "lio"))
+        except Exception as e:
+            self.log("push errore: %s" % type(e).__name__)
+
+    DATA_AMMESSI = ("image", "attachment", "video", "url", "clickAction", "actions", "group", "subtitle", "sticky", "ttl", "priority",
+                    "channel", "importance", "entity_id", "action_data", "alert_once", "color", "persistent", "notification_icon", "push")
+
+    def notify(self, title, text, actions=None, tag=None, now=None, categoria=None, vai="oggi", chiave=None,
+               separato=False, data=None, urgente=False):
+        """Invia solo se fuori dal silenzio; altrimenti in coda. Ritorna True se inviata.
+        Con `categoria` (scadenze, proposte, mail, casa) passa dal web push di Lio (preferenze, silenzio e tetto giornaliero
+        suoi) e ripiega sull'app HA; senza categoria, o con azioni (bottoni Invia/Modifica che il web push non ha), va all'app HA."""
         now = now or datetime.now()
-        if not core.can_notify(now):
+        if not urgente and not core.can_notify(now):
             self.assistant.queue_notification(title, text)
             return False
-        data = {"push": {"interruption-level": "active"}}
+        if self._membro:        # Lio personale: niente voce in casa, niente app di Riccardo. Solo i telefoni di lei; mai la categoria «casa».
+            if categoria == "casa":
+                return False
+            return self._avvisa_lei(categoria or "Lio", title, text, tag or categoria or "lio", vai or "oggi", urgente)
+        voce = {'push': True, 'voce': False}
+        extra = {k: v for k, v in (data or {}).items() if k in self.DATA_AMMESSI} if isinstance(data, dict) else {}
+        if categoria and not urgente:
+            # avviso anche a voce sugli altoparlanti di casa, se l'hai scelto per questa categoria (di default no)
+            voce = voce_casa.annuncia(self, categoria, title, text, now)
+            if not voce['push']:
+                return voce['voce']
+        if categoria and not actions and not extra:
+            r = push.invia_ora(self.assistant.db, categoria, title, text, tag or categoria, vai, chiave,
+                               lambda t, x: self._notifica_ha(t, x, tag or "lio"), now, separato=separato, urgente=urgente)
+            return r in ("webpush", "ha", "duplicato")
+        if categoria and not urgente and not push.prefs(self.assistant.db)["categorie"].get(categoria, False):
+            return False  # categoria spenta: vale anche per le notifiche con immagine o pulsanti (che vanno all'app HA)
+        data = {"push": {"interruption-level": "time-sensitive" if urgente else "active"}}
+        data.update(extra)
         if actions:
             data["actions"] = actions
         if tag:
@@ -162,20 +522,100 @@ class MailAssistant(hass.Hass):
     def tick(self, kwargs=None):
         try:
             now = datetime.now()
-            last = self._last_brief_date or self.db.kv_get("last_brief_date")
-            if isinstance(last, str):
-                last = datetime.strptime(last[:10], "%Y-%m-%d").date()
-            if self.assistant.brief_enabled() and core.brief_due(now, last):
-                brief = self.assistant.build_brief(now)
-                if self.notify(brief["title"], brief["text"], tag="brief", now=now):
-                    self.assistant.mark_brief_sent(now, brief.get("due_ids", []), brief.get("avvisi_keys", []))
-                    self._last_brief_date = now.date()
-                    self.send_proposals(now)
-            self.poll_login()
-            self.assistant.auto_move_pending()
-            getattr(self.assistant, "prepara_solleciti", lambda: None)()
+            try:
+                last = self._last_brief_date or self.db.kv_get("last_brief_date")
+                if isinstance(last, str):
+                    last = datetime.strptime(last[:10], "%Y-%m-%d").date()
+                if self.assistant.brief_enabled() and core.brief_due(now, last):
+                    brief = self.assistant.build_brief(now)
+                    if self.notify(brief["title"], brief["text"], tag="brief", now=now):
+                        # segnato PRIMA del resto: se qualcosa dopo fallisce, il briefing non riparte ogni minuto
+                        self._last_brief_date = now.date()
+                        self.assistant.mark_brief_sent(now, brief.get("due_ids", []), brief.get("avvisi_keys", []))
+                        self.send_proposals(now)
+            except Exception as e:
+                self.log("Errore tick (briefing): %s %s" % (type(e).__name__, str(e)[:100]))
+            # ogni passo e' protetto da solo: se uno fallisce gli altri (solleciti, auto-spostamenti) vanno avanti
+            for nome, passo in (
+                    ("riepilogo", lambda: self._riepilogo_sera(now)),
+                    ("vita", lambda: self._vita_giro(now)),
+                    ("variazioni", lambda: getattr(self.assistant, "recupera_variazioni_costo", lambda: 0)()),
+                    ("scadenze", lambda: getattr(self.assistant, "riapri_scadenze_chiuse", lambda: 0)()),
+                    ("doppie", lambda: getattr(self.assistant, "pulisci_pratiche_doppie", lambda: 0)()),
+                    ("osservatori", lambda: [self.notify(t, x, tag="osserva", now=now) for t, x in self.assistant.controlla_osservatori()]),
+                    ("login", lambda: self.poll_login()),
+                    ("auto_move", lambda: self.assistant.auto_move_pending()),
+                    ("solleciti", lambda: getattr(self.assistant, "prepara_solleciti", lambda: None)()),
+                    # tiene calda la scheda Soldi (thread a parte, al massimo ogni ~5 minuti, mai di notte)
+                    ("scheda_soldi", lambda: getattr(self.assistant, "scheda_riscalda", lambda: False)()),
+                    # i suggerimenti restano pronti mentre l'app viene usata (thread a parte)
+                    ("suggerimenti", lambda: self._sugg_tick(now)),
+                    # foto di documenti dimenticate a meta': via dopo 3 ore (controllo al massimo ogni 10 minuti)
+                    ("documenti_temp", lambda: getattr(self.assistant, "documenti_pulisci", lambda: 0)()),
+                    # i consigli del cloud si preparano da soli prima del briefing (thread a parte, una volta al giorno)
+                    ("consigli", lambda: getattr(self.assistant, "consigli_riscalda", lambda a=None: False)(now))):
+                try:
+                    passo()
+                except Exception as e:
+                    self.log("Errore tick (%s): %s %s" % (nome, type(e).__name__, str(e)[:100]))
         except Exception as e:
             self.log("Errore tick: %s" % e)
+
+    def _vita_giro(self, now):
+        """Ogni ~30 minuti di giorno: chiude da solo le pratiche con prova certa (e avvisa), propone le altre, scrive il battito
+        (`vita_ultimo_giro`) che l'app legge per dire «Lio e' fermo». Al primo giro dopo un buco lungo avvisa che e' ripartito."""
+        ora = time.time()
+        if ora - getattr(self, "_vita_t", 0) < 1800:
+            return
+        self._vita_t = ora
+        db = self.assistant.db
+        prima = db.kv_get("vita_ultimo_giro")
+        db.kv_set("vita_ultimo_giro", now.isoformat(timespec="seconds"))
+        try:
+            if prima and not getattr(self, "_vita_gap_dato", False):
+                ore = (now - datetime.fromisoformat(str(prima)[:19])).total_seconds() / 3600.0
+                self._vita_gap_dato = True
+                if ore >= 3 and self.assistant.vita_puo_avvisare():
+                    if self.notify("Lio \u00E8 ripartito", "Ero fermo da circa %d ore: ho ricontrollato tutto." % round(ore), tag="vita_gap", now=now):
+                        self.assistant.vita_ho_avvisato()
+        except Exception as e:
+            self.log("vita gap errore: %s" % type(e).__name__)
+        if not (7 <= now.hour < 22) or not self.assistant.setting("pratiche_proattive"):
+            return
+        chiuse = self.assistant.vita_chiusure_alte()
+        if chiuse and self.assistant.vita_puo_avvisare():
+            testo = "; ".join("%s (%s)" % (c["titolo"][:40], c["motivo"].rstrip(".")[:60]) for c in chiuse[:2])
+            if self.notify("Ho chiuso %d %s" % (len(chiuse), "pratica" if len(chiuse) == 1 else "pratiche"), testo, tag="vita_chiuse", now=now, categoria="proposte"):
+                self.assistant.vita_ho_avvisato()
+        # le proposte «chiudo?» nascono dal giro dei controlli (controlli_pratiche), che gira da solo ogni 30 minuti
+
+    def _riepilogo_sera(self, now):
+        """Una notifica alle 21 (prima del silenzio delle 22) con cio' che resta aperto. Una volta al giorno."""
+        if now.hour != 21 or not self.assistant.setting("riepilogo_sera"):
+            return
+        oggi = now.date().isoformat()
+        if self.db.kv_get("last_sera_date") == oggi:
+            return
+        self.db.kv_set("last_sera_date", oggi)  # anche se non c'e' niente da dire: non riprovo ogni minuto
+        r = self.assistant.build_sera(now)
+        if r:
+            pids = getattr(self.assistant, "_sera_pids", None) or []
+            acts = None
+            if len(pids) == 1:      # un solo candidato: due tocchi diretti dalla notifica. Con piu' pratiche si apre l'app.
+                acts = [{"action": "CLOSE_%d" % pids[0], "title": "Chiudi"}, {"action": "LATER_%d" % pids[0], "title": "Rimanda"}]
+            if self.notify(r["title"], r["text"], acts, tag="sera", now=now) and pids:
+                self.assistant.vita_ho_avvisato()
+
+    def aggiungi_scadenze_auto(self):
+        """Le scadenze delle pratiche aperte vanno da sole nel calendario personale (una volta sola per pratica)."""
+        for e in self.assistant.pending_events(10):
+            try:
+                res = self.assistant.handle_action("EVENT_%d" % e["pratica_id"])
+                if res.get("ok") and res.get("event"):
+                    self.create_event(res["event"])
+                    self.assistant.registra("evento_auto", "%s, %s" % (e["titolo"], e["scadenza"]))
+            except Exception as ex:
+                self.log("Errore scadenza automatica: %s" % type(ex).__name__)
 
     def send_proposals(self, now):
         left = self.max_proposals
@@ -193,6 +633,8 @@ class MailAssistant(hass.Hass):
                            tag="draft_%d" % d["id"], now=now):
                 self.assistant.mark_draft_notified(d["id"])
                 left -= 1
+        if self.assistant.setting("scadenze_auto"):
+            self.aggiungi_scadenze_auto()
         for e in self.assistant.pending_events(max(left, 0)):
             acts = [
                 {"action": "EVENT_%d" % e["pratica_id"], "title": "Aggiungi al calendario"},
@@ -212,34 +654,92 @@ class MailAssistant(hass.Hass):
                 self.assistant.mark_move_proposed(m["pratica_id"])
 
     # --- sync posta ------------------------------------------------------
+    _sync_lock = threading.Lock()
+
+    def _falliti(self):
+        return list(getattr(self.assistant, "ingest_falliti", None) or [])
+
     def sync_mail(self, kwargs=None):
-        if self.gmail:
-            try:
+        # due giri insieme (callback sovrapposte) leggerebbero le stesse mail: il secondo salta
+        if not self._sync_lock.acquire(False):
+            return
+        prima = self._conta_posta()
+        try:
+            self._sync_gmail()
+            self._sync_outlook()
+        finally:
+            self._sync_lock.release()
+        self.publish_status()
+        if self._conta_posta() != prima:  # mail o pratiche nuove: i suggerimenti si rifanno subito
+            self._sugg_sporca()
+
+    def _conta_posta(self):
+        try:
+            r = self.db.one("SELECT (SELECT COUNT(*) FROM messaggi) m, (SELECT COUNT(*) FROM pratiche) p")
+            return (r["m"], r["p"]) if r else None
+        except Exception:
+            return None
+
+    def _sync_gmail(self):
+        if not self.gmail:
+            return
+        try:
+            for _ in range(5):  # fino a 500 mail per giro, a lotti da 100, dalle piu' vecchie
                 last_uid = int(self.db.kv_get("gmail_last_uid") or 0)
                 mails = self.gmail.fetch_new(last_uid, since_days=30, limit=100)
-                if mails:
-                    self.assistant.ingest("gmail", mails)
-                    self.db.kv_set("gmail_last_uid", str(max(int(m["uid"]) for m in mails)))
-            except Exception as e:
-                self.log("Errore sync Gmail: %s" % type(e).__name__)
-        if self.graph:
-            try:
-                if not self.graph.has_token():
-                    self.start_login()
-                else:
-                    since = self.db.kv_get("outlook_since") or \
-                        (datetime.now() - timedelta(days=30)).isoformat(timespec="seconds")
-                    now_iso = datetime.now().isoformat(timespec="seconds")
-                    mails = self.graph.inbox_since(since, 100)
-                    if mails:
-                        self.assistant.ingest("outlook", mails)
-                    self.db.kv_set("outlook_since", now_iso)
-                    self._outlook_error = False
-                    self.assistant.controlla_sparite()
-            except Exception as e:
-                self._outlook_error = True
-                self.log("Errore sync Outlook: %s" % type(e).__name__)
-        self.publish_status()
+                validita = getattr(self.gmail, "uidvalidity", None)
+                if validita is not None:
+                    prima = self.db.kv_get("gmail_uidvalidity")
+                    self.db.kv_set("gmail_uidvalidity", str(validita))
+                    if prima and prima != str(validita) and last_uid:
+                        self.log("Gmail: gli UID sono cambiati (UIDVALIDITY %s -> %s), riparto dagli ultimi 30 giorni" % (prima, validita))
+                        self.db.kv_set("gmail_last_uid", "0")
+                        continue
+                if not mails:
+                    break
+                self.assistant.ingest("gmail", mails)
+                uids = [int(m["uid"]) for m in mails]
+                rotti = [int(f["uid"]) for f in self._falliti() if str(f.get("uid", "")).isdigit()]
+                # il cursore non supera la prima mail che e' andata male: al giro dopo si riprova
+                nuovo = (min(rotti) - 1) if rotti else max(uids)
+                if nuovo <= last_uid:
+                    break
+                self.db.kv_set("gmail_last_uid", str(nuovo))
+                if rotti or len(mails) < 100:
+                    break
+        except Exception as e:
+            self.log("Errore sync Gmail: %s" % type(e).__name__)
+
+    def _sync_outlook(self):
+        if not self.graph:
+            return
+        try:
+            if not self.graph.has_token():
+                self.start_login()
+                return
+            since = self.db.kv_get("outlook_since") or \
+                (datetime.now() - timedelta(days=30)).isoformat(timespec="seconds")
+            now_iso = datetime.now().isoformat(timespec="seconds")
+            mails = self.graph.inbox_since(since, 100)
+            completo = getattr(mails, "completo", True)
+            if mails:
+                self.assistant.ingest("outlook", mails)
+            falliti = [f["date"] for f in self._falliti() if f.get("date")] if mails else []
+            if falliti:
+                nuovo = min(min(falliti), now_iso)  # si riparte dalla prima mail andata male
+            elif not completo and mails and mails[-1].get("date"):
+                nuovo = mails[-1]["date"]  # pagine non finite: si riparte dall'ultima mail letta
+            else:
+                nuovo = now_iso
+            if nuovo < since:
+                nuovo = since
+            self.db.kv_set("outlook_since", nuovo[:19])
+            self._outlook_error = False
+            self.assistant.controlla_sparite()
+            getattr(self.assistant, "controlla_fuori_posta", lambda: 0)()
+        except Exception as e:
+            self._outlook_error = True
+            self.log("Errore sync Outlook: %s" % type(e).__name__)
 
     # --- login Outlook ---------------------------------------------------
     def start_login(self):
@@ -275,13 +775,23 @@ class MailAssistant(hass.Hass):
 
     # --- sync lista attivita' -------------------------------------------
     def sync_todo(self, kwargs=None):
+        if not self.todo_attivo:
+            return
         try:
             res = self.call_service("todo/get_items", entity_id=self.todo_entity,
                                     status=["needs_action", "completed"])
             items = extract_items(res) or []
             existing = {str(i.get("summary")) for i in items if isinstance(i, dict)}
+            riaperte = self.assistant.todo_riaperte() if hasattr(self.assistant, "todo_riaperte") else set()
             for i in items:
                 if isinstance(i, dict) and i.get("status") == "completed":
+                    sm = str(i.get("summary"))
+                    if sm in riaperte:
+                        # la pratica l'ho riaperta io: la voce completata e' vecchia, la tolgo e la rimetto da fare
+                        self.call_service("todo/remove_item", entity_id=self.todo_entity, item=sm)
+                        existing.discard(sm)
+                        self.assistant.todo_riaperta_ok(sm)
+                        continue
                     self.assistant.close_by_summary(i.get("summary"))
             for p in self.assistant.open_pratiche():
                 s = self.assistant.todo_summary(p)
@@ -316,9 +826,70 @@ class MailAssistant(hass.Hass):
             self.log("Errore stato servizi: %s" % type(e).__name__)
 
     # comandi di sola lettura: niente aggiornamento del sensore in Home Assistant
-    READ_CMDS = frozenset(("status", "today", "home", "pratiche", "pratica", "mail", "mail_dettaglio", "riassunto",
-                           "settings_get", "servizio_stato", "ha_agenda", "wallet", "bollette", "bollette_confronta", "stile_stato", "wallet_scheda", "wallet_verifica", "wallet_categorie", "wallet_categorie_elenco", "wallet_cerca", "splitwise",
-                           "sposta_proponi", "storico_stato", "memorie", "pratica_stato", "registro", "regole", "regola_proponi", "contratti", "decisioni", "sparite", "mega_stato"))
+    READ_CMDS = frozenset(("vita_stato", "lio_suggerimenti", "pagamenti_prossimi", "documento_foto", "documento_pagina_togli", "documento_annulla", "documento_proponi", "documento_stato", "documenti_elenco", "appunti_elenco", "proposte_pronte", "voce_stato", "voce_trascrivi", "allegati_stato", "cartelle_outlook", "status", "today", "home", "pratiche", "pratica", "mail", "mail_dettaglio", "riassunto",
+                           "settings_get", "servizio_stato", "wallet_scrittura_verifica", "outlook_invio_verifica", "ha_agenda", "wallet", "bollette", "bollette_confronta", "stile_stato", "wallet_scheda", "wallet_verifica", "wallet_categorie", "wallet_categorie_elenco", "wallet_cerca", "wallet_regole", "splitwise",
+                           "sposta_proponi", "storico_stato", "memorie", "pratica_stato", "registro", "regole", "regola_proponi", "contratti", "decisioni", "sparite", "mega_stato", "inventario_manca", "inventario_cerca", "cloud_stato", "cloud_cerca", "cloud_leggi", "consigli", "diag_cpu", "metriche", "chat_registro", "wallet_etichette_elenco", "wallet_regole_elenco", "wallet_regola_proponi", "mail_allegato", "mega_cartelle", "casa_elenco", "lio_casa_rapido", "casa_home", "casa_vista", "casa_diagnostica", "archivio_smb_stato", "archivio_smb_cerca", "archivio_smb_elenco", "archivio_smb_leggi", "agente_lavori", "agente_stato", "agente_uscite", "ricerca_stato", "ricerca_risultato", "analisi_stato", "analisi_risultato", "compito_stato", "compito_risultato", "ricerca_avvia", "analisi_avvia", "compito_avvia", "ricerca_annulla", "analisi_annulla", "compito_annulla", "compito_pausa", "compito_riprendi"))
+
+    def diag_cpu(self, args):
+        """Diagnostica a richiesta (sola lettura): CPU per thread dell'intero AppDaemon in una finestra breve, con le
+        funzioni viste mentre il thread lavorava davvero. Serve a capire chi consuma, anche tra le altre app."""
+        import collections
+        secs = max(5, min(30, int(args.get("secondi") or 15)))
+        hz = os.sysconf("SC_CLK_TCK")
+
+        def tick():
+            out = {}
+            try:
+                for tid in os.listdir("/proc/self/task"):
+                    try:
+                        with open("/proc/self/task/%s/stat" % tid) as f:
+                            p = f.read().rsplit(")", 1)[1].split()
+                        out[int(tid)] = int(p[11]) + int(p[12])
+                    except (OSError, IndexError, ValueError):
+                        pass
+            except OSError:
+                pass
+            return out
+        me = threading.get_ident()
+        nomi = {}
+        for t in threading.enumerate():
+            if t.native_id:
+                nomi[t.native_id] = (t.name, t.ident)
+        ident2nat = {v[1]: k for k, v in nomi.items()}
+        a = tick()
+        prev = dict(a)
+        t0 = time.time()
+        firme = collections.defaultdict(collections.Counter)
+        while time.time() - t0 < secs:
+            time.sleep(0.05)
+            now = tick()
+            frames = sys._current_frames()
+            for ident, fr in frames.items():
+                if ident == me:
+                    continue
+                nat = ident2nat.get(ident)
+                if nat is None or now.get(nat, 0) <= prev.get(nat, 0):
+                    continue  # in attesa, non sta consumando CPU
+                righe = []
+                f = fr
+                while f is not None and len(righe) < 4:
+                    nome = os.path.basename(f.f_code.co_filename)
+                    if not nome.startswith("threading"):
+                        righe.append("%s:%s" % (nome, f.f_code.co_name))
+                    f = f.f_back
+                firme[nat][" < ".join(righe)] += 1
+            prev = now
+        dur = max(0.001, time.time() - t0)
+        b = tick()
+        rows = []
+        for nat, tk in b.items():
+            d = (tk - a.get(nat, tk)) / float(hz)
+            if d <= 0:
+                continue
+            rows.append({"thread": (nomi.get(nat) or ("tid%d" % nat,))[0], "cpu_pct_core": round(d / dur * 100, 1),
+                         "top": [{"dove": k, "campioni": v} for k, v in firme[nat].most_common(3)]})
+        rows.sort(key=lambda r: -r["cpu_pct_core"])
+        return {"secondi": round(dur, 1), "totale_pct_core": round(sum(r["cpu_pct_core"] for r in rows), 1), "thread": rows[:8]}
 
     def run_cmd(self, cmd, args):
         """Esegue un comando del pannello (da evento HA o da richiesta HTTP). Ritorna {ok,data,error}."""
@@ -326,649 +897,62 @@ class MailAssistant(hass.Hass):
         t0 = time.monotonic()
         try:
             # lo stato dei servizi costa una chiamata a Home Assistant: lo rinnovo al massimo ogni 30 secondi
-            if cmd in ("status", "home", "servizio_stato") or t0 - getattr(self, "_flags_t", 0) > 30:
+            if cmd in ("status", "home", "servizio_stato") or getattr(self, "_flags_t", None) is None or t0 - self._flags_t > 30:
                 self.refresh_flags()
                 self._flags_t = t0
             if cmd == "chat":
                 res = self.chat(args)
+            elif cmd == "istanza_stato" and self._membro:
+                res = self.istanza_stato(args)
+            elif cmd == "istanza_scollega" and self._membro:
+                res = self.istanza_scollega(args)
             elif cmd == "ha_agenda":
                 res = self.ha_agenda(args)
             elif cmd == "ha_chat":
                 res = self.ha_chat(args)
+            elif cmd == "diag_cpu":
+                res = {"ok": True, "data": self.diag_cpu(args), "error": None}
+            elif cmd == "metriche":
+                res = {"ok": True, "data": self.metriche_dati(args), "error": None}
+            elif cmd == "chat_registro":
+                res = {"ok": True, "data": self.chat_registro(args), "error": None}
+            elif cmd == "lio_suggerimenti":
+                res = self._suggerimenti(args)
+            elif self.moduli.ha(cmd) and not self.moduli.delega(cmd):   # Casa e controlli: li esegue il registro
+                res = self.moduli.esegui(cmd, args)
             else:
                 res = self.assistant.api(cmd, args)
                 if cmd == "evento" and res.get("ok") and (res.get("data") or {}).get("event"):
                     self.create_event(res["data"]["event"])
+                elif cmd == "documento_crea" and res.get("ok"):
+                    self._documento_evento(res["data"])
         except Exception as e:
             self.log("Errore comando %s: %s" % (cmd, type(e).__name__))
             res = {"ok": False, "data": None, "error": "Errore interno."}
-        if cmd not in self.READ_CMDS:
+        finally:
+            azzera_sensibili(args)   # password e codici 2FA non restano in memoria piu' del necessario
+        anteprima = cmd == "bollette_riallinea" and args.get("conferma") is not True  # mostra soltanto, non scrive
+        if cmd not in self.READ_CMDS and cmd not in self.moduli.letture() and not anteprima:
             self.publish_status()
+            self._sugg_sporca()
         ms = int((time.monotonic() - t0) * 1000)
         if ms >= 400:
             self.log("Comando %s: %d ms" % (cmd, ms))
+        if cmd not in ("metriche", "chat_registro"):
+            self._misura("cmd:" + cmd, ms, bool(res.get("ok")))
         return res
 
-    # --- chat: capisce a regole le richieste comuni, poi (se attiva) l'IA ----
-    GIORNI_IT = ["lunedì", "martedì", "mercoledì", "giovedì", "venerdì", "sabato", "domenica"]
-    MESI_IT = ["gennaio", "febbraio", "marzo", "aprile", "maggio", "giugno", "luglio", "agosto",
-               "settembre", "ottobre", "novembre", "dicembre"]
-
-    def _data_it(self, d):
-        return "%s %d %s" % (self.GIORNI_IT[d.weekday()], d.day, self.MESI_IT[d.month - 1])
-
-    def _ok_testo(self, testo):
-        return {"ok": True, "data": {"testo": testo}, "error": None}
-
-    # contesto breve della conversazione (ultima pratica, ultima data, ultimi scambi)
-    def _ctx(self):
-        try:
-            return json.loads(self.db.kv_get("chat_ctx") or "{}")
-        except ValueError:
-            return {}
-
-    def _ctx_set(self, **kw):
-        c = self._ctx()
-        c.update(kw)
-        self.db.kv_set("chat_ctx", json.dumps(c))
-
-    def _storia(self, u, a):
-        try:
-            h = json.loads(self.db.kv_get("chat_hist") or "[]")
-        except ValueError:
-            h = []
-        h.append([u[:200], a[:300]])
-        self.db.kv_set("chat_hist", json.dumps(h[-6:]))
-
-    def chat(self, args):
-        text = str(args.get("text", "")).strip()[:500]
-        if not text:
-            return {"ok": False, "data": None, "error": "Messaggio vuoto."}
-        now = datetime.now()
-        it = core.chat_intent(text, now)
-        out = self._chat_esegui(it, text, now)
-        self._storia(text, out)
-        return self._ok_testo(out)
-
-    def _chat_esegui(self, it, text, now):
-        tipo = it["tipo"]
-        pend = self._pending()
-        if tipo == "altro" and pend and pend.get("tipo") == "invia":
-            return self._chat_modifica_bozza(pend, text)
-        if tipo == "altro" and pend and pend.get("tipo") == "invia_nuova":
-            return self._chat_modifica_nuova(pend, text)
-        if pend and pend.get("tipo") == "dest":
-            em = re.search(r"[\w.+-]+@[\w-]+\.[\w.-]+", text)
-            if em:
-                return self._chat_nuova_bozza(pend.get("dest", ""), em.group(0).lower(), pend.get("argomento", ""))
-        if tipo == "altro" and pend and pend.get("tipo") == "categorie":
-            r = self._chat_categorie_modifica(text)
-            if r:
-                return r
-        # con l'IA attiva e' lei a capire cosa chiedi; le regole restano come ripiego
-        if tipo not in ("conferma", "annulla") and len(text) > 3:
-            p = self._chat_pianifica(text, now)
-            if p:
-                it, tipo = p, p["tipo"]
-        if tipo == "annulla":
-            self.db.kv_set("chat_pending", "")
-            return "Ok, lascio stare."
-        if tipo == "conferma":
-            return self._chat_conferma(it.get("invio"))
-        if tipo == "promemoria":
-            return self._chat_promemoria(it)
-        if tipo == "evento":
-            return self._chat_evento(it)
-        if tipo in ("agenda", "seguito"):
-            self._ctx_set(data=it["data"].isoformat(), giorni=it["giorni"])
-            return self._chat_agenda({"data": it["data"], "giorni": it["giorni"]})
-        if tipo == "sospeso":
-            return self._chat_sospeso()
-        if tipo == "importi":
-            return self._chat_importi()
-        if tipo == "categorizza":
-            return self._chat_categorizza()
-        if tipo == "spese":
-            return self._chat_spese(it)
-        if tipo == "condominio":
-            return self._chat_condominio()
-        if tipo == "splitwise":
-            return self._chat_splitwise(it)
-        if tipo == "bollette":
-            return self._chat_bollette()
-        if tipo == "scrivi":
-            return self._chat_scrivi(it.get("dest", ""), it.get("argomento", ""))
-        if tipo == "regola":
-            return self._chat_regola(it.get("testo") or text)
-        if tipo == "riassumi":
-            return self._chat_riassumi(it.get("q"))
-        if tipo == "chiudi":
-            return self._chat_chiudi(it.get("q"))
-        if tipo == "bozza":
-            return self._chat_bozza(it.get("q"))
-        if tipo == "risposta" and it.get("testo"):
-            return str(it["testo"]).strip()[:800]
-        return self._chat_libera(text)
-
-    def _chat_categorizza(self):
-        if not self.assistant.wallet:
-            return "Wallet non è ancora collegato."
-        r = self.assistant.api("wallet_categorie", {})
-        if not r.get("ok"):
-            return r.get("error") or "Non riesco a leggere Wallet."
-        el = r["data"]
-        if not el:
-            return "No: negli ultimi 120 giorni tutti i movimenti hanno già una categoria."
-        righe = []
-        for i, e in enumerate(el[:12], 1):
-            dove = ("%s (%s)" % (e["cat_nome"], "già vista" if e["fonte"] == "storia" else "proposta IA")) if e["cat_id"] else "non so, dimmelo tu"
-            righe.append("%d) %s/%s %s %s → %s" % (i, e["data"][8:10], e["data"][5:7], self._eur(abs(e["importo"])), e["desc"] or "senza descrizione", dove))
-        pronte = sum(1 for e in el if e["cat_id"])
-        self.db.kv_set("chat_pending", json.dumps({"tipo": "categorie"}))
-        coda = ("\nRispondi sì per applicare le %d proposte, oppure «1 Groceries» per cambiare la categoria del numero 1." % pronte
-                if pronte else "\nScrivi per esempio «1 Groceries» per assegnare la categoria al numero 1.")
-        return "Hai %d movimenti senza categoria:\n%s%s" % (len(el), "\n".join(righe), coda)
-
-    def _chat_categorie_modifica(self, text):
-        m = re.match(r"^\s*(\d{1,2})\s+(.+?)\s*$", text)
-        if not m:
-            return None
-        try:
-            prop = json.loads(self.db.kv_get("wcat_prop") or "[]")
-            cats = json.loads(self.db.kv_get("wcache:categorie") or "{}").get("d") or []
-        except ValueError:
-            return None
-        i = int(m.group(1)) - 1
-        nome = m.group(2).strip().lower()
-        c = next((x for x in cats if x["nome"].lower() == nome), None) or next((x for x in cats if nome in x["nome"].lower()), None)
-        if not (0 <= i < len(prop)) or not c:
-            return "Non trovo quella categoria o quel numero. Scrivi per esempio «1 Groceries»."
-        prop[i].update(cat_id=c["id"], cat_nome=c["nome"], fonte="tu")
-        self.db.kv_set("wcat_prop", json.dumps(prop))
-        return "Ok: il numero %d va in «%s». Rispondi sì per applicare." % (i + 1, c["nome"])
-
-    def _pending(self):
-        try:
-            return json.loads(self.db.kv_get("chat_pending") or "{}") or {}
-        except ValueError:
-            return {}
-
-    # --- trova la pratica di cui si parla (per nome, oppure l'ultima citata)
-    def _trova_pratica(self, q):
-        if q:
-            for filtro in ("aperte", "attesa", "tutte"):
-                r = self.assistant.api("pratiche", {"filtro": filtro, "q": q, "limit": 4})
-                lista = (r.get("data") or []) if r.get("ok") else []
-                if lista:
-                    self._ctx_set(pid=lista[0]["id"])
-                    return lista[0], lista[1:]
-            return None, []
-        pid = self._ctx().get("pid")
-        if pid:
-            r = self.assistant.api("pratica", {"id": pid})
-            if r.get("ok"):
-                return r["data"]["card"], []
-        return None, []
-
-    def _chat_riassumi(self, q):
-        c, altre = self._trova_pratica(q)
-        if not c:
-            return ("Non trovo la mail di %s tra le pratiche." % q) if q else "Di quale mail parli? Dimmi il nome del mittente."
-        r = self.assistant.api("riassunto", {"id": c["id"]})
-        if not r.get("ok"):
-            return "Non riesco a leggere quella mail."
-        d = r["data"]
-        out = "«%s» (%s):\n%s" % (c["titolo"], c.get("mittente") or "mittente ignoto", d["testo"])
-        if d.get("allegati"):
-            letti = [a["nome"] for a in d["allegati"] if a["letto"]]
-            nonletti = [a["nome"] for a in d["allegati"] if not a["letto"]]
-            if letti:
-                out += "\nAllegati letti: %s." % ", ".join(letti)
-            if nonletti:
-                out += "\nNon riesco a leggere: %s." % ", ".join(nonletti)
-        if not d.get("ia"):
-            out += "\n(IA non disponibile: questo è solo l'inizio della mail.)"
-        if altre:
-            out += "\nHo trovato anche: %s." % "; ".join(a["titolo"] for a in altre[:3])
-        return out
-
-    _STATI_IT = {"da_rispondere": "tocca a te rispondere", "in_attesa": "stai aspettando una risposta dell'altra persona",
-                 "solo_info": "e' solo informativa, non c'e' niente da fare", "concluso": "sembra conclusa"}
-
-    def _chat_stato_pratica(self, q):
-        c, _ = self._trova_pratica(q)
-        if not c:
-            return ("Non trovo una pratica di %s." % q) if q else "Di quale pratica parli? Dimmi il nome del mittente."
-        r = self.assistant.api("pratica_stato", {"id": c["id"]})
-        if not r.get("ok"):
-            return "Non riesco a capire a che punto e' «%s» adesso." % c["titolo"]
-        d = r["data"]
-        out = "«%s»: %s." % (c["titolo"], self._STATI_IT.get(d.get("stato"), d.get("stato", "")))
-        if d.get("motivo"):
-            out += " " + d["motivo"].rstrip(".") + "."
-        if d.get("domande_aperte"):
-            out += "\nDomande aperte: %s." % "; ".join(d["domande_aperte"])
-        if d.get("promesse"):
-            out += "\nPromesse tue: %s." % "; ".join(d["promesse"])
-        if d.get("stato") == "concluso":
-            self.db.kv_set("chat_pending", json.dumps({"tipo": "chiudi", "id": c["id"], "titolo": c["titolo"]}))
-            out += "\nLa chiudo? Rispondi sì per confermare."
-        return out
-
-    def _chat_chiudi(self, q):
-        c, _ = self._trova_pratica(q)
-        if not c:
-            return "Quale pratica chiudo? Dimmi il nome."
-        self.db.kv_set("chat_pending", json.dumps({"tipo": "chiudi", "id": c["id"], "titolo": c["titolo"]}))
-        return "Chiudo la pratica «%s»? Rispondi sì per confermare." % c["titolo"]
-
-    def _chat_bozza(self, q):
-        c, _ = self._trova_pratica(q)
-        if not c:
-            if q:
-                return ("Non trovo una mail di %s a cui rispondere. Se vuoi scrivergli una mail nuova, dimmi: «scrivi a %s per…»." % (q, q))
-            return "A chi devo rispondere? Dimmi il nome del mittente."
-        bid = self.assistant.make_draft(c["id"])
-        if not bid:
-            return "Non riesco a scrivere la bozza adesso (IA non disponibile)."
-        b = self.db.one("SELECT testo FROM bozze WHERE id=?", (bid,))
-        self.db.kv_set("chat_pending", json.dumps({"tipo": "invia", "bozza": bid, "titolo": c["titolo"]}))
-        return ("Bozza per «%s»:\n\n%s\n\nScrivi «invia» per mandarla, oppure dimmi cosa cambiare." % (
-            c["titolo"], b["testo"]))
-
-    def _chat_scrivi(self, dest, argomento):
-        cand = self.assistant.trova_destinatari(dest)
-        if not cand:
-            self.db.kv_set("chat_pending", json.dumps({"tipo": "dest", "dest": dest, "argomento": argomento}))
-            return ("Non trovo l'indirizzo di %s nella tua posta. Scrivimelo (anche solo incollando l'email) e preparo la bozza." % dest)
-        return self._chat_nuova_bozza(dest, cand[0]["addr"], argomento, cand[0].get("nome") or dest)
-
-    def _chat_nuova_bozza(self, dest, addr, argomento, nome=None):
-        b = self.assistant.bozza_nuova(nome or dest, argomento)
-        if not b:
-            return "Non riesco a scrivere la bozza adesso (IA non disponibile)."
-        self.db.kv_set("chat_pending", json.dumps({"tipo": "invia_nuova", "to": addr, "nome": nome or dest, "argomento": argomento,
-                                                   "oggetto": b["oggetto"], "testo": b["testo"]}))
-        return ("Nuova mail a %s <%s>\nOggetto: %s\n\n%s\n\nScrivi «invia» per mandarla, oppure dimmi cosa cambiare. "
-                "Se l'indirizzo non è quello giusto, scrivimi quello corretto." % (nome or dest, addr, b["oggetto"], b["testo"]))
-
-    def _chat_modifica_nuova(self, pend, text):
-        em = re.search(r"[\w.+-]+@[\w-]+\.[\w.-]+", text)
-        if em and len(text.split()) <= 3:
-            pend["to"] = em.group(0).lower()
-            self.db.kv_set("chat_pending", json.dumps(pend))
-            return "Ok, la mando a %s. Scrivi «invia» per mandarla." % pend["to"]
-        b = self.assistant.bozza_nuova(pend.get("nome"), pend.get("argomento"), text,
-                                       {"oggetto": pend.get("oggetto"), "testo": pend.get("testo")})
-        if not b:
-            return "Non riesco a modificarla adesso. Scrivi «invia» per mandarla così com'è, oppure «no»."
-        pend.update(oggetto=b["oggetto"], testo=b["testo"])
-        self.db.kv_set("chat_pending", json.dumps(pend))
-        return "Ecco la nuova versione:\nOggetto: %s\n\n%s\n\nScrivi «invia» per mandarla a %s." % (b["oggetto"], b["testo"], pend["to"])
-
-    def _chat_modifica_bozza(self, pend, text):
-        nuovo = self.assistant.revise_draft(int(pend["bozza"]), text)
-        if not nuovo:
-            return "Non riesco a modificarla adesso. Scrivi «invia» per mandarla così com'è, oppure «no»."
-        b = self.db.one("SELECT testo FROM bozze WHERE id=?", (nuovo,))
-        self.db.kv_set("chat_pending", json.dumps({"tipo": "invia", "bozza": nuovo, "titolo": pend.get("titolo", "")}))
-        return "Ecco la nuova versione:\n\n%s\n\nScrivi «invia» per mandarla, oppure dimmi altro da cambiare." % b["testo"]
-
-    @staticmethod
-    def _eur(v):
-        return ("%.2f" % v).replace(".", ",") + " €"
-
-    def _chat_spese(self, it):
-        if not self.assistant.wallet:
-            return "Wallet non è ancora collegato."
-        oggi = datetime.now().date()
-        args = {"mese": "scorso"} if it.get("scorso") else {}
-        if it.get("mese_n"):
-            anno = oggi.year if it["mese_n"] <= oggi.month else oggi.year - 1
-            args = {"mese": "%04d-%02d" % (anno, it["mese_n"])}
-        r = self.assistant.api("wallet", args)
-        if not r.get("ok"):
-            return r.get("error") or "Non riesco a leggere Wallet."
-        d = r["data"]
-        da, a = date.fromisoformat(d["dal"]), date.fromisoformat(d["al"])
-        nome = "%d %s – %d %s" % (da.day, self.MESI_IT[da.month - 1][:3], a.day, self.MESI_IT[a.month - 1][:3])
-        if not d["n"]:
-            return "Nessuna spesa dal %s." % nome
-        righe = ["%s: %s" % (c["nome"], self._eur(c["importo"])) for c in d["categorie"][:6]]
-        return "Spese %s: %s in %d movimenti.\n%s" % (nome, self._eur(d["totale"]), d["n"], "\n".join(righe))
-
-    def _chat_bollette(self):
-        r = self.assistant.api("bollette", {})
-        if not r.get("ok"):
-            return r.get("error") or "Non riesco a leggere le bollette."
-        d = r["data"]
-        da_pagare = [b for b in d["bollette"] if b["stato"] == "da_pagare"]
-        if not da_pagare:
-            if d["scansione"].get("stato") in (None, "mai"):
-                return "Non ho ancora cercato le bollette nella posta: dalla scheda Wallet puoi avviare la ricerca."
-            return "Nessuna bolletta da pagare."
-        righe = []
-        for b in sorted(da_pagare, key=lambda x: x["scadenza"] or "9999")[:8]:
-            sc = (" entro il %s" % self._data_it(date.fromisoformat(b["scadenza"]))) if b["scadenza"] else ""
-            righe.append("%s %s: %s%s" % (b["tipo"].capitalize(), b["fornitore"], self._eur(b["importo"] or 0), sc))
-        rie = d["riepilogo"]
-        testa = "Da pagare %s in %d bollette" % (self._eur(rie["da_pagare"]), rie["n_da_pagare"])
-        if rie["scadute"]:
-            testa += " (%d già scadute)" % rie["scadute"]
-        return testa + ":\n" + "\n".join(righe)
-
-    def _chat_splitwise(self, it):
-        if it.get("tricount"):
-            return "Tricount non ha un collegamento: per ora lo gestisci a mano."
-        if not self.assistant.splitwise and not self.assistant.wallet:
-            return "Splitwise non è ancora collegato."
-        r = self.assistant.api("splitwise", {})
-        if not r.get("ok"):
-            return r.get("error") or "Non riesco a leggere Splitwise."
-        d = r["data"]
-        if d.get("fonte") == "wallet":
-            out = "Il conto Splitwise in Wallet ha un saldo di %s." % self._eur(d["saldo"] or 0)
-            if d.get("ultimi"):
-                out += "\nUltimi movimenti:\n" + "\n".join(
-                    "%s/%s %s %s" % (x["data"][8:10], x["data"][5:7], self._eur(x["importo"] or 0), x["nota"]) for x in d["ultimi"])
-            return out
-        if not d["ti_devono"] and not d["devi"]:
-            return "Su Splitwise sei in pari con tutti."
-        out = []
-        if d["ti_devono"]:
-            out.append("Ti devono %s:\n%s" % (self._eur(d["totale_credito"]),
-                       "\n".join("%s: %s" % (x["nome"], self._eur(x["importo"])) for x in d["ti_devono"][:8])))
-        if d["devi"]:
-            out.append("Devi %s:\n%s" % (self._eur(d["totale_debito"]),
-                       "\n".join("%s: %s" % (x["nome"], self._eur(x["importo"])) for x in d["devi"][:8])))
-        return "\n\n".join(out)
-
-    def _chat_condominio(self):
-        if not self.assistant.wallet:
-            return "Wallet non è ancora collegato."
-        r = self.assistant.api("wallet", {"cosa": "condominio"})
-        if not r.get("ok"):
-            return r.get("error") or "Non riesco a leggere Wallet."
-        d = r["data"]
-        if not d:
-            return "Non trovo il salvadanaio «Home - Condominio»."
-        out = "Nel salvadanaio condominio hai %s." % self._eur(d["accantonato"])
-        if d.get("versamento_mensile"):
-            out += " Versi %s al mese." % self._eur(d["versamento_mensile"])
-        if d.get("ultimo_rilascio"):
-            u = d["ultimo_rilascio"]
-            out += " Ultima rata rilasciata: %s il %s." % (self._eur(u["importo"]), u["data"][8:10] + "/" + u["data"][5:7])
-        for p in d.get("da_rilasciare", []):
-            out += ("\nHai pagato %s il %s da %s e non l'ho trovata nel salvadanaio: va rilasciata."
-                    % (self._eur(p["importo"]), p["data"][8:10] + "/" + p["data"][5:7], p["conto"]))
-        return out
-
-    def _chat_importi(self):
-        r = self.assistant.api("pratiche", {"filtro": "aperte", "limit": 100})
-        lista = [c for c in ((r.get("data") or []) if r.get("ok") else []) if c.get("importo")]
-        if not lista:
-            return "Non risultano importi da pagare nelle pratiche aperte."
-        lista.sort(key=lambda c: (c.get("scadenza") is None, c.get("scadenza") or ""))
-        tot = sum(c["importo"] for c in lista)
-        righe = ["%s: %.2f €%s" % (c["titolo"], c["importo"], (" entro %s" % c["scadenza"]) if c.get("scadenza") else "")
-                 for c in lista[:8]]
-        return "Da pagare in tutto %.2f €:\n%s" % (tot, "\n".join(righe))
-
-    # --- l'IA, se attiva, capisce le frasi che le regole non riconoscono
-    _STRUMENTI = ("cerca_posta", "leggi_mail", "stato_pratica", "pratiche", "agenda", "spese", "bollette", "splitwise", "condominio", "importi")
-
-    _DIRETTI = ("pratiche", "agenda", "spese", "bollette", "splitwise", "condominio", "importi")
-
-    def _strumento(self, nome, j, now):
-        """Esegue uno strumento di SOLA LETTURA e restituisce il testo del risultato."""
-        try:
-            if nome == "cerca_posta":
-                el = self.assistant.cerca_posta(str(j.get("q") or ""))
-                if not el:
-                    return "Nessuna mail trovata."
-                return "\n".join("%s | %s | %s | %s" % (e["data"], e["da"], e["oggetto"], e["estratto"]) for e in el)
-            if nome == "leggi_mail":
-                return self._chat_riassumi(str(j.get("q") or ""))
-            if nome == "stato_pratica":
-                return self._chat_stato_pratica(str(j.get("q") or ""))
-            if nome == "pratiche":
-                return self._chat_sospeso()
-            if nome == "agenda":
-                try:
-                    d = datetime.strptime(str(j.get("data", "")), "%Y-%m-%d").date()
-                except ValueError:
-                    d = now.date()
-                return self._chat_agenda({"data": d, "giorni": 7 if j.get("giorni") == 7 else 1})
-            if nome == "spese":
-                mm = str(j.get("mese") or "")
-                return self._chat_spese({"tipo": "spese", "scorso": False,
-                                         "mese_n": int(mm[5:7]) if re.match(r"^\d{4}-(0[1-9]|1[0-2])$", mm) else None})
-            if nome == "bollette":
-                return self._chat_bollette()
-            if nome == "splitwise":
-                return self._chat_splitwise({"tipo": "splitwise"})
-            if nome == "condominio":
-                return self._chat_condominio()
-            if nome == "importi":
-                return self._chat_importi()
-        except Exception as e:  # uno strumento rotto non deve fermare la chat
-            self.assistant.log("chat strumento %s: %s" % (nome, e))
-        return "Non riesco a leggere questo dato."
-
-    def _chat_pianifica(self, text, now):
-        if not self.assistant.setting("usa_ia"):
-            return None
-        r = self.assistant.api("pratiche", {"filtro": "aperte", "limit": 12})
-        prat = "\n".join("- %s%s" % (c["titolo"], (" (scad. %s)" % c["scadenza"]) if c.get("scadenza") else "")
-                         for c in ((r.get("data") or []) if r.get("ok") else []))
-        try:
-            hist = json.loads(self.db.kv_get("chat_hist") or "[]")
-        except ValueError:
-            hist = []
-        storia = "\n".join("Utente: %s\nAssistente: %s" % (u, a) for u, a in hist[-3:])
-        sistema = (
-            "Sei l'assistente personale di Riccardo. Oggi è %s, %s. Lavori a passi e a ogni passo rispondi SOLO con un oggetto JSON.\n"
-            "STRUMENTI DI LETTURA (usali per cercare i dati prima di rispondere; vedrai il risultato e potrai usarne un altro):\n"
-            "- {\"azione\":\"cerca_posta\",\"q\":\"parole chiave\"}: cerca nella posta già letta (mittente, oggetto, testo)\n"
-            "- {\"azione\":\"leggi_mail\",\"q\":\"mittente\"}: riassunto di una mail e dei suoi allegati\n"
-            "- {\"azione\":\"stato_pratica\",\"q\":\"nome mittente\"}: a che punto è la conversazione con una persona (domande aperte, promesse, se è conclusa)\n"
-            "- {\"azione\":\"pratiche\"}, {\"azione\":\"agenda\",\"data\":\"YYYY-MM-DD\",\"giorni\":1 o 7}, "
-            "{\"azione\":\"spese\",\"mese\":\"YYYY-MM\" o vuoto}, {\"azione\":\"bollette\"}, {\"azione\":\"splitwise\"}, "
-            "{\"azione\":\"condominio\"}, {\"azione\":\"importi\"}\n"
-            "AZIONI FINALI (chiudono il ragionamento; quelle che scrivono chiedono comunque conferma a Riccardo): "
-            "promemoria (titolo, data, ora HH:MM), evento (titolo, data, ora), sospeso, chiudi (q), "
-            "bozza (q = risposta a una mail GIA' ricevuta), scrivi (dest = a chi, argomento = di cosa: mail NUOVA a qualcuno, anche per novità o solleciti), "
-            "categorizza (movimenti Wallet senza categoria da proporre), "
-            "regola (testo = la frase con cui Riccardo detta una regola permanente sulla posta, es. «le mail di X sono sempre urgenti», «ignora le newsletter di Y»), "
-            "risposta (testo = risposta finale breve in italiano, informale, senza emoji, costruita sui risultati degli strumenti).\n"
-            "Scegli dal significato della frase, non dalle singole parole. Per domande sui dati (\"cosa mi ha scritto…\", \"quanto…\", "
-            "\"quando…\") usa prima uno strumento e poi risposta. Basati solo sui dati visti; non puoi controllare la casa. Non inventare.\n"
-            "Pratiche aperte:\n%s\nUltimi scambi:\n%s" % (self._data_it(now.date()), now.date().isoformat(), prat or "(nessuna)", storia))
-        prompt = core.sanitize(text)
-        for passo in range(4):
-            out = self.assistant._gen(sistema, prompt, True, "chat")
-            try:
-                j = json.loads(out) if out else None
-            except ValueError:
-                j = None
-            if not isinstance(j, dict):
-                return None
-            az = str(j.get("azione", ""))
-            if passo == 0 and az in self._DIRETTI:  # visualizzazioni semplici: nessun passo in piu'
-                return self._chat_parse(j, now) or {"tipo": "risposta", "testo": str(self._strumento(az, j, now))[:800]}
-            if az == "stato_pratica":  # risposta gia' completa (puo' proporre la chiusura): niente altri passi
-                return {"tipo": "risposta", "testo": str(self._strumento(az, j, now))[:800]}
-            if az in self._STRUMENTI and passo < 3:
-                ris = str(self._strumento(az, j, now))[:1800]
-                prompt += "\n\n[Strumento %s %s]\nRisultato:\n%s\n\nOra rispondi o usa un altro strumento." % (
-                    az, json.dumps({k: v for k, v in j.items() if k != "azione"}, ensure_ascii=False)[:150], ris)
-                continue
-            if az in self._STRUMENTI:  # troppi passi: mostra l'ultimo risultato
-                return {"tipo": "risposta", "testo": str(self._strumento(az, j, now))[:800]}
-            return self._chat_parse(j, now)
-        return None
-
-    def _chat_parse(self, j, now):
-        az = str(j.get("azione", ""))
-        try:
-            d = datetime.strptime(str(j.get("data", "")), "%Y-%m-%d").date() if j.get("data") else None
-        except ValueError:
-            d = None
-        try:
-            ora = datetime.strptime(str(j.get("ora", "")), "%H:%M").time() if j.get("ora") else None
-        except ValueError:
-            ora = None
-        if az == "agenda":
-            return {"tipo": "agenda", "data": d or now.date(), "giorni": 7 if j.get("giorni") == 7 else 1}
-        if az in ("promemoria", "evento") and j.get("titolo"):
-            return {"tipo": az, "titolo": str(j["titolo"])[:150], "data": d, "ora": ora}
-        if az == "pratiche":
-            return {"tipo": "sospeso"}
-        if az in ("sospeso", "importi", "categorizza", "condominio", "splitwise", "bollette"):
-            return {"tipo": az}
-        if az == "spese":
-            mm = str(j.get("mese") or "")
-            return {"tipo": "spese", "scorso": False, "mese_n": int(mm[5:7]) if re.match(r"^\d{4}-(0[1-9]|1[0-2])$", mm) else None}
-        if az == "scrivi" and j.get("dest"):
-            return {"tipo": "scrivi", "dest": str(j["dest"])[:60], "argomento": str(j.get("argomento") or "")[:300]}
-        if az in ("riassumi", "chiudi", "bozza"):
-            return {"tipo": az, "q": str(j.get("q") or "")[:60]}
-        if az == "regola" and j.get("testo"):
-            return {"tipo": "regola", "testo": str(j["testo"])[:300]}
-        if az == "risposta" and j.get("testo"):
-            return {"tipo": "risposta", "testo": str(j["testo"])}
-        return None
-
-    def _quando(self, d, ora):
-        if not d:
-            return ""
-        return " per %s%s" % (self._data_it(d), (" alle %s" % ora.strftime("%H:%M")) if ora else "")
-
-    def _chat_promemoria(self, it):
-        titolo = it["titolo"] or "Promemoria"
-        kw = {"entity_id": self.todo_entity, "item": titolo[:200]}
-        if it["data"] and it["ora"]:
-            kw["due_datetime"] = "%s %s" % (it["data"].isoformat(), it["ora"].strftime("%H:%M:%S"))
-        elif it["data"]:
-            kw["due_date"] = it["data"].isoformat()
-        self.call_service("todo/add_item", **kw)
-        msg = "Fatto: «%s» in Promemoria%s." % (titolo, self._quando(it["data"], it["ora"]))
-        m = re.search(r"\ba\s+([A-Za-zÀ-ú]{3,})\s*$", titolo)
-        if m:
-            r = self.assistant.api("pratiche", {"filtro": "aperte", "q": m.group(1), "limit": 3})
-            trovate = (r.get("data") or []) if r.get("ok") else []
-            if trovate:
-                msg += " C'è anche una pratica aperta: «%s»." % trovate[0]["titolo"]
-        return msg
-
-    def _chat_evento(self, it):
-        if not it["data"]:
-            return "Per quando lo metto? Scrivimi il giorno, per esempio «sabato alle 10»."
-        titolo = it["titolo"] or "Appuntamento"
-        self.db.kv_set("chat_pending", json.dumps({"titolo": titolo[:120], "data": it["data"].isoformat(),
-                                                  "ora": it["ora"].strftime("%H:%M") if it["ora"] else None}))
-        return "Aggiungo «%s» al calendario%s? Rispondi sì per confermare." % (
-            titolo, self._quando(it["data"], it["ora"]) or " (tutto il giorno)")
-
-    def _chat_regola(self, testo):
-        r = self.assistant.api("regola_proponi", {"testo": testo})
-        if not r.get("ok"):
-            return r.get("error") or "Non sono riuscito a capire la regola."
-        d = r["data"]
-        self.db.kv_set("chat_pending", json.dumps({"tipo": "regola", "testo": d["testo"], "struttura": d["struttura"]}))
-        n = d.get("corrispondenti", 0)
-        quante = "non corrisponde a nessuna mail già letta" if not n else (
-            "si applicherebbe a 1 mail già letta" if n == 1 else "si applicherebbe a %d mail già lette" % n)
-        return "%s Questa regola %s. Resta una proposta: non sposta, non archivia, non invia e non cancella niente da sola. Rispondi sì per salvarla." % (
-            d["descrizione"], quante)
-
-    def _chat_conferma(self, invio=False):
-        p = self._pending()
-        if not p:
-            return "Non c'è niente da confermare."
-        self.db.kv_set("chat_pending", "")
-        tipo = p.get("tipo", "evento")
-        if tipo == "chiudi":
-            r = self.assistant.api("chiudi", {"id": p["id"]})
-            return "Fatto, pratica chiusa." if r.get("ok") else "Non sono riuscito a chiuderla."
-        if tipo == "regola":
-            if invio:
-                return "Non c'è niente da inviare."
-            r = self.assistant.api("regola_salva", {"testo": p.get("testo"), "struttura": p.get("struttura"), "conferma": True})
-            return ("Fatto, regola salvata. Ti propone soltanto: lo spostamento automatico lo accendi tu da Impostazioni."
-                    if r.get("ok") else (r.get("error") or "Non sono riuscito a salvarla."))
-        if tipo == "categorie":
-            r = self.assistant.api("wallet_categorie_applica", {"conferma": True})
-            return ("Fatto: ho categorizzato %d movimenti in Wallet." % r["data"]["applicate"]) if r.get("ok") else (r.get("error") or "Non sono riuscito ad applicarle.")
-        if tipo == "invia_nuova":
-            try:
-                self.assistant.invia_nuova(p["to"], p["oggetto"], p["testo"])
-            except Exception as e:
-                self.log("invio nuova mail: %s" % type(e).__name__)
-                self.db.kv_set("chat_pending", json.dumps(p))
-                return "Non sono riuscito a inviarla. La bozza è ancora qui: scrivi «invia» per riprovare."
-            return "Inviata a %s." % p["to"]
-        if tipo == "invia":
-            r = self.assistant.api("bozza", {"azione": "send", "id": p["bozza"]})
-            return (r["data"]["msg"] if r.get("ok") else (r.get("error") or "Invio non riuscito."))
-        if invio:
-            return "Non c'è niente da inviare."
-        d = datetime.strptime(p["data"], "%Y-%m-%d").date()
-        if p.get("ora"):
-            inizio = datetime.strptime("%s %s" % (p["data"], p["ora"]), "%Y-%m-%d %H:%M")
-            self.call_service("calendar/create_event", entity_id=self.calendar_entity, summary=p["titolo"],
-                              start_date_time=inizio.strftime("%Y-%m-%d %H:%M:%S"),
-                              end_date_time=(inizio + timedelta(hours=1)).strftime("%Y-%m-%d %H:%M:%S"))
-        else:
-            self.call_service("calendar/create_event", entity_id=self.calendar_entity, summary=p["titolo"],
-                              start_date=d.isoformat(), end_date=(d + timedelta(days=1)).isoformat())
-        return "Fatto: «%s» è nel calendario." % p["titolo"]
-
-    def _chat_agenda(self, it):
-        d0 = it["data"]
-        d1 = d0 + timedelta(days=it["giorni"])
-        cal = [self.calendar_entity] + list(self.other_calendars or [])
-        r = self.ha_agenda({"entities": cal, "start": d0.isoformat() + "T00:00:00", "end": d1.isoformat() + "T00:00:00"})
-        per = (r.get("data") or {}) if r.get("ok") else {}
-        eventi = []
-        for ent, v in per.items():
-            for e in (v or {}).get("events", []):
-                st = str(e.get("start", ""))
-                eventi.append((st, e.get("summary") or "(senza titolo)", ent != self.calendar_entity))
-        eventi.sort()
-        if it["giorni"] == 1:
-            testa = self._data_it(d0)
-        else:
-            testa = "da %s a %s" % (self._data_it(d0), self._data_it(d1 - timedelta(days=1)))
-        if not eventi:
-            return "Nessun appuntamento %s." % ("il " + testa if it["giorni"] == 1 else testa)
-        righe = []
-        for st, titolo, altro in eventi:
-            quando = st[11:16] if len(st) > 10 else "tutto il giorno"
-            giorno = "" if it["giorni"] == 1 else st[8:10] + "/" + st[5:7] + " "
-            righe.append("%s%s %s%s" % (giorno, quando, titolo, " (altro calendario)" if altro else ""))
-        return "%s:\n%s" % (testa[:1].upper() + testa[1:], "\n".join(righe[:15]))
-
-    def _chat_sospeso(self):
-        r = self.assistant.api("pratiche", {"filtro": "aperte", "limit": 8})
-        lista = (r.get("data") or []) if r.get("ok") else []
-        if not lista:
-            return "Non hai niente in sospeso."
-        righe = []
-        for c in lista:
-            scad = (" entro %s" % c["scadenza"]) if c.get("scadenza") else ""
-            righe.append("%s%s" % (c["titolo"], scad))
-        return "Hai %d pratiche aperte:\n%s" % (len(lista), "\n".join(righe))
-
-    def _chat_libera(self, text):
-        sistema = ("Sei l'assistente personale di Riccardo. Rispondi in italiano, in modo breve, con tono informale e senza emoji. "
-                   "Non puoi eseguire azioni e non puoi controllare la casa: se te lo chiede, dillo. "
-                   "Puoi solo rispondere a domande. Non inventare appuntamenti, email o pratiche.")
-        out = self.assistant._gen(sistema, core.sanitize(text), False, "chat")
-        if out:
-            return str(out).strip()[:800]
-        return ("Non ho capito. Posso dirti gli appuntamenti («che appuntamenti ho domani»), "
-                "ricordarti qualcosa («ricordami di chiamare Luca domani alle 18») o dirti cosa hai in sospeso.")
+    def metriche_dati(self, args):
+        """Tempi dei comandi e dei modelli (dall'ultimo avvio e di oggi), uso dei modelli, come va la chat oggi."""
+        oggi = date.today().isoformat()
+        riep = self.metriche.riepilogo()[:40] if self.metriche is not None else []
+        salvate = [dict(r) for r in self.db.all("SELECT voce, n, err, tot_ms, max_ms FROM metriche WHERE giorno=? "
+                                                "ORDER BY tot_ms DESC LIMIT 40", (oggi,))]
+        llm = [dict(r) for r in self.db.all("SELECT provider, n FROM llm_uso WHERE giorno=?", (oggi,))]
+        per_via = {r["via"]: r["n"] for r in self.db.all("SELECT via, COUNT(*) n FROM chat_log WHERE quando>=? GROUP BY via", (oggi,))}
+        esiti = {r["esito"]: r["n"] for r in self.db.all("SELECT esito, COUNT(*) n FROM chat_log WHERE quando>=? GROUP BY esito", (oggi,))}
+        return {"dall_avvio": riep, "oggi_salvate": salvate, "modelli_oggi": llm,
+                "chat_oggi_per_via": per_via, "chat_oggi_esiti": esiti}
 
     def ha_agenda(self, args):
         # solo i calendari noti, in sola lettura
@@ -982,25 +966,36 @@ class MailAssistant(hass.Hass):
         per = find_dict(r, lambda d: any(e in d for e in ent)) or {}
         return {"ok": True, "data": {e: per[e] for e in ent if e in per}, "error": None}
 
-    def ha_chat(self, args):
-        text = str(args.get("text", "")).strip()[:1000]
-        if not text:
-            return {"ok": False, "data": None, "error": "Messaggio vuoto."}
-        kw = {"text": text, "language": "it"}
-        if args.get("conversation_id"):
-            kw["conversation_id"] = str(args["conversation_id"])[:64]
-        r = self.call_service("conversation/process", **kw)
-        ris = find_dict(r, lambda d: "response" in d and "conversation_id" in d) or find_dict(r, lambda d: "speech" in d)
-        if ris is not None and "response" not in ris:
-            ris = {"response": {"speech": ris["speech"]}}
-        return {"ok": True, "data": ris or {}, "error": None}
+    def _eventi_prossimi(self, giorni):
+        """Eventi dei prossimi giorni come (inizio, titolo): serve ai consigli. Solo lettura."""
+        d0 = date.today()
+        cal = [self.calendar_entity] + list(self.other_calendars or [])
+        r = self.ha_agenda({"entities": cal, "start": d0.isoformat() + "T00:00:00",
+                            "end": (d0 + timedelta(days=giorni)).isoformat() + "T00:00:00"})
+        out = []
+        for _ent, v in ((r.get("data") or {}) if r.get("ok") else {}).items():
+            for e in (v or {}).get("events", []):
+                out.append((str(e.get("start", "")), str(e.get("summary") or "")))
+        return sorted(out)
 
     def on_cmd(self, event_name, data, kwargs=None):
         data = data or {}
         req_id = str(data.get("req_id", ""))
-        res = self.run_cmd(str(data.get("cmd", "")), data.get("args"))
-        self.fire_event("assistente_reply", req_id=req_id, ok=bool(res.get("ok")),
-                        data=res.get("data"), error=res.get("error"))
+        cmd = str(data.get("cmd", ""))
+
+        def esegui():
+            try:
+                res = self.run_cmd(cmd, data.get("args"))
+            except Exception as e:
+                self.log("Errore comando %s: %s" % (cmd, type(e).__name__))
+                res = {"ok": False, "data": None, "error": "Errore interno, riprova."}
+            self.fire_event("assistente_reply", req_id=req_id, ok=bool(res.get("ok")),
+                            data=res.get("data"), error=res.get("error"))
+        if cmd in COMANDI_LENTI or cmd in self.moduli.lenti():
+            # i comandi lenti (Outlook, voce, chat) non devono bloccare gli altri, chat compresa
+            threading.Thread(target=esegui, daemon=True).start()
+        else:
+            esegui()
 
     def on_http(self, data, **kwargs):
         """Endpoint REST /api/appdaemon/assistente (protetto da api_key di AppDaemon)."""
@@ -1014,6 +1009,100 @@ class MailAssistant(hass.Hass):
         if not re.match(r"^[a-z_]{1,40}$", cmd):
             return {"ok": False, "data": None, "error": "Comando non valido."}, 400
         return self.run_cmd(cmd, data.get("args")), 200
+
+    # --- persone con codice personale ------------------------------------
+    @property
+    def persone(self):
+        p = self.__dict__.get("_persone")
+        if p is None:
+            p = api_utenti.Persone(self.assistant.db, str(self.args.get("profilo_id") or "principale"))
+            self.__dict__["_persone"] = p
+        return p
+
+    def _persone_gestisci(self, data, ip=""):
+        def entita(eid):
+            return next((x for x in self._casa_tutte() if x["id"] == eid), None)
+
+        def vapid():
+            return push.chiave_pubblica(self.assistant.db) if push.cripto_disponibile() else None
+        return api_utenti.gestisci(self.persone, self.run_cmd, data, ip, entita, vapid, self._inoltra_membro if self._istanza_configurata() else None)
+
+    # --- Lio personale della partner (istanza con dati propri, vedi istanza.py) -----------------
+    def _istanza_configurata(self):
+        return bool(self.args.get("istanza_porta")) and len(str(self.args.get("istanza_segreto") or "")) >= istanza.SEGRETO_MIN
+
+    def _inoltra_membro(self, cmd, args):
+        """Dall'istanza di Riccardo all'istanza personale della persona 'membro' (gia' autenticata e con comando consentito)."""
+        return istanza.chiama_istanza(self.args.get("istanza_porta"), self.args.get("istanza_segreto"), cmd, args)
+
+    def _istanza_stato(self):
+        conf = self._istanza_configurata()
+        persona = next((p for p in self.persone.elenco() if p["ruolo"] == "membro" and not p["revocata"]), None)
+        out = {"configurata": conf, "attiva": False, "persona": persona["nome"] if persona else None,
+               "dispositivi": persona["dispositivi"] if persona else 0, "mail": None, "cloud": None}
+        if conf:
+            res, st = self._inoltra_membro("istanza_stato", {})
+            if st == 200 and res.get("ok"):
+                out.update(attiva=True, mail=res["data"].get("mail"), cloud=res["data"].get("cloud"))
+        return out
+
+    def _istanza_azione(self, azione):
+        cosa = {"scollega_mail": "mail", "scollega_cloud": "cloud", "reset": "reset"}.get(azione)
+        if not cosa:
+            raise ValueError("Azione non valida.")
+        if not self._istanza_configurata():
+            raise ValueError("L'istanza personale non e' configurata.")
+        res, st = self._inoltra_membro("istanza_scollega", {"cosa": cosa, "conferma": True})
+        if st != 200 or not res.get("ok"):
+            raise ValueError(res.get("error") or "Il Lio personale non risponde.")
+        self.persone.audit(None, "istanza_" + azione, "", "ok")
+        return res["data"]
+
+    def _interno_notifica(self, dati, intestazioni, peer):
+        """/interno: l'istanza personale chiede di avvisare LEI. Solo con il segreto, solo da questo computer."""
+        return istanza.gestisci_notifica(self.persone, self.args.get("istanza_segreto"), intestazioni, dati)
+
+    # istanza personale (lato sua):
+    def _istanza_ingresso(self, dati, intestazioni, peer):
+        return istanza.gestisci_istanza(self.run_cmd, self.args.get("istanza_segreto"), intestazioni, dati)
+
+    FILE_COLLEGAMENTI = {"mail": ("token_outlook.json",), "cloud": ("token_gdrive.json", "token_onedrive.json", "rclone.conf")}
+
+    def istanza_stato(self, args=None):
+        d = self.data_dir
+        return {"ok": True, "error": None, "data": {
+            "mail": os.path.exists(os.path.join(d, "token_outlook.json")) or bool(self.gmail),
+            "cloud": any(os.path.exists(os.path.join(d, f)) for f in self.FILE_COLLEGAMENTI["cloud"]),
+            "profilo": str(self.args.get("profilo_id") or "")}}
+
+    def istanza_scollega(self, args):
+        """Toglie i collegamenti (token e configurazione) SOLO di questa istanza. «reset» toglie anche i segnalibri della posta."""
+        args = args or {}
+        cosa = str(args.get("cosa") or "")
+        if args.get("conferma") is not True:
+            return {"ok": False, "data": None, "error": "Serve la conferma."}
+        if cosa not in ("mail", "cloud", "reset"):
+            return {"ok": False, "data": None, "error": "Scelta non valida."}
+        file = list(self.FILE_COLLEGAMENTI["mail"]) if cosa in ("mail", "reset") else []
+        file += list(self.FILE_COLLEGAMENTI["cloud"]) if cosa in ("cloud", "reset") else []
+        tolti = 0
+        for f in file:
+            pth = os.path.join(self.data_dir, os.path.basename(f))
+            try:
+                if os.path.exists(pth):
+                    os.remove(pth)
+                    tolti += 1
+            except OSError:
+                pass
+        if cosa in ("mail", "reset"):
+            for k in ("gmail_last_uid", "gmail_uidvalidity", "outlook_since"):
+                self.db.kv_set(k, "")
+        return {"ok": True, "error": None, "data": {"scollegati": tolti}}
+
+    def on_http_persona(self, data, **kwargs):
+        """Endpoint /api/appdaemon/lio. AppDaemon non passa l'indirizzo di chi chiama: vale il tetto globale dei tentativi.
+        Meglio il server dedicato (persone_porta): vede l'indirizzo vero e non richiede l'api_key di AppDaemon."""
+        return self._persone_gestisci(data if isinstance(data, dict) else {}, "")
 
     # --- azioni dalle notifiche -----------------------------------------
     def on_action(self, event_name, data, kwargs=None):
@@ -1033,8 +1122,43 @@ class MailAssistant(hass.Hass):
     def create_event(self, ev):
         day = datetime.strptime(str(ev["scadenza"])[:10], "%Y-%m-%d").date()
         self.call_service("calendar/create_event", entity_id=self.calendar_entity,
-                          summary=ev["titolo"], start_date=day.isoformat(),
+                          summary=titolo_evento(ev["titolo"]), start_date=day.isoformat(),
                           end_date=(day + timedelta(days=1)).isoformat())
+
+    def crea_evento_cal(self, titolo, giorno, ora=None, durata=60, luogo="", descrizione=""):
+        """Evento nel calendario personale (mai negli altri): tutto il giorno, oppure con ora e durata. True se la richiesta e' partita."""
+        try:
+            d = datetime.strptime(str(giorno)[:10], "%Y-%m-%d").date()
+            dati = {"entity_id": self.calendar_entity, "summary": titolo_evento(titolo)}
+            if ora:
+                inizio = datetime.strptime("%s %s" % (d.isoformat(), ora), "%Y-%m-%d %H:%M")
+                dati["start_date_time"] = inizio.strftime("%Y-%m-%d %H:%M:%S")
+                dati["end_date_time"] = (inizio + timedelta(minutes=int(durata or 60))).strftime("%Y-%m-%d %H:%M:%S")
+            else:
+                dati["start_date"] = d.isoformat()
+                dati["end_date"] = (d + timedelta(days=1)).isoformat()
+            if luogo:
+                dati["location"] = luogo
+            if descrizione:
+                dati["description"] = descrizione
+            self.call_service("calendar/create_event", **dati)
+            return True
+        except Exception as e:
+            self.log("Errore evento in calendario: %s" % type(e).__name__)
+            return False
+
+    def _documento_evento(self, d):
+        """Dopo documento_crea: l'evento (gia' confermato insieme al documento) entra nel calendario personale."""
+        ev = d.get("evento")
+        if not ev:
+            return
+        ok = self.crea_evento_cal(ev["titolo"], ev["data"], ev.get("ora"), ev.get("durata") or 60,
+                                  ev.get("luogo") or "", ev.get("descrizione") or "")
+        ev["creato"] = ok
+        try:
+            self.assistant.documento_evento_esito(d["id"], ok)
+        except Exception as e:
+            self.log("Errore esito evento documento: %s" % type(e).__name__)
 
     def propose_draft(self, d):
         """Dopo 'Modifica': rimanda la bozza rifatta con gli stessi pulsanti."""
@@ -1047,6 +1171,8 @@ class MailAssistant(hass.Hass):
             self.assistant.mark_draft_notified(d["id"])
 
     def publish_status(self):
+        if self._membro:
+            return              # il sensore e' di Riccardo: l'istanza personale non scrive in Home Assistant
         try:
             st = self.assistant.status()
             self.set_state("sensor.assistente_riepilogo", state=str(st.get("aperte", 0)),

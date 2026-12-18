@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta http-equiv="Cache-Control" content="no-cache, must-revalidate">
+<meta charset="utf-8">
+<title>Lio</title>
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Lio">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<meta name="theme-color" content="#000000">
+<link rel="manifest" href="lio-manifest.json">
+<link rel="apple-touch-icon" href="icon-180.png">
+<script>
+/* iPhone (PWA): la finestra può risultare più corta dello schermo; porta l'app fino al bordo fisico */
+(function(){function f(){try{var st=navigator.standalone||matchMedia('(display-mode: standalone)').matches;var h=innerHeight;h=Math.round((window.visualViewport&&window.visualViewport.height)||innerHeight);document.documentElement.style.setProperty('--app-h',h+'px')}catch(e){}}f();addEventListener('resize',f);addEventListener('orientationchange',function(){setTimeout(f,200)});})();
+</script>
+<style>
+html{-webkit-text-size-adjust:100%;text-size-adjust:100%}
+html,body{margin:0;position:fixed;inset:0;height:var(--app-h,auto);width:100%;overflow:hidden;overscroll-behavior:none;background:#000;color:#fff;font-family:-apple-system,"SF Pro Text",system-ui,sans-serif}
+@media (prefers-color-scheme: light){html,body{background:#F2F2F7;color:#000}}
+assistente-panel{display:block;position:fixed;top:0;right:0;bottom:0;left:0;width:100%;height:var(--app-h,auto);min-height:-webkit-fill-available}
+#login{position:fixed;inset:0;display:none;align-items:center;justify-content:center;padding:24px;background:inherit;z-index:10}
+#login div{width:100%;max-width:360px;display:flex;flex-direction:column;gap:12px}
+#login h1{margin:0 0 4px;font-size:28px}
+#login p{margin:0;font-size:15px;line-height:22px;opacity:.75}
+#login button{min-height:48px;border:none;border-radius:12px;font-size:16px;font-weight:600;background:#0F6E64;color:#fff}
+#err{color:#FF8A7D;font-size:14px;min-height:18px}
+#url{display:none;min-height:48px;box-sizing:border-box;width:100%;padding:0 14px;border-radius:12px;border:1px solid rgba(127,127,127,.4);background:transparent;color:inherit;font-size:16px}
+</style>
+</head>
+<body>
+<div id="login">
+  <div>
+    <h1>Lio</h1>
+    <p>Entra una volta con il tuo account di Home Assistant: poi l'app ricorda l'accesso.</p>
+    <input id="url" type="url" inputmode="url" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="Indirizzo di Home Assistant (https://…)" aria-label="Indirizzo di Home Assistant">
+    <div id="err" role="alert"></div>
+    <button id="entra" type="button">Entra</button>
+  </div>
+</div>
+<script type="module">
+import("./lio_main.js?v=" + Math.floor(Date.now() / 60000) + "h");
+</script>
+</body>
+</html>

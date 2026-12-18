@@ -1,5 +1,6 @@
 """Copie di sicurezza locali (con rotazione) e invio a MEGA tramite rclone, se e' installato e configurato.
 Nessun segreto nella copia: i token di accesso (Outlook ecc.) non vengono inclusi."""
+import json
 import os
 import re
 import shutil
@@ -64,7 +65,7 @@ def crea(data_dir, oggi, cartella=None):
     tmpdir = tempfile.mkdtemp(prefix='bk_', dir=data_dir)
     try:
         copia = os.path.join(tmpdir, 'assistente.db')
-        a = sqlite3.connect(src)
+        a = sqlite3.connect(src, timeout=10)
         b = sqlite3.connect(copia)
         try:
             a.backup(b)
@@ -149,6 +150,38 @@ def invia_archivio(data_dir):
         return 0
     _rclone(data_dir, ['copy', base, 'mega:' + REMOTO_ARCHIVIO])
     return sum(len(f) for _r, _d, f in os.walk(base))
+
+
+def elenca_remoto(data_dir, remoto):
+    """Nomi dei file gia' presenti in una cartella di MEGA (vuoto se la cartella non esiste ancora)."""
+    try:
+        out = _rclone(data_dir, ['lsf', '--files-only', 'mega:' + remoto], timeout=120)
+    except RuntimeError as e:
+        if 'codice 3' in str(e) or 'not found' in str(e).lower():
+            return set()
+        raise
+    return {r.strip() for r in out.splitlines() if r.strip()}
+
+
+def albero_remoto(data_dir, radice='MEGA Docs', profondita=3):
+    """Solo lettura: percorsi (completi, da radice) delle cartelle di MEGA fino alla profondita' indicata."""
+    out = _rclone(data_dir, ['lsjson', '--dirs-only', '-R', '--max-depth', str(int(profondita)), 'mega:' + radice], timeout=90)
+    res = []
+    for r in json.loads(out or '[]'):
+        if r.get('IsDir', True) and r.get('Path'):
+            res.append(radice + '/' + r['Path'].strip('/'))
+    return sorted(set(res))
+
+
+def figli_remoto(data_dir, remoto):
+    """Solo lettura: nomi delle sottocartelle dirette di una cartella di MEGA."""
+    out = _rclone(data_dir, ['lsjson', '--dirs-only', 'mega:' + remoto], timeout=45)
+    return sorted({r['Name'] for r in json.loads(out or '[]') if r.get('Name') and r.get('IsDir', True)})
+
+
+def copia_file(data_dir, locale, remoto):
+    """Carica UN file su MEGA con copyto (mai sync/delete); se esiste gia' non lo tocca."""
+    _rclone(data_dir, ['copyto', locale, 'mega:' + remoto, '--ignore-existing'], timeout=600)
 
 
 def stato(data_dir):

@@ -2,6 +2,7 @@
 
 Solo libreria standard, nessuna rete. Tutto il calcolo avviene in locale sul Raspberry.
 """
+import os
 import re
 from collections import Counter
 from datetime import date, timedelta
@@ -121,7 +122,7 @@ TIPI = (('luce', r'energia elettrica|\bluce\b|\bkwh\b|\bpod\b'),
 _RE_OGGETTO = re.compile(r'bollett|fattur|avviso di pagamento|nota di addebito|sollecito di pagamento|e-?bill', re.I)
 _RE_PROMO = re.compile(r'offerta|sconto|promo|scopri|risparmia|novit|webinar|sondaggio', re.I)
 
-_N = r'(\d{1,3}(?:\.\d{3})*,\d{1,2}|\d+,\d{1,2}|\d+(?:\.\d{1,2})?)'
+_N = r'(\d+(?:[.,]\d{3})*(?:[.,]\d{1,2})?)'
 _MESI = {'gennaio': 1, 'febbraio': 2, 'marzo': 3, 'aprile': 4, 'maggio': 5, 'giugno': 6, 'luglio': 7, 'agosto': 8,
          'settembre': 9, 'ottobre': 10, 'novembre': 11, 'dicembre': 12,
          'gen': 1, 'feb': 2, 'mar': 3, 'apr': 4, 'mag': 5, 'giu': 6, 'lug': 7, 'ago': 8, 'set': 9, 'sett': 9,
@@ -144,11 +145,25 @@ def parse_data_it(s):
     return None
 
 
+def parse_numero(s):
+    """Numero da testo, in formato italiano o inglese: l'ultimo separatore con 1-2 cifre dopo e' il decimale,
+    con 3 cifre dopo (o ripetuto) e' delle migliaia. '12.50' = 12,5; '1.234' = 1234; '1.234,56' = '1,234.56' = 1234,56."""
+    s = (s or '').strip()
+    if not re.fullmatch(r'\d+(?:[.,]\d+)*', s):
+        raise ValueError(s)
+    seps = [c for c in s if c in '.,']
+    if not seps:
+        return float(s)
+    ultimo = max(s.rfind('.'), s.rfind(','))
+    dopo = s[ultimo + 1:]
+    if len(set(seps)) == 2 or (len(seps) == 1 and len(dopo) in (1, 2)):
+        intero = re.sub(r'[.,]', '', s[:ultimo])
+        return float('%s.%s' % (intero, dopo))
+    return float(re.sub(r'[.,]', '', s))
+
+
 def num_it(s):
-    s = s.strip()
-    if ',' in s:
-        s = s.replace('.', '').replace(',', '.')
-    return float(s)
+    return parse_numero(s)
 
 
 def tipo_bolletta(testo):
@@ -161,11 +176,12 @@ def tipo_bolletta(testo):
 
 def e_bolletta(oggetto, mittente, testo):
     """True se sembra una bolletta o fattura vera (non una promozione)."""
-    if _RE_PROMO.search(oggetto or '') and not _RE_OGGETTO.search(oggetto or ''):
-        return False
+    t = (testo or '').lower()
+    if _RE_PROMO.search(oggetto or ''):
+        # una promo che nomina la bolletta non e' una bolletta, salvo che il testo non chieda davvero un pagamento
+        return bool(re.search(r'(totale|importo) da pagare|importo dovuto|da pagare entro|scadenza (della )?(bolletta|fattura)', t))
     if _RE_OGGETTO.search(oggetto or ''):
         return True
-    t = (testo or '').lower()
     return bool(re.search(r'(totale|importo) da pagare|scadenza (della )?(bolletta|fattura)', t)
                 and tipo_bolletta(oggetto + ' ' + t[:2000]) != 'altro')
 
@@ -179,31 +195,496 @@ def _fornitore(nome, indirizzo):
     return (dom[-2] if len(dom) >= 2 else (dom[0] or 'Fornitore')).capitalize()[:40]
 
 
+_RE_ESCLUDI = re.compile(r'minim|massim|annu[oa]|rata\s+min|\bmax\b|capitale\s+sociale', re.I)
+_MESI_RX = '|'.join(sorted(_MESI, key=len, reverse=True))
+# un numero seguito da un mese e' una data ("10 Dicembre"), e uno seguito da /o - e cifre fa parte di una data (10/12/2026)
+_RE_FINE_DATA = r'(?!\d)(?![/\-]\d)(?!\s*(?:%s)\b)' % _MESI_RX
+_VALUTA = r'(?:€|eur(?:o)?\b)'
+# importo con due decimali: la valuta puo' stare qualche riga sotto (mail con le celle della tabella una per riga)
+_N2 = r'(\d+(?:[.,]\d{3})*[.,]\d{2})(?![\d.,])'
+_RE_IMPORTO_VALUTA = re.compile(
+    _VALUTA + r'[ \t]*' + _N + _RE_FINE_DATA                       # euro 54,49   (stessa riga)
+    + r'|(?<![\d.,])' + _N + r'[ \t]{0,3}' + _VALUTA               # 54,49 euro   (stessa riga)
+    + r'|(?<![\d.,])' + _N2 + r'\s{1,8}' + _VALUTA, re.I)          # 54,49 <a capo> euro
+
+
+def _scegli_importo(t):
+    """Importo dovuto dal testo: prima le etichette 'totale da pagare / importo dovuto / totale bolletta',
+    poi un generico 'importo/totale', poi il primo importo con simbolo; scarta minimi, massimali, totali annui e
+    capitale sociale, e non scambia una data ('10 Dicembre') per una cifra."""
+    for pat in (r'(?:totale (?:bolletta|fattura|documento|da pagare)|importo (?:da pagare|dovuto|totale)|totale complessivo)',
+                r'da pagare(?!\s+entro)', r'(?:importo|totale)'):
+        for m in re.finditer(pat + r'[^\d\n€]{0,40}(?:€|eur(?:o)?)?\s*' + _N + _RE_FINE_DATA, t, re.I):
+            if _RE_ESCLUDI.search(m.group(0)):
+                continue
+            try:
+                return parse_numero(m.group(1))
+            except ValueError:
+                continue
+    for m in _RE_IMPORTO_VALUTA.finditer(t):
+        if _RE_ESCLUDI.search(t[max(0, m.start() - 40):m.start()]):
+            continue
+        try:
+            return parse_numero(m.group(1) or m.group(2) or m.group(3))
+        except ValueError:
+            continue
+    return None
+
+
+# la scadenza: prima "scadenza ... data" sulla stessa riga; poi "QUANDO SCADE" e simili, con l'etichetta sopra e la data
+# qualche riga sotto (mail a tabella). Fra l'etichetta e la data non devono esserci parole che dicono altro
+# (emissione, periodo, lettura, contratto...): non sarebbe la data di pagamento.
+_RE_SCAD_RIGA = re.compile(r'(?:scadenza|scade il|entro il|pagare entro(?: il)?|data di scadenza)([^\d\n]{0,30})' + _DATA, re.I)
+_RE_SCAD_ETICHETTA = re.compile(r'(?:quando\s+scade|scadenza|scade(?:\s+il)?)([\s\S]{0,160}?)' + _DATA, re.I)
+_RE_NON_SCADENZA = re.compile(r'emission|period|lettur|stipul|contratt|attivazion|fattura\s+del|\bdal\b', re.I)
+
+
+def _scadenza_da_testo(t):
+    for rx in (_RE_SCAD_RIGA, _RE_SCAD_ETICHETTA):
+        for m in rx.finditer(t):
+            if _RE_NON_SCADENZA.search(m.group(1)):
+                continue
+            d = parse_data_it(m.group(2))
+            if d:
+                return d
+    return None
+
+
+# Contratto letto dalla bolletta: scadenza delle condizioni economiche, penale, preavviso, prezzo fisso o variabile.
+_RE_CT_FINE = [re.compile(x + _DATA, re.I) for x in (
+    r'(?:scadenz\w*|scad\w*|valid\w*|termine|fino)\s+(?:de[il]l?\s+|delle\s+)?(?:condizioni\s+economiche|offerta|contratto|prezzo|blocco)[^\d\n]{0,50}',
+    r'(?:condizioni\s+economiche|offerta|prezzo\s+(?:fisso|bloccato))[^\n]{0,70}?(?:scadono|scade|valid\w*|in\s+vigore|fino)\s+(?:il\s+|al\s+)?',
+    r'(?:data\s+)?(?:fine|scadenza)\s+(?:offerta|contratto|condizioni\s+economiche)[^\d\n]{0,30}')]
+_RE_CT_FISSO = re.compile(r'prezzo\s+(?:fisso|bloccato|garantito)|blocco\s+(?:del\s+)?prezzo|tariffa\s+fissa|price\s*lock|offerta\s+a\s+prezzo\s+fisso', re.I)
+_RE_CT_VARIABILE = re.compile(r'prezzo\s+variabile|indicizzat\w*|\bPUN\b|\bPSV\b', re.I)
+_RE_CT_NO_PENALE = re.compile(r'oneri\s+di\s+recesso(?:\s+anticipato)?[^\d\n]{0,20}non\s+previst\w*|senza\s+penal\w*|nessuna\s+penal\w*|non\s+(?:sono\s+previste|prevede|\u00e8\s+prevista|e\'\s+prevista)\s+penal\w*', re.I)
+_RE_CT_PENALE = re.compile(r'penale[^\d\n\u20ac]{0,40}(?:\u20ac\s*)?' + _N, re.I)
+_RE_CT_PREAVVISO = re.compile(r'preavviso[^\d\n]{0,30}(\d{1,3})\s*(giorn\w*|mes\w*)', re.I)
+
+
+def estrai_contratto(testo):
+    """Dati del contratto di luce o gas dal testo della bolletta. Ritorna un dict con le sole chiavi trovate
+    (fine, penale, preavviso, bloccato) oppure None se non c'e' niente."""
+    t = testo or ''
+    out = {}
+    for rx in _RE_CT_FINE:
+        for m in rx.finditer(t):
+            d = parse_data_it(m.group(1))
+            if d:
+                out['fine'] = d.isoformat()
+                break
+        if 'fine' in out:
+            break
+    if _RE_CT_FISSO.search(t):
+        out['bloccato'] = True
+    elif _RE_CT_VARIABILE.search(t):
+        out['bloccato'] = False
+    if _RE_CT_NO_PENALE.search(t):
+        out['penale'] = 0.0
+    else:
+        m = _RE_CT_PENALE.search(t)
+        if m:
+            try:
+                v = parse_numero(m.group(1))
+                if 0 <= v <= 5000:
+                    out['penale'] = v
+            except ValueError:
+                pass
+    m = _RE_CT_PREAVVISO.search(t)
+    if m:
+        n = int(m.group(1)) * (30 if m.group(2).lower().startswith('mes') else 1)
+        if 0 < n <= 180:
+            out['preavviso'] = n
+    return out or None
+
+
+_QUADRO = (
+    ('materia', r'spesa\s+per\s+la\s+materia\s+(?:energia|gas(?:\s+naturale)?|prima)'),
+    ('trasporto', r'spesa\s+per\s+(?:il\s+)?trasporto(?:\s+e\s+(?:la\s+)?gestione\s+(?:del\s+)?contatore)?'),
+    ('oneri', r'spesa\s+per\s+(?:gli\s+)?oneri\s+(?:generali\s+)?di\s+sistema'),
+    ('imposte', r'(?:totale\s+)?imposte(?:\s+e\s+iva)?|iva\s+e\s+imposte'),
+)
+_EU = r'€/\S+'
+_RE_VENDITA = r'di\s+cui\s+spesa\s+per\s+(?:la\s+)?vendita(?:\s+di)?\s+(?:energia\s+elettrica|gas(?:\s+naturale)?)'
+_RE_RETE = r'di\s+cui\s+spesa\s+per\s+la\s+rete\s+e\s+gli\s+oneri\s+generali\s+di\s+sistema'
+
+
+def _importi(t, rx):
+    """(totale, [(prezzo, unita, importo)]) delle righe 'di cui ...  prezzo euro/unita importo'."""
+    righe = []
+    for m in re.finditer(rx + r'\s+[\d.,]+\s*(' + _EU + r')\s+' + _N, t, re.I):
+        try:
+            righe.append((None, m.group(1).lower(), parse_numero(m.group(2))))
+        except ValueError:
+            continue
+    return righe
+
+
+def _quadro_scontrino(t):
+    """Scontrino dell'energia (formato ARERA 2025+): vendita, rete e oneri di sistema, accise e IVA, con parte a consumo e parte fissa."""
+    vend, rete = _importi(t, _RE_VENDITA), _importi(t, _RE_RETE)
+    if not vend or not rete:
+        return None
+    m_imp = re.search(r'accise\s+e\s+iva\s+' + _N, t, re.I)
+    m_bol = re.search(r'totale\s+bolletta\s+' + _N, t, re.I)
+    m_pag = re.search(r'totale\s+da\s+pagare\s+' + _N, t, re.I)
+    if not (m_imp and (m_bol or m_pag)):
+        return None
+    try:
+        imposte = parse_numero(m_imp.group(1))
+        tot_bol = parse_numero(m_bol.group(1)) if m_bol else None
+        tot_pag = parse_numero(m_pag.group(1)) if m_pag else tot_bol
+    except ValueError:
+        return None
+    var = lambda righe: [r for r in righe if 'kwh' in r[1] or 'smc' in r[1] or r[1].endswith('mc')]
+    fis = lambda righe: [r for r in righe if r not in var(righe)]
+    materia, sistema = sum(r[2] for r in vend), sum(r[2] for r in rete)
+    if tot_bol is not None and abs(materia + sistema + imposte - tot_bol) > 1.0:
+        return None  # somma incoerente: meglio niente che numeri falsi
+    q = {'materia': round(materia, 2), 'sistema': round(sistema, 2), 'imposte': round(imposte, 2), 'totale': tot_pag}
+    q['altri'] = round(max(0.0, tot_pag - materia - sistema - imposte), 2)
+    mk = re.search(r'quota\s+per\s+consumi\s+' + _N + r'\s*(kwh|smc|mc)', t, re.I)
+    mm = re.search(r'quota\s+fissa\s+(\d{1,2})\s+mesi', t, re.I)
+    if mk and mm:
+        try:
+            kwh, mesi = float(mk.group(1).replace('.', '').replace(',', '.')), int(mm.group(1))  # '441,000 kWh' = 441 (decimali all'italiana)
+            m_iva = re.search(r'totale\s+iva\s+' + _N, t, re.I)
+            m_aliq = re.search(r'iva\s+(\d{1,2})\s*%', t, re.I)
+            iva = parse_numero(m_iva.group(1)) if m_iva else None
+            if kwh > 0 and mesi > 0:
+                q['dettaglio'] = {'kwh': kwh, 'mesi': mesi,
+                                  'materia_cons': round(sum(r[2] for r in var(vend)), 2), 'materia_fissa': round(sum(r[2] for r in fis(vend)), 2),
+                                  'sistema_cons': round(sum(r[2] for r in var(rete)), 2), 'sistema_fissa': round(sum(r[2] for r in fis(rete)), 2),
+                                  'accise': round(max(0.0, imposte - iva), 2) if iva is not None else 0.0,
+                                  'aliquota': int(m_aliq.group(1)) / 100.0 if m_aliq else IVA_DOMESTICA,
+                                  'canone_tv': bool(re.search(r'canone\s+di\s+abbonamento\s+alla\s+televisione', t, re.I))}
+        except ValueError:
+            pass
+    return q
+
+
+def estrai_quadro(testo):
+    """Voci della bolletta: materia prima, costi di sistema (rete, trasporto, oneri), imposte e IVA, altri costi, totale.
+    Ritorna un dict o None se non riesco a leggerle in modo coerente."""
+    t = testo or ''
+    q = _quadro_scontrino(t)
+    if q:
+        return q
+    out = {}
+    for chiave, rx in _QUADRO:
+        valori = []
+        for m in re.finditer('(?:' + rx + r')[^\d\n]{0,80}' + _N, t, re.I):
+            try:
+                v = parse_numero(m.group(1))
+            except ValueError:
+                continue
+            if 0 < v < 20000:
+                valori.append(v)
+        if valori:
+            out[chiave] = max(valori)  # il totale della voce e' piu' grande delle sue righe di dettaglio
+    tot = _scegli_importo(t)
+    if tot is not None and 0 < tot < 20000:
+        out['totale'] = tot
+    if 'materia' not in out or 'totale' not in out:
+        return None
+    sistema = out.get('trasporto', 0) + out.get('oneri', 0)
+    voci = out['materia'] + sistema + out.get('imposte', 0)
+    if voci > out['totale'] * 1.02:
+        return None
+    return {'materia': out['materia'], 'sistema': round(sistema, 2), 'imposte': out.get('imposte', 0.0),
+            'altri': round(max(0.0, out['totale'] - voci), 2), 'totale': out['totale']}
+
+
+def estrai_conto(oggetto, testo=''):
+    """Numero del conto contrattuale (o il POD/PDR): distingue due contratti dello stesso fornitore."""
+    for t in (oggetto or '', testo or ''):
+        m = re.search(r'conto\s+contrattuale\D{0,6}(\d{5,})', t, re.I)
+        if m:
+            return m.group(1)
+    m = re.search(r'\b(?:POD|PDR)\W{0,6}([A-Z0-9]{10,})', testo or '')
+    return m.group(1) if m else None
+
+
+# Venditori le cui offerte valgono solo in certe province: (host del venditore) -> sigle ammesse.
+# Il Portale Offerte non indica l'area, quindi senza questo elenco si proporrebbero offerte che non si possono attivare.
+VENDITORI_LOCALI = {'cvaenergie.it': {'AO'}}
+
+
+def estrai_provincia(testo):
+    """Sigla della provincia dell'indirizzo di fornitura in bolletta ('... 20162 MILANO - MI' -> 'MI')."""
+    m = re.search(r'indirizzo\s+di\s+fornitura\s*:(.{0,160}?)\b\d{5}\s+[^-\n]{2,40}?\s*-\s*([A-Z]{2})\b', testo or '', re.I | re.S)
+    return m.group(2).upper() if m else None
+
+
+_REGIONI = {'abruzzo': {'AQ', 'CH', 'PE', 'TE'}, 'basilicata': {'MT', 'PZ'}, 'calabria': {'CZ', 'CS', 'KR', 'RC', 'VV'},
+            'campania': {'AV', 'BN', 'CE', 'NA', 'SA'}, 'emilia': {'BO', 'FE', 'FC', 'MO', 'PR', 'PC', 'RA', 'RE', 'RN'},
+            'friuli': {'GO', 'PN', 'TS', 'UD'}, 'lazio': {'FR', 'LT', 'RI', 'RM', 'VT'},
+            'liguria': {'GE', 'IM', 'SP', 'SV'}, 'lombardia': {'BG', 'BS', 'CO', 'CR', 'LC', 'LO', 'MN', 'MI', 'MB', 'PV', 'SO', 'VA'},
+            'marche': {'AN', 'AP', 'FM', 'MC', 'PU'}, 'molise': {'CB', 'IS'}, 'piemonte': {'AL', 'AT', 'BI', 'CN', 'NO', 'TO', 'VB', 'VC'},
+            'puglia': {'BA', 'BT', 'BR', 'FG', 'LE', 'TA'}, 'sardegna': {'CA', 'NU', 'OR', 'SS', 'SU'},
+            'sicilia': {'AG', 'CL', 'CT', 'EN', 'ME', 'PA', 'RG', 'SR', 'TP'}, 'toscana': {'AR', 'FI', 'GR', 'LI', 'LU', 'MS', 'PI', 'PT', 'PO', 'SI'},
+            'trentino': {'TN', 'BZ'}, 'alto adige': {'BZ'}, 'umbria': {'PG', 'TR'}, "valle d'aosta": {'AO'}, 'veneto': {'BL', 'PD', 'RO', 'TV', 'VE', 'VR', 'VI'}}
+_VOCI_ZONA = re.compile(r"\b(region[ei]|provinc\w+|comun[ei]|zona|zone|aree?|territori\w*|rete di distribuzione|residenti? (?:in|nel|nella|a)|ubicat\w+)\b")
+
+
+def condizioni_non_valide_qui(lim, provincia):
+    """True se una condizione limitante parla di una zona (regione, provincia, comune, area) e non e' la tua.
+    Senza nomi di regione riconoscibili ma con un riferimento al territorio: escludo (non posso dimostrare che valga da te)."""
+    prov = (provincia or '').upper()
+    for testo in lim or []:
+        t = testo.lower().replace('\u2019', "'")
+        citate = [r for r in _REGIONI if re.search(r'\b' + r + r'\b', t)]
+        if citate:
+            if not any(prov in _REGIONI[r] for r in citate):
+                return True
+        elif _VOCI_ZONA.search(t):
+            return True
+    return False
+
+
+# Zone nel nome dell'offerta ("... Alto Adige"): valgono solo in quelle province.
+NOMI_LOCALI = ((re.compile(r"alto\s+adige|s[uü]dtirol"), {'BZ'}), (re.compile(r"valle\s+d.aosta"), {'AO'}))
+
+
+def offerta_non_valida_qui(o, provincia):
+    """True se l'offerta e' di un venditore che opera solo altrove o porta nel nome una zona che non e' la tua."""
+    prov = (provincia or '').upper()
+    host = (o.get('venditore') or '').lower().replace('www.', '')
+    ammesse = VENDITORI_LOCALI.get(host)
+    if ammesse and prov not in ammesse:
+        return True
+    nome = (o.get('nome') or '').lower()
+    if any(rx.search(nome) and prov not in prov_ok for rx, prov_ok in NOMI_LOCALI):
+        return True
+    return condizioni_non_valide_qui(o.get('lim'), provincia)
+
+
+_NUM_MESE = {k: v for k, v in _MESI.items() if len(k) == 3}
+
+
+def estrai_consumi(testo):
+    """Consumo annuo e consumi mensili dal riquadro 'Dettaglio dei consumi degli ultimi N mesi' della bolletta.
+    Ritorna {'annuo', 'fino_al', 'unita', 'mesi': [['YYYY-MM', valore], ...]} oppure None."""
+    t = testo or ''
+    out = {}
+    m = re.search(r'consumo\s+annuo[^\d\n]{0,30}' + _N + r'(?:\s*(?:kwh|smc|mc))?(?:\s+fino\s+al\s+' + _DATA + ')?', t, re.I)
+    if m:
+        try:
+            out['annuo'] = parse_numero(m.group(1))
+            d = parse_data_it(m.group(2)) if m.group(2) else None
+            out['fino_al'] = d.isoformat() if d else None
+        except ValueError:
+            pass
+    h = re.search(r'consumi\s*degli\s*ultimi\s*(\d{1,2})\s*mesi\s*\(\s*(kwh|smc|mc)\s*\)', t, re.I)
+    if h:
+        out['unita'] = h.group(2).lower()
+        coda = t[h.end():h.end() + 1500]
+        num = r'\d{1,3}(?:\.\d{3})*'
+        lab = r'(?:[a-z]{3,4}-\d{2}(?:\s+|$))+'
+        mm = re.search(r'((?:' + num + r'\s+){3,})(' + lab + ')', coda, re.I)
+        valori = labels = None
+        if mm:
+            valori, labels = re.findall(num, mm.group(1)), re.findall(r'([a-z]{3,4})-(\d{2})', mm.group(2), re.I)
+        else:
+            mm = re.search(r'(' + lab + r')((?:' + num + r'(?:\s+|$)){3,})', coda, re.I)
+            if mm:
+                labels, valori = re.findall(r'([a-z]{3,4})-(\d{2})', mm.group(1), re.I), re.findall(num, mm.group(2))
+        if not (valori and labels):  # numeri ed etichette alternati (dipende dall'estrattore del PDF): 'set-25 12' oppure '12 set-25'
+            lab1 = r'[a-z]{3,4}-\d{2}'
+            cand = []
+            for rx, ordine in ((r'((?:' + lab1 + r'\s+' + num + r'(?:\s+|$)){4,})', 'le'), (r'((?:' + num + r'\s+' + lab1 + r'(?:\s+|$)){4,})', 'el')):
+                mm = re.search(rx, coda, re.I)
+                if mm:
+                    cand.append((mm.start(), ordine, mm))
+            if cand:
+                _, ordine, mm = min(cand, key=lambda c: c[0])  # vale la sequenza che comincia per prima
+                coppie = re.findall(r'(' + lab1 + r')\s+(' + num + r')' if ordine == 'le' else r'(' + num + r')\s+(' + lab1 + r')', mm.group(1), re.I)
+                labels = [tuple(c[0].split('-')) if ordine == 'le' else tuple(c[1].split('-')) for c in coppie]
+                valori = [c[1] if ordine == 'le' else c[0] for c in coppie]
+        if valori and labels:
+            try:
+                valori = [parse_numero(v) for v in valori][-int(h.group(1)):]
+                mese, anno = _NUM_MESE.get(labels[-1][0][:3].lower()), 2000 + int(labels[-1][1])
+                serie = []
+                for v in reversed(valori):  # l'ultima etichetta e' sempre l'ultimo mese: risalgo da li
+                    if not mese:
+                        raise ValueError
+                    serie.append(['%04d-%02d' % (anno, mese), v])
+                    mese -= 1
+                    if mese == 0:
+                        mese, anno = 12, anno - 1
+                out['mesi'] = list(reversed(serie))
+            except ValueError:
+                pass
+    return out or None
+
+
+def _adatta_gauss(pts):
+    """Curva a campana sui mesi dell'anno (mese 0-11, consumo): picco in estate (centro tra giugno e agosto) piu' una base minima.
+    Ritorna (centro, larghezza, ampiezza, base) con il minor errore quadratico."""
+    import math
+    n = len(pts)
+    sy = sum(v for _, v in pts)
+    best = None
+    for mu10 in range(50, 76):  # il picco e' sempre in estate: il centro della campana cade tra giugno (5,0) e agosto (7,5)
+        mu = mu10 / 10.0
+        for s10 in range(8, 61):
+            sig = s10 / 10.0
+            g = [math.exp(-0.5 * (min(abs(m - mu), 12 - abs(m - mu)) / sig) ** 2) for m, _ in pts]
+            sg, sgg = sum(g), sum(x * x for x in g)
+            sgy = sum(x * v for x, (_, v) in zip(g, pts))
+            den = n * sgg - sg * sg
+            if den <= 1e-9:
+                continue
+            A = (n * sgy - sg * sy) / den
+            B = (sy - A * sg) / n
+            if A < 0:
+                A, B = 0.0, sy / n
+            if B < 0:
+                B, A = 0.0, (sgy / sgg if sgg else 0.0)
+            sse = sum((B + A * x - v) ** 2 for x, (_, v) in zip(g, pts))
+            if best is None or sse < best[0]:
+                best = (sse, mu, sig, A, B)
+    return best[1:]
+
+
+def curva_gauss(par, mese):
+    """Valore della curva a campana per un mese (0-11)."""
+    import math
+    mu, sig, A, B = par
+    d = min(abs(mese - mu), 12 - abs(mese - mu))
+    return max(0.0, B + A * math.exp(-0.5 * (d / sig) ** 2))
+
+
+def stima_consumo_annuo(mesi, minimo=9):
+    """Consumo dei 12 mesi piu' recenti. Con almeno 12 mesi di fornitura e' la somma dei letti; con 9-11 mesi i mesi mancanti
+    li stimo adattando una curva a campana (gaussiana con il picco in estate e una base minima) ai consumi reali.
+    mesi: [['YYYY-MM', kwh]] in ordine. Ritorna {'annuo','reali','stimati','mesi_stimati','metodo','finestra','curva'} o None.
+    finestra: i 12 mesi, ciascuno {mese, kwh, reale, curva}; curva: {centro, larghezza}."""
+    serie = [(k, float(v)) for k, v in (mesi or [])]
+    while serie and not serie[0][1]:  # prima dell'inizio della fornitura i consumi sono zero: non sono dati
+        serie.pop(0)
+    if len(serie) < minimo:
+        return None
+    ult = serie[-12:]
+    par = _adatta_gauss([(int(k[5:7]) - 1, v) for k, v in ult])
+    y, m = int(ult[-1][0][:4]), int(ult[-1][0][5:7])
+    reali = dict(ult)
+    finestra = []
+    for _ in range(12):  # i 12 mesi che finiscono all'ultimo mese letto
+        k = '%04d-%02d' % (y, m)
+        c = round(curva_gauss(par, m - 1), 1)
+        if k in reali:
+            finestra.append({'mese': k, 'kwh': reali[k], 'reale': True, 'curva': c})
+        else:
+            finestra.append({'mese': k, 'kwh': c, 'reale': False, 'curva': c})
+        m -= 1
+        if m == 0:
+            m, y = 12, y - 1
+    finestra.reverse()
+    stim = [[f['mese'], f['kwh']] for f in finestra if not f['reale']]
+    return {'annuo': round(sum(f['kwh'] for f in finestra), 1), 'reali': len(ult), 'stimati': len(stim), 'mesi_stimati': stim,
+            'metodo': 'letti' if not stim else 'gaussiana', 'finestra': finestra,
+            'curva': {'centro': round(par[0], 1), 'larghezza': round(par[1], 1)}}
+
+
+def costo_mese(quadro, kwh, mese):
+    """Spesa di un mese con il contratto della bolletta: parte a consumo + quota fissa, IVA e accise; il canone TV (9 euro da gennaio a ottobre)."""
+    d = (quadro or {}).get('dettaglio')
+    if not d:
+        return None
+    materia = kwh * d['materia_cons'] / d['kwh'] + d['materia_fissa'] / d['mesi']
+    sistema = kwh * d['sistema_cons'] / d['kwh'] + d['sistema_fissa'] / d['mesi']
+    accise = kwh * d['accise'] / d['kwh']
+    tot = materia + sistema + accise + d['aliquota'] * (materia + sistema + accise)
+    if d.get('canone_tv') and 1 <= mese <= 10:
+        tot += 9.0
+    return round(tot, 2)
+
+
+ETICHETTE_VOCI = (('materia', 'Materia prima'), ('sistema', 'Costi di sistema'), ('imposte', 'Imposte e IVA'), ('altri', 'Altri costi'))
+IVA_DOMESTICA = 0.10
+QUOTA_MATERIA_STIMA = {'luce': 0.45, 'gas': 0.50}
+
+
+def voci_annue(quadro, consumo_annuo, attuale_annuo=None, tipo='luce'):
+    """Quanto spendi in un anno per ciascuna voce. Con lo scontrino della bolletta separo parte a consumo e parte fissa;
+    altrimenti riporto le voci della bolletta in proporzione al totale annuo. Ritorna (voci, stimato)."""
+    d = (quadro or {}).get('dettaglio')
+    if d:
+        C = consumo_annuo
+        materia = C * d['materia_cons'] / d['kwh'] + 12 * d['materia_fissa'] / d['mesi']
+        sistema = C * d['sistema_cons'] / d['kwh'] + 12 * d['sistema_fissa'] / d['mesi']
+        accise = C * d['accise'] / d['kwh']
+        imposte = accise + d['aliquota'] * (materia + sistema + accise)
+        altri = 90.0 if d.get('canone_tv') else quadro['altri'] * 12 / d['mesi']
+        return {'materia': round(materia, 2), 'sistema': round(sistema, 2), 'imposte': round(imposte, 2), 'altri': round(altri, 2),
+                'aliquota': d['aliquota']}, False
+    if quadro and attuale_annuo:
+        k = attuale_annuo / quadro['totale']
+        return {c: round(quadro.get(c, 0.0) * k, 2) for c, _ in ETICHETTE_VOCI}, False
+    if attuale_annuo:
+        m = attuale_annuo * QUOTA_MATERIA_STIMA.get(tipo, 0.45)
+        return {'materia': round(m, 2), 'sistema': 0.0, 'imposte': 0.0, 'altri': round(attuale_annuo - m, 2)}, True
+    return None, True
+
+
+def confronta_voci(cur, stimato, consumo_annuo, offerte, tipo, contratto, oggi, soglia, n=4, provincia=None):
+    """Confronto voce per voce con le offerte del mercato. Solo la materia prima cambia col fornitore: i costi di sistema
+    e gli altri costi sono regolati e restano uguali; le imposte seguono l'IVA sulla differenza. cur: voci_annue."""
+    if not cur or not consumo_annuo:
+        return None
+    iva = cur.get('aliquota', IVA_DOMESTICA)
+    cur = {c: cur[c] for c, _ in ETICHETTE_VOCI}
+    tot_cur = round(sum(cur.values()), 2)
+    out = []
+    visti = set()
+    for o in offerte:
+        try:
+            if o.get('fine') and o['fine'] < oggi.isoformat():
+                continue
+            if offerta_non_valida_qui(o, provincia):
+                continue  # venditore locale: non attivabile dalla tua zona
+            if (o.get('cmin') and consumo_annuo < o['cmin']) or (o.get('cmax') and consumo_annuo > o['cmax']):
+                continue  # l'offerta vale solo per una fascia di consumo che non e' la tua
+            materia = consumo_annuo * float(o['prezzo']) + float(o.get('quota_anno') or 0)
+        except (KeyError, TypeError, ValueError):
+            continue
+        nuova = dict(cur)
+        nuova['materia'] = round(materia, 2)
+        nuova['imposte'] = round(cur['imposte'] + iva * (materia - cur['materia']), 2)
+        tot_new = round(sum(nuova.values()), 2)
+        out.append((tot_cur - tot_new, o, nuova, tot_new))
+    out.sort(key=lambda x: -x[0])
+    offerte_ok = []
+    for ris, o, nuova, tot_new in out:
+        chiave = o.get('venditore') or o.get('nome')
+        if chiave in visti:
+            continue
+        visti.add(chiave)
+        righe = [{'voce': et, 'attuale': cur[c], 'nuova': nuova[c], 'diff': round(nuova[c] - cur[c], 2)}
+                 for c, et in ETICHETTE_VOCI if cur[c] or nuova[c]]
+        esito = {'risparmio_annuo': round(ris, 2)}
+        offerte_ok.append({'nome': o.get('nome'), 'venditore': o.get('venditore'), 'url': o.get('url'),
+                           'fine': o.get('fine'), 'durata': o.get('durata'), 'prezzo': o.get('prezzo'),
+                           'quota_anno': o.get('quota_anno'), 'righe': righe, 'totale_nuovo': tot_new,
+                           'risparmio_annuo': esito['risparmio_annuo'],
+                           'quando': quando_conviene(esito, contratto, oggi, soglia)})
+        if len(offerte_ok) >= n:
+            break
+    return {'tipo': tipo, 'attuale_annuo': tot_cur, 'consumo_annuo': round(consumo_annuo, 1), 'stimato': stimato,
+            'voci_attuali': [{'voce': et, 'importo': cur[c]} for c, et in ETICHETTE_VOCI if cur[c]],
+            'offerte': offerte_ok, 'valutate': len(out)}
+
+
 def estrai_bolletta(oggetto, mittente_nome, mittente_addr, testo):
     """Dati di una bolletta dal testo (mail + allegati). Ritorna None se non c'e' ne' importo ne' scadenza."""
     full = '%s\n%s' % (oggetto or '', testo or '')
     t = full
-    importo = None
-    m = re.search(r'(?:totale (?:bolletta|fattura|documento|da pagare)|importo (?:da pagare|dovuto|totale)|da pagare|'
-                  r'totale complessivo|importo)[^\d\n€]{0,40}(?:€|eur(?:o)?)?\s*' + _N, t, re.I)
-    if m:
-        try:
-            importo = num_it(m.group(1))
-        except ValueError:
-            importo = None
-    if importo is None:
-        m = re.search(r'(?:€|eur(?:o)?)\s*' + _N + r'|' + _N + r'\s*(?:€|eur\b)', t, re.I)
-        if m:
-            try:
-                importo = num_it(m.group(1) or m.group(2))
-            except ValueError:
-                pass
+    importo = _scegli_importo(t)
     if importo is not None and not (0 < importo < 20000):
         importo = None
-    scad = None
-    m = re.search(r'(?:scadenza|scade il|entro il|pagare entro(?: il)?|data di scadenza)[^\d\n]{0,30}' + _DATA, t, re.I)
-    if m:
-        scad = parse_data_it(m.group(1))
+    scad = _scadenza_da_testo(t)
     dal = al = None
     m = re.search(r'(?:periodo|competenza|fatturazione)[^\d\n]{0,40}' + _DATA + r'[^\d\n]{1,20}' + _DATA, t, re.I)
     if m:
@@ -466,6 +947,18 @@ def nome_file_archivio(tipo, fornitore, ricevuta, nome):
     d = (ricevuta or '')[:7]
     mese = d if re.match(r'^\d{4}-\d{2}$', d) else 'senza_data'
     return '%s/%s_%s_%s' % (pulito(tipo, 20), mese, pulito(fornitore, 24), pulito(nome, 60))
+
+
+def nome_libero(nome, presenti):
+    """Nome che non sovrascrive niente: se esiste gia' aggiunge _2, _3... prima dell'estensione."""
+    presenti = set(presenti)
+    if nome not in presenti:
+        return nome
+    radice, ext = os.path.splitext(nome)
+    n = 2
+    while '%s_%d%s' % (radice, n, ext) in presenti:
+        n += 1
+    return '%s_%d%s' % (radice, n, ext)
 
 
 # ------------------------------------------------------------------ tipo di risposta

@@ -23,5 +23,5 @@ class EventBus:
                 f(**dati)
                 ok += 1
             except Exception as e:  # un iscritto rotto non blocca gli altri
-                self._log('bus %s: %s' % (evento, type(e).__name__))
+                self._log('bus %s: %s %s' % (evento, type(e).__name__, str(e)[:100]))
         return ok

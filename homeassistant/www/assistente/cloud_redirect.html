@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="it"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer"><title>Lio - collegamento cloud</title>
+<style>
+:root{color-scheme:light dark}
+body{font:17px/1.4 -apple-system,system-ui,sans-serif;margin:0;padding:24px;background:Canvas;color:CanvasText;max-width:520px;margin-inline:auto}
+h1{font-size:20px}
+code{display:block;word-break:break-all;padding:12px;border:1px solid GrayText;border-radius:10px;margin:12px 0;user-select:all}
+button{min-height:44px;font:inherit;padding:0 16px;border-radius:10px}
+.s{color:GrayText;font-size:14px}
+</style></head><body>
+<h1 id="t">Collegamento in corso</h1>
+<p id="m">Un attimo…</p>
+<code id="c" hidden></code>
+<button id="b" hidden>Copia il codice</button>
+<p class="s" id="n"></p>
+<script>
+(function () {
+  var q = new URLSearchParams(location.search), code = q.get("code") || "", state = q.get("state") || "", err = q.get("error") || "";
+  var $ = function (i) { return document.getElementById(i); };
+  try { history.replaceState(null, "", location.pathname); } catch (e) {}
+  if (err || !code) {
+    $("t").textContent = "Collegamento non riuscito";
+    $("m").textContent = err === "access_denied" ? "Hai negato il permesso: nessun problema, puoi riprovare quando vuoi." : "Il provider non ha dato nessun codice. Chiudi questa finestra e riprova.";
+    return;
+  }
+  var passato = false;
+  try { if (window.opener) { window.opener.postMessage({ lioCloud: { code: code, state: state } }, location.origin); passato = true; } } catch (e) {}
+  $("t").textContent = passato ? "Quasi fatto" : "Copia il codice";
+  $("m").textContent = passato ? "Torno a Lio. Se non succede niente, copia questo codice e incollalo in Lio." : "Copia questo codice e incollalo in Lio, nel foglio Cloud.";
+  $("c").textContent = code; $("c").hidden = false; $("b").hidden = false;
+  $("n").textContent = "Il codice vale una volta sola e da solo non serve a nessuno. Poi puoi chiudere questa finestra.";
+  $("b").onclick = function () { try { navigator.clipboard.writeText(code).then(function () { $("b").textContent = "Copiato"; }); } catch (e) { var r = document.createRange(); r.selectNodeContents($("c")); getSelection().removeAllRanges(); getSelection().addRange(r); } };
+})();
+</script></body></html>
