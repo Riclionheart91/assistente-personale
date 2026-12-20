@@ -26,6 +26,7 @@ KV_LIV, KV_REG = 'permessi_livelli', 'permessi_registro'
 MAX_REG = 300
 
 _PREFISSI = (
+    ('contratto_', 'archivio'),     # prima di 'contratt' (offerte luce/gas): l'analisi dei contratti legge i documenti dell'utente
     ('mcp', 'mcp'),
     ('acquist', 'acquisti'), ('pagine_', 'condivisione'),
     ('osserva', 'esterne'),

@@ -12,7 +12,10 @@ const ESP = await import("./lio_extra_esporta.js" + (new URL(import.meta.url).se
 /* Browser integrato: modulo a parte (se manca, il resto funziona lo stesso) */
 const BRW = await import("./lio_extra_browser.js" + (new URL(import.meta.url).search || "")).catch(() => null);
 
-export const CSS = (ACQ ? ACQ.CSS : "") + (OSV ? OSV.CSS : "") + (ESP ? ESP.CSS : "") + (BRW ? BRW.CSS : "") + `
+/* Contratti: modulo a parte, con il pulsante «Analizza contratto» sotto la Libreria */
+const CTR = await import("./lio_extra_contratti.js" + (new URL(import.meta.url).search || "")).catch(() => null);
+
+export const CSS = (ACQ ? ACQ.CSS : "") + (OSV ? OSV.CSS : "") + (ESP ? ESP.CSS : "") + (BRW ? BRW.CSS : "") + (CTR ? CTR.CSS : "") + `
 .ag-sec{display:flex;flex-direction:column;gap:8px;margin:0 0 20px}
 .ag-lista{border-radius:22px;background:var(--card);overflow:hidden;overflow:clip;isolation:isolate}
 .ag-card{display:flex;flex-direction:column;gap:8px;padding:12px 16px;background:var(--card);border-bottom:1px solid var(--sep)}
@@ -115,6 +118,7 @@ export function montaAssistente(p, h, box, opz) {
   const libreria = h("div", { class: "ag-sec" });
   radice.appendChild(ricercaLib); radice.appendChild(libreria);
   if (ESP) ESP.montaPodcast(p, h, radice);
+  if (CTR) { try { CTR.montaContratti(p, h, radice, { dire }); } catch (e) { /* senza contratti il resto funziona */ } }
   box.appendChild(radice);
   let tipo = "ricerca", stato = null, lavori = [], fonti = new Set(), dataset = "soldi", vivo = true;
 
