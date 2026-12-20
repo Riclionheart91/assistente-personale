@@ -16,17 +16,17 @@ from datetime import datetime
 LIVELLI = ('nessuno', 'lettura', 'lettura_proposta', 'scrittura_conferma')
 NOMI_LIVELLO = {'nessuno': 'Nessun accesso', 'lettura': 'Solo lettura', 'lettura_proposta': 'Lettura e proposta',
                 'scrittura_conferma': 'Lettura e scrittura con conferma'}
-CONNESSIONI = ('posta', 'cloud', 'calendario', 'casa', 'soldi', 'archivio', 'esterne', 'acquisti')
+CONNESSIONI = ('posta', 'cloud', 'calendario', 'casa', 'soldi', 'archivio', 'esterne', 'acquisti', 'condivisione')
 NOMI_CONN = {'posta': 'Posta e pratiche', 'cloud': 'Cloud (Drive, OneDrive, Mega)', 'calendario': 'Calendario e promemoria',
-             'casa': 'Casa', 'soldi': 'Soldi', 'archivio': 'Archivio in rete', 'esterne': 'Internet e AI esterne', 'acquisti': 'Acquisti e ricerche prodotti'}
+             'casa': 'Casa', 'soldi': 'Soldi', 'archivio': 'Archivio in rete', 'esterne': 'Internet e AI esterne', 'acquisti': 'Acquisti e ricerche prodotti', 'condivisione': 'Pagine condivise'}
 PREDEFINITI = {'posta': 'lettura_proposta', 'cloud': 'lettura_proposta', 'calendario': 'lettura_proposta', 'casa': 'lettura_proposta',
-               'soldi': 'lettura_proposta', 'archivio': 'lettura_proposta', 'esterne': 'lettura', 'acquisti': 'lettura_proposta'}
+               'soldi': 'lettura_proposta', 'archivio': 'lettura_proposta', 'esterne': 'lettura', 'acquisti': 'lettura_proposta', 'condivisione': 'lettura_proposta'}
 RICHIESTO = {'lettura': 1, 'proposta': 2, 'scrittura': 3}
 KV_LIV, KV_REG = 'permessi_livelli', 'permessi_registro'
 MAX_REG = 300
 
 _PREFISSI = (
-    ('acquist', 'acquisti'),
+    ('acquist', 'acquisti'), ('pagine_', 'condivisione'),
     ('osserva', 'esterne'),
     ('archivio_smb', 'archivio'), ('cloud_', 'cloud'), ('mega_', 'cloud'), ('documento_carica_mega', 'cloud'), ('backup_ora', 'cloud'),
     ('casa_', 'casa'), ('lio_casa', 'casa'), ('casa', 'casa'),

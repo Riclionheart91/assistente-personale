@@ -309,13 +309,21 @@ export function montaAssistente(p, h, box, opz) {
             setTimeout(() => URL.revokeObjectURL(url), 2000);
           } catch (e) { dire(e.message); }
         });
+        const pag = h("button", { class: "btn plain" }, "Pagina con link");
+        pag.addEventListener("click", async () => {
+          try {
+            const M = await import("./lio_extra_pagine.js" + (new URL(import.meta.url).search || ""));
+            if (M.CSS && !p._cssPagine) { p._cssPagine = true; const st = document.createElement("style"); st.textContent = M.CSS; p.shadowRoot.appendChild(st); }
+            chiudi(); M.creaDa(p, h, { fonte: "libreria", ref: v.id });
+          } catch (e) { dire("Le pagine condivise non sono disponibili."); }
+        });
         const el = h("button", { class: "btn plain" }, "Elimina");
         el.addEventListener("click", async () => {
           const si = await p._conferma({ titolo: "Eliminare questo file?", conferma: "Elimina", pericolo: true, testo: "Cancello il file che ho creato io. I tuoi file non vengono toccati." });
           if (!si) return;
           try { await p.call("libreria_elimina", { id: v.id, conferma: true }); chiudi(); await caricaLibreria(); } catch (e) { dire(e.message); }
         });
-        c.appendChild(h("div", { class: "ag-btns" }, [cond, sc, el]));
+        c.appendChild(h("div", { class: "ag-btns" }, [cond, sc, pag, el]));
         if (ESP && v.tipo !== "esportazione" && v.tipo !== "podcast") c.appendChild(ESP.bottoniEsporta(p, h, v, dire, caricaLibreria));
       });
     }, (e) => dire(e.message));

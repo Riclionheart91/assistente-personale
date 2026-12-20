@@ -80,6 +80,7 @@ function installaGesti(p, W) {
 /* Cloud (modulo facoltativo scritto a parte): null se il file non c'e'. */
 export function caricaCloud() { return carica("lio_extra_cloud.js"); }
 export function caricaSmb() { return carica("lio_extra_smb.js"); }
+export function caricaPagine() { return carica("lio_extra_pagine.js"); }
 export function caricaAgente() { return carica("lio_extra_agente.js"); }
 export function caricaIdee() { return carica("lio_extra_idee.js"); }
 export function caricaPersonalita() { return carica("lio_extra_personalita.js"); }

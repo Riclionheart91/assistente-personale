@@ -5307,6 +5307,14 @@ class AssistentePanel extends HTMLElement {
         if (M.CSS && !this._cssSmb) { this._cssSmb = true; const st = document.createElement("style"); st.textContent = M.CSS; this.shadowRoot.appendChild(st); }
         M.montaSmb(this, h, boxSmb);
       }, () => {});
+      // Pagine condivise: schede con link a scadenza e revocabile (modulo caricato solo qui)
+      const boxPagine = h("div", { class: "sec" });
+      b.appendChild(boxPagine);
+      if (EXTRA && EXTRA.caricaPagine && !this._ruoloMembro) EXTRA.caricaPagine().then((M) => {
+        if (!M || typeof M.monta !== "function") return;
+        if (M.CSS && !this._cssPagine) { this._cssPagine = true; const st = document.createElement("style"); st.textContent = M.CSS; this.shadowRoot.appendChild(st); }
+        M.monta(this, h, boxPagine);
+      }, () => {});
       // Google Drive, OneDrive e MEGA: stato, collegamento, spazio e risparmio (modulo caricato solo qui)
       const boxCloud = h("div", { class: "sec" });
       b.appendChild(boxCloud);

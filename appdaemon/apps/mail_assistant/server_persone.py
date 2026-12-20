@@ -36,10 +36,11 @@ def _interno_privato(ip):
     return a.is_loopback or a.is_private or a.is_link_local
 
 
-def crea_server(porta, gestisci_fn, origini=(), log=print, host='127.0.0.1', rotte=None):
+def crea_server(porta, gestisci_fn, origini=(), log=print, host='127.0.0.1', rotte=None, rotta_get=None):
     """gestisci_fn(dati, ip) -> (dict, stato). `origini`: le sole origini web ammesse (CORS); vuote = nessuna origine esterna.
     `rotte`: percorsi INTERNI {'/interno': fn(dati, intestazioni, peer) -> (dict, stato)} tra le istanze di Lio: mai da browser
-    (con un'intestazione Origin sono rifiutati), mai da fuori dal computer (solo peer 127.0.0.1/::1), senza CORS."""
+    (con un'intestazione Origin sono rifiutati), mai da fuori dal computer (solo peer 127.0.0.1/::1), senza CORS.
+    `rotta_get`: opzionale, serve le sole pagine condivise: fn(percorso, intestazioni, ip) -> (stato, corpo bytes, [(nome, valore)]) per i percorsi /p/<token>."""
     rotte = dict(rotte or {})
     ammesse = tuple(o.rstrip('/') for o in origini)
 
@@ -87,6 +88,20 @@ def crea_server(porta, gestisci_fn, origini=(), log=print, host='127.0.0.1', rot
             self._rispondi(204)
 
         def do_GET(self):
+            percorso = self.path.split('?')[0]
+            if rotta_get is not None and percorso.startswith('/p/') and len(percorso) > 3:
+                try:
+                    stato, corpo, intest = rotta_get(percorso, self.headers, self._ip())
+                except Exception as e:  # noqa: BLE001
+                    log('pagine: errore %s' % type(e).__name__)
+                    return self._rispondi(404, {'ok': False, 'data': None, 'error': 'Non trovato.'})
+                self.send_response(int(stato))
+                for k, v in intest:
+                    self.send_header(k, v)
+                self.send_header('Content-Length', str(len(corpo)))
+                self.end_headers()
+                self.wfile.write(corpo)
+                return
             self._rispondi(404, {'ok': False, 'data': None, 'error': 'Non trovato.'})
 
         def do_POST(self):
@@ -125,9 +140,9 @@ def crea_server(porta, gestisci_fn, origini=(), log=print, host='127.0.0.1', rot
     return srv
 
 
-def avvia(porta, gestisci_fn, origini=(), log=print, rotte=None, host='127.0.0.1'):
+def avvia(porta, gestisci_fn, origini=(), log=print, rotte=None, host='127.0.0.1', rotta_get=None):
     host = host_valido(host)
-    srv = crea_server(porta, gestisci_fn, origini, log, host=host, rotte=rotte)
+    srv = crea_server(porta, gestisci_fn, origini, log, host=host, rotte=rotte, rotta_get=rotta_get)
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     log('persone: in ascolto su %s:%s' % (host, porta))
     return srv
