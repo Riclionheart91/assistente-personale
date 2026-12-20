@@ -4168,14 +4168,18 @@ class AssistentePanel extends HTMLElement {
         const ss = W.speechSynthesis;
         if (!ss || !testo) { resolve(); return; }
         ss.cancel();
-        const t = String(testo).slice(0, 600);
+        const maschera = this._VOCE && this._VOCE.mascheraParlato ? this._VOCE.mascheraParlato : (x) => x.replace(/\d{6,}/g, "\u2026");
+        const t = maschera(String(testo).slice(0, 600));  // numeri lunghi (IBAN, carte) non si leggono ad alta voce
         const u = new SpeechSynthesisUtterance(t);
         u.lang = "it-IT";
-        const v = scegliVoce(ss.getVoices() || []);
+        const imp = this._VOCE && this._VOCE.leggiImpostazioni ? this._VOCE.leggiImpostazioni() : null;
+        const voci = ss.getVoices() || [];
+        const v = (imp && imp.voce && voci.find((x) => x.voiceURI === imp.voce)) || scegliVoce(voci);
         if (v) u.voice = v;
-        u.rate = 1.02; u.pitch = 1;
-        const fine = setTimeout(resolve, 3000 + t.length * 90);
-        u.onend = u.onerror = () => { clearTimeout(fine); resolve(); };
+        u.rate = imp ? imp.vel : 1.02; u.pitch = 1;
+        vb.emit({ t: "parla", v: true });
+        const fine = setTimeout(() => { vb.emit({ t: "parla", v: false }); resolve(); }, 3000 + t.length * 90);
+        u.onend = u.onerror = () => { clearTimeout(fine); vb.emit({ t: "parla", v: false }); resolve(); };
         ss.speak(u);
       } catch (e) { resolve(); }
     });
@@ -4186,6 +4190,7 @@ class AssistentePanel extends HTMLElement {
       campo.value = "";
       const tid = this._tid, lista = this._chat;
       lista.push({ da: "io", testo: t });
+      vb.emit({ t: "utente", testo: t });
       this._pendT[tid] = (this._pendT[tid] || 0) + 1;
       disegna();
       const lavoro = (this._catena[tid] || Promise.resolve()).then(async () => {
@@ -4202,6 +4207,7 @@ class AssistentePanel extends HTMLElement {
             risposta = (r && r.testo) || "Non ho una risposta per questo.";
             if (this._tid === tid) { tocco = (r && r.tocco) || null; scelte = (r && Array.isArray(r.scelte)) ? r.scelte.slice(0, 3) : []; }
             lista.push({ da: "ai", testo: risposta });
+            vb.emit({ t: "lio", testo: risposta, tocco: (r && r.tocco) || null, scelte: (r && Array.isArray(r.scelte)) ? r.scelte.slice(0, 3) : [] });
           }
         } catch (e) {
           lista.push({ da: "ai", errore: true, testo: "Non riesco a rispondere adesso. Riprova tra un attimo." });
@@ -4224,7 +4230,10 @@ class AssistentePanel extends HTMLElement {
     const segna = (testo) => { campo.placeholder = testo || segnaposto; };
 
     /* -- Conversazione a voce: registro, il Raspberry trascrive (Whisper, in casa), rispondo, riascolto. -- */
-    const conv = { attiva: false, stato: "fermo", chiudi: null };
+    const conv = { attiva: false, stato: "fermo", chiudi: null, muto: false };
+    /* Canale verso la schermata di voce (lio_extra_voce.js): solo eventi, nessuna logica. */
+    const vb = this._voceBus || (this._voceBus = { fn: null, api: null, emit(e) { try { if (this.fn) this.fn(e); } catch (x) { /* la schermata non deve rompere la chat */ } } });
+    { let _st = "fermo"; Object.defineProperty(conv, "stato", { get: () => _st, set: (v) => { if (v !== _st) { _st = v; vb.emit({ t: "stato", v }); } }, enumerable: true }); }
     const fermaConversazione = () => {
       if (!conv.attiva) return;
       conv.attiva = false; conv.stato = "fermo"; finisciVoce = null; statoInvia();
@@ -4305,10 +4314,12 @@ class AssistentePanel extends HTMLElement {
       };
       proc.onaudioprocess = (ev) => {
         if (!conv.attiva || conv.stato === "pensa" || conv.stato === "risponde") return;
+        if (conv.muto) return;
         const d = ev.inputBuffer.getChannelData(0);
         let q = 0;
         for (let i = 0; i < d.length; i += 1) q += d[i] * d[i];
         const rms = Math.sqrt(q / d.length);
+        vb.emit({ t: "livello", v: rms });
         if (calib < 6) { rumore = Math.max(rumore, rms); calib += 1; return; }  // primi ~0,5 s: misuro il rumore di fondo
         const soglia = Math.max(0.015, rumore * 2.5);
         const copia = new Float32Array(d);
@@ -4342,6 +4353,14 @@ class AssistentePanel extends HTMLElement {
       };
     };
 
+    vb.api = {
+      muto: (on) => { conv.muto = !!on; },
+      attiva: () => conv.attiva,
+      avvia: () => { if (!conv.attiva) mic.click(); },
+      fine: () => { if (conv.attiva) fermaConversazione(); },
+      manda: (t) => manda(t, true),
+      interrompi: () => { try { if (W.speechSynthesis) W.speechSynthesis.cancel(); } catch (e) { /* ok */ } },
+    };
     mic.addEventListener("click", async () => {
       if (conv.attiva) { fermaConversazione(); this._toast("Ho smesso di ascoltare."); return; }
       if (inAscolto) { try { rec.stop(); } catch (e) { /* ok */ } return; }
@@ -4419,13 +4438,29 @@ class AssistentePanel extends HTMLElement {
     disegna();
     segnaposto = campo.placeholder;
     // stato del lavoro, carte da scegliere, Invia/Ferma, chiamata a voce, acquisti: modulo a parte, se manca la chat resta com'e'
+    if (EXTRA && EXTRA.caricaVoce && !this._VOCE) EXTRA.caricaVoce().then((V) => { if (V) this._VOCE = V; }, () => {});
     if (EXTRA && EXTRA.caricaChat) EXTRA.caricaChat().then((C) => {
       if (!C || !vivo) return;
       if (C.CSS && !this._cssChat) { this._cssChat = true; const st = document.createElement("style"); st.textContent = C.CSS; this.shadowRoot.appendChild(st); }
-      this._chatExtra = C.installa(this, h, { foglio, campo, invia, mic, chiudi, apriAssistente: () => { chiudi(); this._apriAssistente(); } });
+      this._chatExtra = C.installa(this, h, { foglio, campo, invia, mic, chiudi, apriVoce: () => this._apriVoce(mic), apriAssistente: () => { chiudi(); this._apriAssistente(); } });
     }, () => {});
     if (this._voceOk === undefined) this.call("voce_stato").then((st) => { this._voceOk = !!(st && st.disponibile); }, () => { this._voceOk = false; });
+    if (ascolta) {
+      let schermo = false;
+      try { schermo = sessionStorage.getItem("lio_voce_schermo") === "1"; sessionStorage.removeItem("lio_voce_schermo"); } catch (e) { schermo = false; }
+      if (schermo && this._VOCE && this._VOCE.apri) { this._apriVoce(mic); return; }
+    }
     if (ascolta) mic.click();  // dal microfono della schermata Oggi: si parte ad ascoltare subito
+  }
+
+  /* Schermata di conversazione vocale a tutto schermo; se il modulo manca o manca il consenso, si usa il microfono di sempre. */
+  _apriVoce(mic) {
+    const V = this._VOCE;
+    if (!V || !V.apri) { mic.click(); return; }
+    let ok = false;
+    try { ok = localStorage.getItem("assistente_voce_ok2") === "1"; } catch (e) { ok = false; }
+    if (!ok) { try { sessionStorage.setItem("lio_voce_schermo", "1"); } catch (e) { /* ok */ } mic.click(); return; }
+    V.apri(this, h, { bus: this._voceBus, call: (c, a) => this.call(c, a), toast: (t) => this._toast(t) });
   }
 
   /* Elenco delle chat e dei lavori: cambiare chat non perde niente, ogni chat ha i suoi messaggi. */

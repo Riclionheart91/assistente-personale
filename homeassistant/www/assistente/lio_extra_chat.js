@@ -120,7 +120,7 @@ export function installa(p, h, o) {
   if (intest && o.mic) {
     const tel = h("button", { class: "icon-btn", "aria-label": "Parla con Lio a voce" });
     tel.appendChild(svgTelefono(doc));
-    tel.addEventListener("click", () => o.mic.click());
+    tel.addEventListener("click", () => (o.apriVoce ? o.apriVoce() : o.mic.click()));
     intest.appendChild(tel);
   }
 
