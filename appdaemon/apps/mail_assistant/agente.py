@@ -23,13 +23,14 @@ from datetime import date, datetime, timedelta
 from uscita import ServeConsenso
 
 KV_LAVORI = 'agente_lavori'
-TIPI = ('ricerca', 'analisi', 'compito')
+TIPI = ('ricerca', 'analisi', 'compito', 'acquisto')
 FINALI = ('finito', 'errore', 'annullato')
-PESANTI = ('ricerca', 'compito')      # un solo lavoro pesante per volta; l'analisi (calcoli in codice) e' leggera
+PESANTI = ('ricerca', 'compito', 'acquisto')      # un solo lavoro pesante per volta; l'analisi (calcoli in codice) e' leggera
 MAX_LAVORI, MAX_CODA, MAX_AVVII_ORA = 40, 3, 6
 LIMITI = {'ricerca': {'secondi': 150, 'chiamate': 4, 'domande': 5, 'per_fonte': 8, 'prove': 40},
           'analisi': {'secondi': 90, 'chiamate': 2},
-          'compito': {'secondi': 300, 'chiamate': 12, 'passi': 8, 'bozze': 5}}
+          'compito': {'secondi': 300, 'chiamate': 12, 'passi': 8, 'bozze': 5},
+          'acquisto': {'secondi': 120, 'chiamate': 2, 'per_fonte': 8}}
 FONTI = ('posta', 'pratiche', 'documenti', 'archivio', 'cloud', 'soldi', 'casa', 'agenda', 'inventario', 'web')
 DATASET = ('soldi', 'casa', 'csv')
 STRUMENTI = ('cerca', 'leggi', 'bozza', 'proposta', 'riepilogo')
@@ -197,6 +198,7 @@ class Contesto:
         self.proponi = lambda nome, args, titolo: None
         self.scrivi_bozza = lambda nome, testo: None
         self.proponibili = lambda: frozenset()
+        self.contesto_acquisti = lambda: {}
 
     def controlla(self):
         j = self.lavori.get(self.jid)
@@ -669,7 +671,12 @@ def compito(ctx, inp):
 
 
 # ------------------------------------------------------------------------------------------------ esecuzione di un lavoro
-MOTORI = {'ricerca': ricerca, 'analisi': analisi, 'compito': compito}
+def acquisto(ctx, inp):
+    import acquisti
+    return acquisti.acquisto(ctx, inp)
+
+
+MOTORI = {'ricerca': ricerca, 'analisi': analisi, 'compito': compito, 'acquisto': acquisto}
 
 
 def esegui_lavoro(lavori, jid, fabbrica_ctx, alla_fine=None):
@@ -756,6 +763,9 @@ def valida_input(tipo, args):
         if len(o) < 5:
             raise ErroreAgente('Descrivi il compito in una frase.')
         return {'obiettivo': o}, o
+    if tipo == 'acquisto':
+        import acquisti
+        return acquisti.valida_input_acquisto(args)
     raise ErroreAgente('Tipo di lavoro non valido.')
 
 

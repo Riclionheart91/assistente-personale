@@ -351,6 +351,7 @@ class AgenteMixin:
                 return None
             return self.proposte().crea(s['dominio'], nome, titolo, 'Richiesta da un compito dell\'Assistente', 'agente', 'incerto', {'comando': nome, 'args': args})
         ctx.proponi = proponi
+        ctx.contesto_acquisti = lambda: self._acq_contesto()
 
         def scrivi(nome, testo):
             area = os.path.join(self.data_dir, 'agente', jid)
