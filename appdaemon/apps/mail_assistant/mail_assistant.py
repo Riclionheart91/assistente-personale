@@ -10,7 +10,9 @@ from datetime import date, datetime, timedelta
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-import appdaemon.plugins.hass.hassapi as hass  # noqa: E402
+import ha_adapter  # noqa: E402
+
+hass = ha_adapter.hassapi()   # AppDaemon (come oggi) oppure LioHost (add-on): stessa classe, stesso codice
 import assistant_core as core  # noqa: E402
 import sources  # noqa: E402
 from emoji_eventi import titolo_evento  # noqa: E402
@@ -182,6 +184,20 @@ class MailAssistant(CasaMixin, ControlliMixin, OrchestratoreMixin, AgenteMixin, 
         data_dir = a.get("data_dir", "/config/mail_assistant")
         os.makedirs(data_dir, exist_ok=True)
         self.data_dir = data_dir
+        # Una sola copia di Lio per volta: lucchetto sulla cartella dati e, tra AppDaemon e add-on, controllo del sensore
+        self.avvio_rifiutato = ""
+        self._lock_istanza, chi = ha_adapter.acquisisci_lock(data_dir, ha_adapter.nome_host(self))
+        if self._lock_istanza is None:
+            self.avvio_rifiutato = "lucchetto"
+            self.log("Lio e' gia' in esecuzione su questi dati (%s): questa copia non parte." % chi)
+            return
+        altro = self._altro_host_attivo()
+        if altro and not self.args.get("forza_avvio"):
+            self.avvio_rifiutato = "altro_host"
+            ha_adapter.rilascia_lock(self._lock_istanza)
+            self._lock_istanza = None
+            self.log("Lio e' gia' attivo in %s (sensor.lio_attivo): questa copia non parte, cosi' non arrivano notifiche doppie." % altro)
+            return
         self.db = core.DB(os.path.join(data_dir, "assistente.db"))
         profile = {}
         try:
@@ -283,7 +299,25 @@ class MailAssistant(CasaMixin, ControlliMixin, OrchestratoreMixin, AgenteMixin, 
         except Exception as e:
             self.log("Errore salvataggio misure: %s" % type(e).__name__)
 
+    def _altro_host_attivo(self):
+        """Nome dell'altro «host» (appdaemon o addon) se Lio e' gia' attivo la' (sensore aggiornato da meno di 150 s), altrimenti ''."""
+        try:
+            v = self.get_state("sensor.lio_attivo", attribute="all")
+            if not isinstance(v, dict):
+                return ""
+            att = v.get("attributes") or {}
+            altro = str(att.get("host") or "appdaemon")     # le versioni vecchie non scrivono «host»: erano AppDaemon
+            if altro == ha_adapter.nome_host(self):
+                return ""
+            ping = datetime.fromisoformat(str(att.get("ultimo_ping")))
+            if ping.tzinfo is None:
+                return ""
+            return altro if (datetime.now().astimezone() - ping).total_seconds() < 150 else ""
+        except Exception:  # noqa: BLE001
+            return ""
+
     def terminate(self):
+        ha_adapter.rilascia_lock(getattr(self, "_lock_istanza", None))
         srv = getattr(self, "_persone_server", None)
         if srv is not None:
             try:
@@ -487,7 +521,7 @@ class MailAssistant(CasaMixin, ControlliMixin, OrchestratoreMixin, AgenteMixin, 
         try:
             self.set_state("sensor.lio_attivo", state="on", attributes={
                 "ultimo_ping": datetime.now().astimezone().isoformat(timespec="seconds"), "versione": self.VERSIONE_HEARTBEAT,
-                "friendly_name": "Lio attivo", "icon": "mdi:robot-happy"})
+                "friendly_name": "Lio attivo", "icon": "mdi:robot-happy", "host": ha_adapter.nome_host(self)})
         except Exception as e:
             self.log("heartbeat errore: %s" % type(e).__name__)
 

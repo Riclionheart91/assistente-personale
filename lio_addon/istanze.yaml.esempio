@@ -1,0 +1,16 @@
+# Una voce per istanza. Stesse chiavi di apps.yaml di AppDaemon (module/class si possono lasciare: vengono ignorati).
+# Percorsi: /config = cartella del componente (addon_configs/..._lio); /homeassistant = configurazione di Home Assistant (sola lettura).
+mail_assistant:
+  data_dir: /config/mail_assistant
+  notify_service: notify/mobile_app_rics_iphone
+  todo_entity: todo.promemoria
+  calendar_entity: calendar.personale
+  persone_porta: 5055
+  persone_origini: ["https://riclionheart91.github.io", "https://homeassistant-1.tail5d3791.ts.net"]
+  istanza_porta: 5056
+  istanza_segreto: !secret lio_istanza_segreto
+  outlook_client_id: !secret outlook_client_id
+  providers:
+    - {name: gemini, kind: gemini, model: gemini-3.5-flash-lite, api_key: !secret gemini_api_key, daily_limit: 300}
+# lio_partner:    # decommenta dopo aver copiato il blocco da apps.yaml
+#   data_dir: /config/lio_utenti/partner

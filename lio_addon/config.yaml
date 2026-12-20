@@ -1,0 +1,35 @@
+name: Lio
+version: "1.0.0"
+slug: lio
+description: Lio, l'assistente personale (posta, soldi, casa, documenti) come componente aggiuntivo di Home Assistant
+url: https://github.com/Riclionheart91/assistente-personale
+arch:
+  - aarch64
+  - amd64
+init: false
+startup: application
+boot: auto
+homeassistant_api: true
+backup: hot
+map:
+  - type: app_config
+    read_only: false
+  - type: homeassistant_config
+    read_only: true
+  - type: all_app_configs
+    read_only: true
+  - type: share
+    read_only: false
+  - type: media
+    read_only: true
+watchdog: "http://[HOST]:[PORT:5057]/health"
+options:
+  log_level: info
+  istanze_file: istanze.yaml
+  secrets_file: secrets.yaml
+  forza_avvio: false
+schema:
+  log_level: list(debug|info|warning|error)
+  istanze_file: str
+  secrets_file: str
+  forza_avvio: bool
