@@ -100,6 +100,12 @@ class OrchestratoreMixin:
         """Un comando del registro senza passare dalla rete."""
         if not self.moduli.ha(nome):
             raise KeyError(nome)
+        try:
+            self._perm_controlla(nome, 'lio')
+        except Exception as e:      # noqa: BLE001  (NonPermesso)
+            if hasattr(e, 'messaggio'):
+                return {'ok': False, 'data': None, 'error': e.messaggio}
+            raise
         if self.moduli.delega(nome):
             return self.assistant.api(nome, args)
         return self.moduli.esegui(nome, args)

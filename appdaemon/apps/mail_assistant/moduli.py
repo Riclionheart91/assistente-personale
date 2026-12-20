@@ -90,6 +90,9 @@ class Registro:
     def delega(self, nome):
         return self._comandi[nome][1].delega
 
+    def tipo(self, nome):
+        return self._comandi[nome][1].tipo
+
     def dominio(self, nome):
         return self._comandi[nome][0]
 

@@ -250,6 +250,10 @@ export function montaImpostazioni(p, h, box) {
   radice.appendChild(h("div", { class: "eyebrow", text: "Assistente" }));
   radice.appendChild(corpo);
   radice.appendChild(h("div", { class: "ag-piede", text: "Le chiavi restano sul Raspberry e non vengono mai mostrate. Prima di uscire, ogni testo viene anonimizzato (nomi, IBAN, carte, codici fiscali, contatti, indirizzi, importi): se non ci riesco, non invio niente. Salute, documenti d'identità (e, in modo Rigoroso, la banca) non escono mai: li elabora solo un modello locale." }));
+  const permessi = h("div", { class: "ag-sec" });
+  radice.appendChild(h("div", { class: "eyebrow", text: "Permessi" }));
+  radice.appendChild(permessi);
+  let filtroReg = "";
   const regole = h("div", { class: "ag-sec" });
   radice.appendChild(h("div", { class: "eyebrow", text: "Controllo di uscita" }));
   radice.appendChild(regole);
@@ -275,9 +279,38 @@ export function montaImpostazioni(p, h, box) {
   const carica = async () => {
     try { st = await p.call("agente_stato"); } catch (e) { st = null; }
     disegna();
+    try { disegnaPermessi(await p.call("permessi_stato"), ((await p.call("permessi_registro", { connessione: filtroReg || undefined })) || {}).voci || []); } catch (e) { disegnaPermessi(null, []); }
     try { disegnaRegole(await p.call("uscita_stato")); } catch (e) { disegnaRegole(null); }
     try { const u = (await p.call("agente_uscite")) || {}; disegnaUscite(u.uscite || []); } catch (e) { disegnaUscite([]); }
   };
+
+  function disegnaPermessi(r, voci) {
+    vuota(permessi);
+    if (!r) { permessi.appendChild(h("div", { class: "ag-vuoto", text: "Centro permessi non disponibile." })); return; }
+    const lista = h("div", { class: "ag-lista" });
+    lista.appendChild(h("div", { class: "ag-card" }, h("div", { class: "ag-s", text: "Decidi cosa può fare Lio su ogni collegamento. Le scritture restano sempre con la tua conferma." })));
+    r.connessioni.forEach((c) => {
+      const sel = h("select", { class: "ag-campo", "aria-label": c.nome });
+      r.livelli.forEach((l) => sel.appendChild(h("option", { value: l.id, selected: l.id === c.livello }, l.nome)));
+      sel.value = c.livello;
+      sel.addEventListener("change", async () => {
+        if (sel.value === "scrittura_conferma") { const si = await p._conferma({ titolo: "Permettere le scritture?", conferma: "Permetti", testo: "Lio potrà preparare modifiche su «" + c.nome + "»: ognuna ti verrà chiesta prima." }); if (!si) { sel.value = c.livello; return; } }
+        try { await p.call("permessi_imposta", { connessione: c.id, livello: sel.value, conferma: true }); await carica(); } catch (e) { dire(e.message); sel.value = c.livello; }
+      });
+      lista.appendChild(h("div", { class: "ag-card" }, h("div", { class: "ag-t", text: c.nome }), sel));
+    });
+    permessi.appendChild(lista);
+    const filtro = h("select", { class: "ag-campo", "aria-label": "Filtra il registro" }, h("option", { value: "" }, "Registro: tutti i collegamenti"));
+    r.connessioni.forEach((c) => filtro.appendChild(h("option", { value: c.id }, c.nome)));
+    filtro.value = filtroReg;
+    filtro.addEventListener("change", () => { filtroReg = filtro.value; carica(); });
+    const reg = h("div", { class: "ag-lista" });
+    if (!voci.length) reg.appendChild(h("div", { class: "ag-vuoto", text: "Nessuna attività registrata." }));
+    voci.slice(0, 40).forEach((v) => reg.appendChild(h("div", { class: "ag-card" },
+      h("div", { class: "ag-t", text: (v.esito === "negato" ? "Negato · " : "") + v.comando }),
+      h("div", { class: "ag-s", text: String(v.quando || "").replace("T", " ") + " · " + (v.attore === "lio" ? "Lio" : "Tu") + (v.nota ? " · " + v.nota : "") }))));
+    permessi.appendChild(filtro); permessi.appendChild(reg);
+  }
 
   function disegnaRegole(r) {
     vuota(regole);

@@ -248,7 +248,10 @@ class _DB:
         self.kv_get, self.kv_set = kv.get, kv.set
 
 
-class _App(AA.AgenteMixin):
+import api_permessi as _AP  # noqa: E402
+
+
+class _App(AA.AgenteMixin, _AP.PermessiMixin):
     def __init__(self, kv=None):
         self.db = _DB(kv or KV())
         self.data_dir = tempfile.mkdtemp()

@@ -121,6 +121,8 @@ class AgenteMixin:
         return u
 
     def _ag_gate(self, servizio, nome, categorie, anteprima, motivo, jid):
+        if not self._perm_esterne_ok():       # permessi: «Internet e AI esterne» a «nessuno» = niente esce
+            return 'no'
         titolo = ''
         if jid:
             try:
@@ -343,6 +345,8 @@ class AgenteMixin:
         def proponi(nome, args, titolo):
             s = tutti.get(nome)
             if not s:
+                return None
+            if not self._perm_proponi(nome):
                 return None
             return self.proposte().crea(s['dominio'], nome, titolo, 'Richiesta da un compito dell\'Assistente', 'agente', 'incerto', {'comando': nome, 'args': args})
         ctx.proponi = proponi

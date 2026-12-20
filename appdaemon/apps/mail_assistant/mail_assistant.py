@@ -22,6 +22,8 @@ import push  # noqa: E402
 from api_casa import CasaMixin, modulo_casa  # noqa: E402
 from api_controlli import ControlliMixin, modulo_controlli  # noqa: E402
 from api_orchestratore import OrchestratoreMixin, modulo_orchestratore  # noqa: E402
+from permessi import NonPermesso as PermNon  # noqa: E402
+from api_permessi import PermessiMixin, modulo_permessi  # noqa: E402
 from api_agente import AgenteMixin, modulo_agente, modulo_uscita  # noqa: E402
 from api_anagrafica import AnagraficaMixin, modulo_anagrafica  # noqa: E402
 from api_regole_ha import modulo_regole_ha  # noqa: E402
@@ -79,7 +81,7 @@ COMANDI_LENTI = frozenset({"agente_provider_prova", "agente_web_prova", "archivi
                            # foto di documenti: scrivono file, leggono il testo (se c'e' un lettore) e parlano con MEGA
                            "documento_foto", "documento_proponi", "documento_crea", "documento_carica_mega"})
 
-class MailAssistant(CasaMixin, ControlliMixin, OrchestratoreMixin, AgenteMixin, AnagraficaMixin, CloudCollegaMixin, ChatMixin, hass.Hass):
+class MailAssistant(CasaMixin, ControlliMixin, OrchestratoreMixin, AgenteMixin, PermessiMixin, AnagraficaMixin, CloudCollegaMixin, ChatMixin, hass.Hass):
     todo_attivo = True  # initialize() lo mette a False se apps.yaml non dice altrimenti
     metriche = None     # initialize() crea metriche.Metriche(); nei test resta None
     SUGG_FRESCO = 30.0     # secondi: una copia dei suggerimenti cosi' giovane si da' senza fare altro
@@ -114,6 +116,7 @@ class MailAssistant(CasaMixin, ControlliMixin, OrchestratoreMixin, AgenteMixin, 
             r.aggiungi(modulo_orchestratore(self))
             r.aggiungi(modulo_agente(self))
             r.aggiungi(modulo_uscita(self))
+            r.aggiungi(modulo_permessi(self))
             r.aggiungi(modulo_anagrafica(self))
             r.aggiungi(modulo_cloud_collega(self))
             if not membro:
@@ -901,6 +904,7 @@ class MailAssistant(CasaMixin, ControlliMixin, OrchestratoreMixin, AgenteMixin, 
             if cmd in ("status", "home", "servizio_stato") or getattr(self, "_flags_t", None) is None or t0 - self._flags_t > 30:
                 self.refresh_flags()
                 self._flags_t = t0
+            self._perm_controlla(cmd, 'utente')
             if cmd == "chat":
                 res = self.chat(args)
             elif cmd == "istanza_stato" and self._membro:
@@ -927,6 +931,8 @@ class MailAssistant(CasaMixin, ControlliMixin, OrchestratoreMixin, AgenteMixin, 
                     self.create_event(res["data"]["event"])
                 elif cmd == "documento_crea" and res.get("ok"):
                     self._documento_evento(res["data"])
+        except PermNon as e:
+            res = {"ok": False, "data": None, "error": e.messaggio}
         except Exception as e:
             self.log("Errore comando %s: %s" % (cmd, type(e).__name__))
             res = {"ok": False, "data": None, "error": "Errore interno."}
