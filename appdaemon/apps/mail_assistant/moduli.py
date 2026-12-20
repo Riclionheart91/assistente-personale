@@ -148,6 +148,7 @@ def da_classi(nome, descrizione, assistente, classi, leggere=(), lenti=()):
 CONFERMA_VINCOLANTE = frozenset({'accantonamento_salva', 'accantonamento_elimina', 'bolletta_reclamo', 'settings_set', 'push_disattiva',
                                   'archivio_smb_scansiona', 'archivio_smb_imposta', 'archivio_smb_copie',
                                   'agente_elimina', 'agente_config', 'uscita_regola_togli', 'uscita_config', 'agente_provider_collega', 'agente_provider_scollega', 'agente_web_collega',
+                                  'memoria_aggiungi', 'memoria_modifica', 'memoria_dimentica', 'memoria_escludi', 'memoria_escludi_togli', 'memoria_proposta_accetta', 'memoria_dimentica_tutto',
                                   'acquisti_togli', 'acquisti_monitor_togli', 'acquisti_config', 'mail_feed_azione', 'mail_feed_viste'})
 
 # a quale area appartiene ogni mixin dell'Assistant (cio' che non e' qui sotto va in 'sistema')
