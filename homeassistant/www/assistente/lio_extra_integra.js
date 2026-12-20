@@ -81,6 +81,8 @@ function installaGesti(p, W) {
 export function caricaCloud() { return carica("lio_extra_cloud.js"); }
 export function caricaSmb() { return carica("lio_extra_smb.js"); }
 export function caricaAgente() { return carica("lio_extra_agente.js"); }
+export function caricaIdee() { return carica("lio_extra_idee.js"); }
+export function caricaPersonalita() { return carica("lio_extra_personalita.js"); }
 export function caricaFeed() { return carica("lio_extra_feed.js"); }
 export function caricaThread() { return carica("lio_extra_thread.js"); }
 export function caricaChat() { return carica("lio_extra_chat.js"); }
@@ -94,4 +96,6 @@ export function impostazioniExtra(p, W, b, h) {
   if (GESTI) prova(() => b.appendChild(GESTI.sezioneGesti(h, W.localStorage)));
   if (DIN) prova(() => b.appendChild(DIN.sezioneVibrazione(h)));
   prova(() => import("./lio_extra_push.js" + sfx).then((m) => m.montaPush(b, (c, a) => p.call(c, a))).catch(() => {}));
+  /* Personalità di Lio (nome, tono, proattività) */
+  prova(() => import("./lio_extra_personalita.js" + sfx).then((m) => { const box = h("div", { class: "card" }, h("div", { class: "lbl", text: "Personalità di Lio" })); b.appendChild(box); if (m.CSS && !p._cssPers) { p._cssPers = true; const st = document.createElement("style"); st.textContent = m.CSS; p.shadowRoot.appendChild(st); } m.monta(p, h, box); }).catch(() => {}));
 }

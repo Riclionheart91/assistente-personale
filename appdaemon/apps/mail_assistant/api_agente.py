@@ -309,6 +309,8 @@ class AgenteMixin:
             if resta_m <= 0 or resta_g <= 0:
                 return None
             self._ia_conta()
+            if not in_json:
+                sistema = self._pers_sistema(sistema)
             r = self._ag_router().chiedi(compito, sistema, prompt, categorie, uso_job=ctx.uso, in_json=in_json, jid=ctx.jid)
             if r:
                 return r

@@ -1477,6 +1477,24 @@ class AssistentePanel extends HTMLElement {
 
   /* Foglio dal basso: titolo, contenuto e Chiudi. Il contenuto lo disegna `costruisci(corpo, chiudi)`. */
   /* Assistente (ricerca approfondita, analista, compiti): modulo caricato solo quando serve */
+  _persSaluto(base, nome) {
+    const c = this._persCfg;
+    if (!c) { if (!this._persCaricando && EXTRA && EXTRA.caricaPersonalita) { this._persCaricando = true; this.call("personalita_stato", {}).then((r) => { this._persCfg = r && r.config; }, () => {}); } return base + (nome ? ", " + nome : ""); }
+    const n = c.soprannome || nome || "";
+    return (c.saluto || base) + (n ? ", " + n : "");
+  }
+
+  _ideeOggi(b) {
+    if (!(EXTRA && EXTRA.caricaIdee)) return;
+    const box = h("section", { class: "id-box", "aria-label": "Idee" });
+    b.appendChild(box);
+    EXTRA.caricaIdee().then((M) => {
+      if (!M) return;
+      if (M.CSS && !this._cssIdee) { this._cssIdee = true; const st = document.createElement("style"); st.textContent = M.CSS; this.shadowRoot.appendChild(st); }
+      M.monta(this, h, box);
+    }, () => {});
+  }
+
   _apriAssistente() {
     if (!(EXTRA && EXTRA.caricaAgente)) { this._toast("Assistente non disponibile."); return; }
     EXTRA.caricaAgente().then((M) => {
@@ -1658,7 +1676,7 @@ class AssistentePanel extends HTMLElement {
         const gen = this._gen;
         const t = (home && home.today) || {};
         const st = (home && home.status) || null;
-        const saluto = () => salutoOra() + (t.nome ? ", " + t.nome : "");
+        const saluto = () => this._persSaluto(salutoOra(), t.nome);
         const testata = this._head(dataLunga(t.data), saluto(), true);
         b.appendChild(testata);
         // il saluto segue l'orologio: ogni minuto e quando l'app torna in primo piano (titolo grande e barra compatta insieme)
@@ -1695,6 +1713,7 @@ class AssistentePanel extends HTMLElement {
         const slot = { mail: h("div", { class: "list" }), soldi: h("div", { class: "list" }), spesa: h("div", { class: "list" }), scad: h("div", { class: "list" }), cons: h("div", { class: "list" }) };
         for (const k of ["mail", "soldi", "spesa", "scad", "cons"]) poi.appendChild(slot[k]);
         b.appendChild(poi);
+        this._ideeOggi(b);   // «Idee»: suggerimenti locali, un tocco li avvia
         this.call("mail", { filtro: "vedere", limit: 100 }).then((r) => {
           if (gen !== this._gen) return;
           const el = ((r && r.mail) || []).filter((x) => x.semaforo !== "attesa" && !x.rimbalzo && !this._dopoAttivo("m:" + x.key));
