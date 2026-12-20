@@ -1984,6 +1984,27 @@ class AssistentePanel extends HTMLElement {
     this._content.appendChild(box);
     const conta = h("div", { class: "kv", "aria-live": "polite" });
     box.appendChild(this._head(null, "Posta", true));
+    if (EXTRA && EXTRA.caricaFeed) {
+      // Lista / Feed: due modi di vedere la stessa posta (non e' una quinta scheda della barra)
+      const modo = this._postaModo === "feed" ? "feed" : "lista";
+      const sw = h("div", { class: "ag-tabs", role: "tablist", "aria-label": "Come vedere la posta", style: "margin:0 0 12px" });
+      [["lista", "Lista"], ["feed", "Feed"]].forEach(([id, nome]) => {
+        const b = h("button", { role: "tab", "aria-selected": modo === id ? "true" : "false", style: "min-height:44px", onclick: () => { if (modo !== id) { this._postaModo = id; this._go(this._tab); } } }, nome);
+        sw.appendChild(b);
+      });
+      box.appendChild(sw);
+      if (modo === "feed") {
+        const fb = h("div", { class: "sec" });
+        box.appendChild(fb);
+        EXTRA.caricaFeed().then((M) => {
+          if (!M) { fb.appendChild(this._msg("Il feed non è disponibile.", true)); return; }
+          if (!this._cssFeed) { this._cssFeed = true; const st = document.createElement("style"); st.textContent = M.CSS; this.shadowRoot.appendChild(st); }
+          const agente = EXTRA.caricaAgente ? EXTRA.caricaAgente() : Promise.resolve(null);
+          agente.then((A) => { if (A && A.CSS && !this._cssAgente) { this._cssAgente = true; const st = document.createElement("style"); st.textContent = A.CSS; this.shadowRoot.appendChild(st); } }, () => {}).then(() => M.monta(this, h, fb));
+        }, () => fb.appendChild(this._msg("Il feed non è disponibile.", true)));
+        return;
+      }
+    }
     box.appendChild(conta);
     const corpo = h("div", { class: "sec" });
     box.appendChild(corpo);
