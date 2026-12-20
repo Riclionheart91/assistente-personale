@@ -30,6 +30,7 @@ from api_acquisti import AcquistiMixin, modulo_acquisti  # noqa: E402
 from api_osservatori import OsservatoriMixin, modulo_osservatori  # noqa: E402
 from api_idee import IdeeMixin, modulo_idee  # noqa: E402
 from api_personalita import PersonalitaMixin, modulo_personalita  # noqa: E402
+from api_esporta import EsportaMixin, modulo_esporta  # noqa: E402
 from api_anagrafica import AnagraficaMixin, modulo_anagrafica  # noqa: E402
 from api_regole_ha import modulo_regole_ha  # noqa: E402
 from api_automazioni import modulo_automazioni  # noqa: E402
@@ -86,7 +87,7 @@ COMANDI_LENTI = frozenset({"agente_provider_prova", "agente_web_prova", "archivi
                            # foto di documenti: scrivono file, leggono il testo (se c'e' un lettore) e parlano con MEGA
                            "documento_foto", "documento_proponi", "documento_crea", "documento_carica_mega"})
 
-class MailAssistant(CasaMixin, ControlliMixin, OrchestratoreMixin, AgenteMixin, AcquistiMixin, IdeeMixin, PersonalitaMixin, OsservatoriMixin, PermessiMixin, MemoriaMixin, AnagraficaMixin, CloudCollegaMixin, ChatMixin, hass.Hass):
+class MailAssistant(CasaMixin, ControlliMixin, OrchestratoreMixin, AgenteMixin, AcquistiMixin, EsportaMixin, IdeeMixin, PersonalitaMixin, OsservatoriMixin, MemoriaMixin, PermessiMixin, AnagraficaMixin, CloudCollegaMixin, ChatMixin, hass.Hass):
     todo_attivo = True  # initialize() lo mette a False se apps.yaml non dice altrimenti
     metriche = None     # initialize() crea metriche.Metriche(); nei test resta None
     SUGG_FRESCO = 30.0     # secondi: una copia dei suggerimenti cosi' giovane si da' senza fare altro
@@ -128,6 +129,7 @@ class MailAssistant(CasaMixin, ControlliMixin, OrchestratoreMixin, AgenteMixin, 
             r.aggiungi(modulo_permessi(self))
             r.aggiungi(modulo_memoria(self))
             r.aggiungi(modulo_libreria(self))
+            r.aggiungi(modulo_esporta(self))
             r.aggiungi(modulo_thread(self))
             r.aggiungi(modulo_anagrafica(self))
             r.aggiungi(modulo_cloud_collega(self))
@@ -236,6 +238,7 @@ class MailAssistant(CasaMixin, ControlliMixin, OrchestratoreMixin, AgenteMixin, 
         if not self._membro:
             self.run_every(self.heartbeat, "now+2", 60)   # sensor.lio_attivo: se manca, Home Assistant manda lui le notifiche
         self.run_every(self.push_giro, "now+120", 600)
+        self.run_every(self.podcast_tick, "now+60", 60)   # podcast programmato (spento di default)
         self.run_every(self.acquisti_giro, "now+900", 3600)   # monitor dei prezzi: dentro i tetti e solo col consenso di uscita
         self.run_every(self.osservatori_giro, "now+1200", 1800)   # osservatori: ogni 30 min, dentro i tetti e solo col consenso di uscita
         self.run_in(self.agente_giro_avvio, 45)           # lavori dell'Assistente rimasti a meta' per un riavvio
