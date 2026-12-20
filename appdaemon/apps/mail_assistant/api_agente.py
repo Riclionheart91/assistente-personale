@@ -14,6 +14,7 @@ import anonimizza as AN
 import archivio_smb as smb
 import provider_ai as PA
 import uscita as US
+import libreria as LB
 from api_orchestratore import registro_filtrato
 from moduli import Comando, Modulo, LETTURA, SCRITTURA
 from orchestratore import _ripulisci
@@ -363,7 +364,9 @@ class AgenteMixin:
                 return None
             with open(dest, 'w', encoding='utf-8') as f:
                 f.write(str(testo)[:_ARTEFATTI_MAX])
-            return os.path.basename(dest)
+            base = os.path.basename(dest)
+            self._lib().registra(nome, 'bozza', tipo, jid, os.path.join(jid, base))
+            return base
         ctx.scrivi_bozza = scrivi
         return ctx
 
@@ -484,11 +487,57 @@ class AgenteMixin:
     def agente_lavori(self, args=None):
         return _ok({'lavori': [self._ag_scheda(j) for j in self._ag_lavori().elenco()[:30]]})
 
-    def agente_salva(self, args):
-        """Salva il risultato in un file di testo nella cartella dell'Assistente (nella cartella dati di Lio, mai fuori)."""
-        j = self._ag_lavoro(args)
-        if not j or j['stato'] != 'finito' or not j.get('risultato'):
-            return _err('Non c\'e\' ancora un risultato da salvare.')
+    # ----- libreria (libreria.py): tutto cio' che Lio ha prodotto, solo nella sua cartella
+    def _lib(self):
+        l = self.__dict__.get('_lib_obj')
+        if l is None:
+            base = os.path.join(self.data_dir, 'agente')
+            os.makedirs(base, exist_ok=True)
+            l = LB.Libreria(self.db.kv_get, self.db.kv_set, base)
+            self.__dict__['_lib_obj'] = l
+        return l
+
+    def _lib_sincronizza(self):
+        """I lavori finiti entrano da soli in libreria (una volta sola, con la loro voce)."""
+        lib = self._lib()
+        gia = {v.get('chiave') for v in lib._voci()} | lib.rimossi()
+        for j in self._ag_lavori().elenco():
+            if j.get('stato') != 'finito' or not j.get('risultato') or ('job:' + j['id']) in gia:
+                continue
+            try:
+                area = os.path.join(self.data_dir, 'agente', 'libreria')
+                os.makedirs(area, exist_ok=True)
+                nome = '%s.md' % j['id']
+                with open(os.path.join(area, nome), 'w', encoding='utf-8') as f:
+                    f.write('\n'.join(self._ag_righe_report(j)))
+                lib.registra(j['titolo'], 'analisi' if j.get('tipo') == 'analisi' else 'report', j.get('tipo') or 'ricerca',
+                             j['id'], os.path.join('libreria', nome), chiave='job:' + j['id'])
+            except Exception:      # noqa: BLE001
+                continue
+
+    def libreria_elenco(self, args=None):
+        a = args or {}
+        self._lib_sincronizza()
+        return _ok({'voci': self._lib().elenco(a.get('q') or '', a.get('tipo') or '', a.get('origine') or '')})
+
+    def libreria_anteprima(self, args):
+        r = self._lib().anteprima(str((args or {}).get('id') or ''))
+        return _ok(r) if r else _err('Non trovo questo file.')
+
+    def libreria_scarica(self, args):
+        r = self._lib().scarica(str((args or {}).get('id') or ''))
+        return _ok(r) if r else _err('Non trovo questo file.')
+
+    def libreria_elimina(self, args):
+        a = args or {}
+        if a.get('conferma') is not True:
+            return _err('Serve la tua conferma per eliminare.')
+        if not self._lib().elimina(str(a.get('id') or '')):
+            return _err('Non trovo questo file.')
+        self._ag_reg('assistente', 'libreria: file eliminato')
+        return _ok({'eliminato': True})
+
+    def _ag_righe_report(self, j):
         r = j['risultato']
         righe = ['# %s' % j['titolo'], '', r.get('testo', '')]
         if r.get('tabella'):
@@ -497,12 +546,21 @@ class AgenteMixin:
             righe += ['', 'Metodo: %s' % r['metodo']]
         if r.get('fonti'):
             righe += ['', 'Fonti:'] + ['[%s] %s (%s) %s' % (f.get('n'), f.get('titolo'), f.get('fonte'), f.get('rif') or '') for f in r['fonti']]
+        return righe
+
+    def agente_salva(self, args):
+        """Salva il risultato in un file di testo nella cartella dell'Assistente (nella cartella dati di Lio, mai fuori)."""
+        j = self._ag_lavoro(args)
+        if not j or j['stato'] != 'finito' or not j.get('risultato'):
+            return _err('Non c\'e\' ancora un risultato da salvare.')
+        righe = self._ag_righe_report(j)
         area = os.path.join(self.data_dir, 'agente', 'salvati')
         os.makedirs(area, exist_ok=True)
         nome = '%s-%s.md' % (datetime.now().strftime('%Y%m%d'), AG.nome_file_sicuro(j['titolo']).rsplit('.', 1)[0][:40])
         with open(os.path.join(area, nome), 'w', encoding='utf-8') as f:
             f.write('\n'.join(righe))
         self._ag_lavori().aggiorna(j['id'], salvato=True)
+        self._lib().registra(j['titolo'], 'analisi' if j.get('tipo') == 'analisi' else 'report', j.get('tipo') or 'ricerca', j['id'], os.path.join('salvati', nome), chiave='job:' + j['id'])
         return _ok({'file': nome})
 
     def agente_elimina(self, args):
@@ -710,3 +768,13 @@ def modulo_uscita(app):
         c('uscita_regola_togli', app.uscita_regola_togli, SCRITTURA, conferma=True, descrizione='Toglie una regola del controllo di uscita'),
         c('uscita_config', app.uscita_config, SCRITTURA, conferma=True, descrizione='Accende o spegne il controllo di uscita'),
     ], 'Controllo di uscita: cosa lascia la Pi, verso quale servizio, con il tuo ok')
+
+
+def modulo_libreria(app):
+    c = Comando
+    return Modulo('libreria', [
+        c('libreria_elenco', app.libreria_elenco, LETTURA, descrizione='Elenco dei file prodotti da Lio, con ricerca'),
+        c('libreria_anteprima', app.libreria_anteprima, LETTURA, descrizione='Anteprima di un file prodotto da Lio'),
+        c('libreria_scarica', app.libreria_scarica, LETTURA, descrizione='Contenuto di un file prodotto da Lio, per scaricarlo o condividerlo'),
+        c('libreria_elimina', app.libreria_elimina, SCRITTURA, conferma=True, descrizione='Elimina un file prodotto da Lio (mai file tuoi)'),
+    ], 'Libreria: tutto ciò che Lio ha prodotto')

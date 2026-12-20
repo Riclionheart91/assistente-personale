@@ -101,6 +101,10 @@ export function montaAssistente(p, h, box, opz) {
   radice.appendChild(h("div", { class: "ag-piede", text: "Faccio il lavoro in sottofondo e ti avviso quando ho finito. I numeri li calcolo io col codice, non l'intelligenza artificiale. Quello che esce verso servizi esterni è sempre anonimizzato; le azioni verso l'esterno diventano proposte che confermi tu." }));
   radice.appendChild(h("div", { class: "eyebrow", text: "Cronologia" }));
   radice.appendChild(storia);
+  radice.appendChild(h("div", { class: "eyebrow", text: "Libreria" }));
+  const ricercaLib = h("input", { class: "ag-campo", type: "search", "aria-label": "Cerca nella libreria", placeholder: "Cerca tra i file di Lio" });
+  const libreria = h("div", { class: "ag-sec" });
+  radice.appendChild(ricercaLib); radice.appendChild(libreria);
   box.appendChild(radice);
   let tipo = "ricerca", stato = null, lavori = [], fonti = new Set(), dataset = "soldi", vivo = true;
 
@@ -238,7 +242,59 @@ export function montaAssistente(p, h, box, opz) {
     storia.appendChild(lista);
   }
 
-  function disegna() { disegnaSchede(); disegnaModulo(); disegnaStoria(); }
+  const TIPI_LIB = { report: "Report", analisi: "Analisi", bozza: "Bozza", nota: "Nota" };
+  async function caricaLibreria() {
+    let voci = [];
+    try { voci = ((await p.call("libreria_elenco", { q: String(ricercaLib.value || "").trim() })) || {}).voci || []; } catch (e) { voci = []; }
+    vuota(libreria);
+    if (!voci.length) { libreria.appendChild(h("div", { class: "ag-vuoto", text: ricercaLib.value ? "Nessun file trovato." : "Qui compaiono i report, le analisi e le bozze che preparo." })); return; }
+    const lista = h("div", { class: "ag-lista" });
+    voci.slice(0, 50).forEach((v) => {
+      const b = h("button", { class: "ag-voce", "aria-label": "Apri " + v.titolo },
+        h("div", { class: "m" }, h("div", { class: "ag-t", text: v.titolo }),
+          h("div", { class: "ag-s", text: (TIPI_LIB[v.tipo] || "File") + " · " + String(v.creata || "").slice(0, 10).split("-").reverse().join("/") + " · da " + (TIPI[v.origine] || v.origine || "Lio") })));
+      b.addEventListener("click", () => apriFile(v));
+      lista.appendChild(b);
+    });
+    libreria.appendChild(lista);
+  }
+  function apriFile(v) {
+    p.call("libreria_anteprima", { id: v.id }).then((r) => {
+      p._foglio(v.titolo, (c, chiudi) => {
+        c.appendChild(h("div", { class: "ag-testo", text: (r && r.testo) || "Nessuna anteprima." }));
+        const cond = h("button", { class: "btn plain" }, "Condividi");
+        cond.addEventListener("click", async () => {
+          try {
+            const f = await p.call("libreria_scarica", { id: v.id });
+            const file = new File([f.testo], f.nome, { type: "text/plain" });
+            if (navigator.canShare && navigator.canShare({ files: [file] })) await navigator.share({ files: [file], title: f.titolo });
+            else if (navigator.share) await navigator.share({ title: f.titolo, text: f.testo });
+            else dire("Condividere non è disponibile qui: usa Scarica.");
+          } catch (e) { if (e && e.name !== "AbortError") dire(e.message || "Non riesco a condividere."); }
+        });
+        const sc = h("button", { class: "btn plain" }, "Scarica");
+        sc.addEventListener("click", async () => {
+          try {
+            const f = await p.call("libreria_scarica", { id: v.id });
+            const url = URL.createObjectURL(new Blob([f.testo], { type: "text/plain" }));
+            const a = h("a", { href: url, download: f.nome }); document.body.appendChild(a); a.click(); a.remove();
+            setTimeout(() => URL.revokeObjectURL(url), 2000);
+          } catch (e) { dire(e.message); }
+        });
+        const el = h("button", { class: "btn plain" }, "Elimina");
+        el.addEventListener("click", async () => {
+          const si = await p._conferma({ titolo: "Eliminare questo file?", conferma: "Elimina", pericolo: true, testo: "Cancello il file che ho creato io. I tuoi file non vengono toccati." });
+          if (!si) return;
+          try { await p.call("libreria_elimina", { id: v.id, conferma: true }); chiudi(); await caricaLibreria(); } catch (e) { dire(e.message); }
+        });
+        c.appendChild(h("div", { class: "ag-btns" }, [cond, sc, el]));
+      });
+    }, (e) => dire(e.message));
+  }
+  let tempoRic = null;
+  ricercaLib.addEventListener("input", () => { clearTimeout(tempoRic); tempoRic = setTimeout(caricaLibreria, 300); });
+
+  function disegna() { disegnaSchede(); disegnaModulo(); disegnaStoria(); caricaLibreria(); }
   carica().then(() => { lavori.filter((j) => j.stato === "in_corso" || j.stato === "in_coda").forEach((j) => segui(j.id)); });
   return { ferma: () => { vivo = false; }, ricarica: carica };
 }
