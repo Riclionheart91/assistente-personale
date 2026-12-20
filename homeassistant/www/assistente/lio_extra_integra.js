@@ -84,6 +84,7 @@ export function caricaAgente() { return carica("lio_extra_agente.js"); }
 export function caricaFeed() { return carica("lio_extra_feed.js"); }
 export function caricaThread() { return carica("lio_extra_thread.js"); }
 export function caricaChat() { return carica("lio_extra_chat.js"); }
+export function caricaVoce() { return carica("lio_extra_voce.js"); }
 export function caricaRegole() { return carica("lio_extra_regole.js"); }
 export function caricaAutomazioni() { return carica("lio_extra_automazioni.js"); }
 export function caricaPersone() { return carica("lio_extra_persone.js"); }
