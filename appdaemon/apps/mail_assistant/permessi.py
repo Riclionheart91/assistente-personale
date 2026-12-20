@@ -143,3 +143,10 @@ class Permessi:
         liv = self.livelli()
         return {'connessioni': [{'id': c, 'nome': NOMI_CONN[c], 'livello': liv[c], 'predefinito': PREDEFINITI[c]} for c in CONNESSIONI],
                 'livelli': [{'id': l, 'nome': NOMI_LIVELLO[l]} for l in LIVELLI]}
+
+
+# ----- browser integrato (browser.py): connessione propria. Predefinito «nessuno»: si accende da Impostazioni › Permessi.
+CONNESSIONI = CONNESSIONI + ('browser',)
+NOMI_CONN['browser'] = 'Browser integrato'
+PREDEFINITI['browser'] = 'nessuno'
+_PREFISSI = (('browser', 'browser'), ('naviga', 'browser')) + _PREFISSI
