@@ -22,7 +22,7 @@ import push  # noqa: E402
 from api_casa import CasaMixin, modulo_casa  # noqa: E402
 from api_controlli import ControlliMixin, modulo_controlli  # noqa: E402
 from api_orchestratore import OrchestratoreMixin, modulo_orchestratore  # noqa: E402
-from api_agente import AgenteMixin, modulo_agente  # noqa: E402
+from api_agente import AgenteMixin, modulo_agente, modulo_uscita  # noqa: E402
 from api_anagrafica import AnagraficaMixin, modulo_anagrafica  # noqa: E402
 from api_regole_ha import modulo_regole_ha  # noqa: E402
 from api_automazioni import modulo_automazioni  # noqa: E402
@@ -113,6 +113,7 @@ class MailAssistant(CasaMixin, ControlliMixin, OrchestratoreMixin, AgenteMixin, 
                 r.aggiungi(modulo_voce_casa(self))
             r.aggiungi(modulo_orchestratore(self))
             r.aggiungi(modulo_agente(self))
+            r.aggiungi(modulo_uscita(self))
             r.aggiungi(modulo_anagrafica(self))
             r.aggiungi(modulo_cloud_collega(self))
             if not membro:

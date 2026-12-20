@@ -20,9 +20,12 @@ import time
 import uuid
 from datetime import date, datetime, timedelta
 
+from uscita import ServeConsenso
+
 KV_LAVORI = 'agente_lavori'
 TIPI = ('ricerca', 'analisi', 'compito')
 FINALI = ('finito', 'errore', 'annullato')
+PESANTI = ('ricerca', 'compito')      # un solo lavoro pesante per volta; l'analisi (calcoli in codice) e' leggera
 MAX_LAVORI, MAX_CODA, MAX_AVVII_ORA = 40, 3, 6
 LIMITI = {'ricerca': {'secondi': 150, 'chiamate': 4, 'domande': 5, 'per_fonte': 8, 'prove': 40},
           'analisi': {'secondi': 90, 'chiamate': 2},
@@ -39,7 +42,7 @@ _STOP = frozenset('il lo la i gli le un uno una di a da in con su per tra fra e 
 
 
 class Fermo(Exception):
-    """Il lavoro si ferma: 'annullato', 'pausa' o 'tempo'."""
+    """Il lavoro si ferma: 'annullato', 'pausa', 'tempo' o 'consenso' (aspetta il tuo ok per far uscire dei dati: «serve te»)."""
 
     def __init__(self, motivo):
         super().__init__(motivo)
@@ -151,13 +154,21 @@ class Lavori:
             return len(nuova) != len(lst)
 
     def attivi(self):
-        return [x for x in self._carica() if x.get('stato') not in FINALI and x.get('stato') != 'in_pausa']
+        return [x for x in self._carica() if x.get('stato') not in FINALI and x.get('stato') not in ('in_pausa', 'serve_te')]
 
-    def prossimo(self):
+    def prossimo(self, solo_leggeri=False, solo_pesanti=False):
+        """Il prossimo lavoro in coda, da una corsia sola: leggeri (analisi) o pesanti (ricerca, compito)."""
         for x in self._carica():
-            if x.get('stato') == 'in_coda':
-                return x
+            if x.get('stato') != 'in_coda':
+                continue
+            pesante = x.get('tipo') in PESANTI
+            if (solo_leggeri and pesante) or (solo_pesanti and not pesante):
+                continue
+            return x
         return None
+
+    def in_corso_pesante(self):
+        return any(x.get('stato') == 'in_corso' and x.get('tipo') in PESANTI for x in self._carica())
 
     def avvii_ultima_ora(self):
         limite = (self._adesso() - timedelta(hours=1)).isoformat(timespec='seconds')
@@ -209,6 +220,11 @@ class Contesto:
         self.chiamate += 1
         try:
             return self.llm(compito, sistema, prompt, categorie, in_json)
+        except ServeConsenso:
+            self.chiamate -= 1      # la stessa chiamata si rifara' dopo il consenso: non conta due volte
+            raise Fermo('consenso')
+        except Fermo:
+            raise
         except Exception:      # noqa: BLE001  mai crash per colpa del modello
             return None
 
@@ -669,6 +685,8 @@ def esegui_lavoro(lavori, jid, fabbrica_ctx, alla_fine=None):
     except Fermo as f:
         if f.motivo == 'pausa':
             lavori.aggiorna(jid, stato='in_pausa', pausa_richiesta=False)
+        elif f.motivo == 'consenso':
+            lavori.aggiorna(jid, stato='serve_te', passo_corrente='Aspetto il tuo ok per usare un servizio esterno', pausa_richiesta=False)
         elif f.motivo == 'tempo':
             lavori.aggiorna(jid, stato='errore', errore='Ho superato il tempo massimo (%d secondi): riprova con una richiesta piu\' stretta.' % ctx.lim['secondi'])
         else:

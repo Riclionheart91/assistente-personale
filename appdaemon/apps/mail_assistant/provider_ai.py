@@ -274,8 +274,10 @@ class Router:
     `config_provider`: lista di dict (da apps.yaml, chiavi gia' risolte dai secrets) che si somma al catalogo."""
 
     def __init__(self, impost, consumi, chiavi, config_provider=(), post=_http_post, adesso=datetime.now, log=print,
-                 noti=lambda: (), audit_kv=None, orologio=time.monotonic, dormi=time.sleep):
+                 noti=lambda: (), audit_kv=None, orologio=time.monotonic, dormi=time.sleep, gate=None):
         self.impost, self.consumi, self.chiavi = impost, consumi, chiavi
+        # gate(servizio, nome, categorie, anteprima, motivo, jid) -> 'ok' | 'no' (o alza ServeConsenso): controllo di uscita (uscita.py)
+        self.gate = gate
         self._extra = {str(c.get('name') or c.get('nome')): c for c in (config_provider or []) if isinstance(c, dict)}
         self._post, self._adesso, self._log, self._noti = post, adesso, log, noti
         self._audit_kv = audit_kv        # (get, set)
@@ -352,7 +354,7 @@ class Router:
         return list(reversed(_json(self._audit_kv[0](KV_USCITE), [])[-n:]))
 
     # ----- chiamata
-    def chiedi(self, compito, sistema, prompt, categorie=(), uso_job=None, in_json=False):
+    def chiedi(self, compito, sistema, prompt, categorie=(), uso_job=None, in_json=False, jid=None, motivo=''):
         """Testo della risposta (con i valori veri rimessi) o None se nessun provider adatto puo' rispondere.
         `uso_job` e' un dict {'tok': n} aggiornato con i token usati. Alza SoloLocale solo se NON c'e' un modello locale."""
         conf = self.impost.leggi()
@@ -381,6 +383,11 @@ class Router:
                                  'esito': 'bloccato', 'motivo': type(e).__name__, 'classi': sorted(getattr(e, 'classi', []))})
                     continue      # fail-closed: non esce niente; prova un modello locale se c'e'
                 esito_priv = 'anonimizzato'
+                if self.gate is not None:      # l'utente decide: l'anteprima e' il testo GIA' anonimizzato, quello che uscirebbe davvero
+                    if self.gate(p['id'], p['nome'], categorie, p_out, motivo or compito, jid) != 'ok':
+                        self._audit({'quando': self._adesso().isoformat(timespec='seconds'), 'compito': compito, 'provider': p['id'],
+                                     'esito': 'vietato_da_te', 'categorie_dato': sorted(set(categorie))})
+                        continue
             testo = self._invia(p, compito, s_out, p_out, in_json, uso_job)
             if testo is None:
                 continue
@@ -528,8 +535,9 @@ class Web:
     """Ricerca e lettura di pagine pubbliche. Le richieste partono solo da testo gia' anonimo (la ricerca lo verifica di nuovo)."""
 
     def __init__(self, impost, chiavi, config=None, get_json=_http_get_json, post=_http_post, get_pagina=_get_pinned,
-                 risolvi=socket.getaddrinfo, noti=lambda: (), audit=None, adesso=datetime.now):
+                 risolvi=socket.getaddrinfo, noti=lambda: (), audit=None, adesso=datetime.now, gate=None):
         self.impost, self.chiavi, self.config = impost, chiavi, config or {}
+        self.gate = gate
         self._get_json, self._post, self._get_pagina, self._risolvi = get_json, post, get_pagina, risolvi
         self._noti, self._audit, self._adesso = noti, audit, adesso
         self._robots = {}
@@ -568,13 +576,15 @@ class Web:
             raise AN.ErroreAnonimizzazione('domanda sensibile')
         return m, anon.audit()
 
-    def cerca(self, q, max_risultati=5):
+    def cerca(self, q, max_risultati=5, jid=None, motivo=''):
         """[{titolo, url, estratto}] (solo http/https pubblici). ErroreWeb/ErroreAnonimizzazione se non si puo'."""
         c = self.impost.leggi()
         if not self.attivo():
             raise ErroreWeb('Ricerca web spenta.')
         qs, audit = self.query_sicura(q)
         k = c['web_provider']
+        if self.gate is not None and self.gate(k, CATALOGO_WEB.get(k, {}).get('nome', k), ['web'], qs, motivo or 'ricerca web', jid) != 'ok':
+            raise ErroreWeb('Hai vietato la ricerca web per questo servizio.')
         tit = []
         if k == 'brave':
             chiave = self._chiave_vera('brave')
