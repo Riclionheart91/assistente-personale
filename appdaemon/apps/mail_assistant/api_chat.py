@@ -334,6 +334,9 @@ class ChatMixin:
     def _chat_persona(self, text, now):
         """«Ricorda che Marco e' l'amministratore» e «avvisami quando risponde Marco»: preparo e chiedo conferma."""
         t = text.strip()
+        r = self._chat_luogo_timer(t)
+        if r:
+            return r
         m = self._RX_MEMORIA.match(t)
         if m:
             self.db.kv_set("chat_pending", json.dumps({"tipo": "memoria", "testo": m.group(1)}))
@@ -1198,6 +1201,8 @@ class ChatMixin:
         if tipo == "dest_scelta":
             self.db.kv_set("chat_pending", json.dumps(p))
             return "Dimmi a chi scrivo: il numero, il nome o l'indirizzo."
+        if tipo == "luogo":
+            return self._luogo_conferma(p)
         if tipo == "memoria":
             r = self.assistant.api("appunti_aggiungi", {"testo": p.get("testo"), "conferma": True})
             return "Fatto, me lo ricordo. Lo vedi (e lo correggi) in Impostazioni, \u00ABCosa so di te\u00BB." if r.get("ok") else (r.get("error") or "Non sono riuscito a segnarmelo.")

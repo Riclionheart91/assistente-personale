@@ -34,6 +34,7 @@ _PREFISSI = (
     ('casa_', 'casa'), ('lio_casa', 'casa'), ('casa', 'casa'),
     ('wallet', 'soldi'), ('bollett', 'soldi'), ('accantonament', 'soldi'), ('splitwise', 'soldi'), ('pagament', 'soldi'),
     ('contratt', 'soldi'), ('offert', 'soldi'), ('arera', 'soldi'), ('mercato', 'soldi'),
+    ('timer', 'calendario'), ('luoghi', 'calendario'), ('sveglia', 'calendario'),
     ('evento', 'calendario'), ('promemoria', 'calendario'), ('ha_agenda', 'calendario'), ('agenda', 'calendario'),
     ('mail', 'posta'), ('allegat', 'posta'), ('pratic', 'posta'), ('cartelle_outlook', 'posta'), ('sposta', 'posta'),
     ('cestina', 'posta'), ('bozza', 'posta'), ('mittent', 'posta'), ('outlook', 'posta'), ('riassunto', 'posta'),

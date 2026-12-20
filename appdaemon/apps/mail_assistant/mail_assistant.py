@@ -36,6 +36,7 @@ from api_mcp import McpMixin, modulo_mcp  # noqa: E402
 from api_browser import BrowserMixin, modulo_browser  # noqa: E402
 from api_obiettivi import ObiettiviMixin, modulo_obiettivi  # noqa: E402
 from api_contratti import ContrattiMixin, modulo_contratti  # noqa: E402
+from api_salute import SaluteMixin, modulo_salute  # noqa: E402
 from api_anagrafica import AnagraficaMixin, modulo_anagrafica  # noqa: E402
 from api_regole_ha import modulo_regole_ha  # noqa: E402
 from api_automazioni import modulo_automazioni  # noqa: E402
@@ -92,7 +93,7 @@ COMANDI_LENTI = frozenset({"contratto_analizza", "agente_provider_prova", "agent
                            # foto di documenti: scrivono file, leggono il testo (se c'e' un lettore) e parlano con MEGA
                            "documento_foto", "documento_proponi", "documento_crea", "documento_carica_mega"})
 
-class MailAssistant(CasaMixin, ControlliMixin, OrchestratoreMixin, AgenteMixin, AcquistiMixin, ContrattiMixin, ObiettiviMixin, BrowserMixin, PagineMixin, EsportaMixin, IdeeMixin, PersonalitaMixin, OsservatoriMixin, MemoriaMixin, McpMixin, PermessiMixin, AnagraficaMixin, CloudCollegaMixin, ChatMixin, hass.Hass):
+class MailAssistant(CasaMixin, ControlliMixin, OrchestratoreMixin, AgenteMixin, AcquistiMixin, SaluteMixin, ContrattiMixin, ObiettiviMixin, BrowserMixin, PagineMixin, EsportaMixin, IdeeMixin, PersonalitaMixin, OsservatoriMixin, MemoriaMixin, McpMixin, PermessiMixin, AnagraficaMixin, CloudCollegaMixin, ChatMixin, hass.Hass):
     todo_attivo = True  # initialize() lo mette a False se apps.yaml non dice altrimenti
     metriche = None     # initialize() crea metriche.Metriche(); nei test resta None
     SUGG_FRESCO = 30.0     # secondi: una copia dei suggerimenti cosi' giovane si da' senza fare altro
@@ -134,6 +135,7 @@ class MailAssistant(CasaMixin, ControlliMixin, OrchestratoreMixin, AgenteMixin, 
             r.aggiungi(modulo_browser(self))
             r.aggiungi(modulo_obiettivi(self))
             r.aggiungi(modulo_contratti(self))
+            r.aggiungi(modulo_salute(self))
             r.aggiungi(modulo_uscita(self))
             r.aggiungi(modulo_permessi(self))
             r.aggiungi(modulo_memoria(self))
@@ -232,6 +234,7 @@ class MailAssistant(CasaMixin, ControlliMixin, OrchestratoreMixin, AgenteMixin, 
                 self.log("istanza personale: server non avviato: %s" % type(e).__name__)
         else:
             self.listen_event(self.on_action, "mobile_app_notification_action")
+            self.listen_event(self.salute_azione, "mobile_app_notification_action")  # bottoni del timer
             self.listen_event(self.on_cmd, "assistente_cmd")  # comandi dal pannello in Home Assistant
             self.register_endpoint(self.on_http, "assistente")  # comandi dalla pagina standalone
             self.register_endpoint(self.on_http_persona, "lio")  # persone con codice personale (partner): solo comandi consentiti
@@ -242,7 +245,8 @@ class MailAssistant(CasaMixin, ControlliMixin, OrchestratoreMixin, AgenteMixin, 
                     rotte = {"/interno": self._interno_notifica} if len(str(self.args.get("istanza_segreto") or "")) >= istanza.SEGRETO_MIN else None
                     self._persone_server = server_persone.avvia(int(porta), self._persone_gestisci, origini, self.log, rotte=rotte,
                                                                     host=server_persone.host_valido(self.args.get("persone_bind")),
-                                                                    rotta_get=self._pagine_get)
+                                                                    rotta_get=self._pagine_get,
+                                                                    rotte_esterne={"/salute": self.salute_rotta})
                 except Exception as e:  # noqa: BLE001
                     self.log("persone: server non avviato: %s" % type(e).__name__)
         self.run_every(self.tick, "now+5", 60)
@@ -251,6 +255,7 @@ class MailAssistant(CasaMixin, ControlliMixin, OrchestratoreMixin, AgenteMixin, 
         self.run_every(self.push_giro, "now+120", 600)
         self.run_every(self.podcast_tick, "now+60", 60)   # podcast programmato (spento di default)
         self.run_every(self.obiettivi_giro, "now+1500", 3600)   # promemoria graduali degli obiettivi: silenzio e tetto giornaliero rispettati
+        self.run_every(self.salute_giro, "now+45", 60)   # timer, promemoria di luogo, sensori dell'app HA
         self.run_every(self.acquisti_giro, "now+900", 3600)   # monitor dei prezzi: dentro i tetti e solo col consenso di uscita
         self.run_every(self.osservatori_giro, "now+1200", 1800)   # osservatori: ogni 30 min, dentro i tetti e solo col consenso di uscita
         self.run_in(self.agente_giro_avvio, 45)           # lavori dell'Assistente rimasti a meta' per un riavvio
