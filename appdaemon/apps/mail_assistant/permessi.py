@@ -27,6 +27,7 @@ MAX_REG = 300
 
 _PREFISSI = (
     ('acquist', 'acquisti'),
+    ('osserva', 'esterne'),
     ('archivio_smb', 'archivio'), ('cloud_', 'cloud'), ('mega_', 'cloud'), ('documento_carica_mega', 'cloud'), ('backup_ora', 'cloud'),
     ('casa_', 'casa'), ('lio_casa', 'casa'), ('casa', 'casa'),
     ('wallet', 'soldi'), ('bollett', 'soldi'), ('accantonament', 'soldi'), ('splitwise', 'soldi'), ('pagament', 'soldi'),

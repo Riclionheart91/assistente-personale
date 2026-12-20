@@ -2,6 +2,8 @@
    confrontare i prezzi quando scrivi che vuoi comprare qualcosa. Stile Lio (verde acqua su scuro), nessun elemento copiato da altre app.
    Se questo modulo manca o fallisce, la chat funziona lo stesso. */
 
+const OSV = await import("./lio_extra_osservatori.js" + (new URL(import.meta.url).search || "")).catch(() => null);
+
 export const CSS = `
 .ch-pill{display:flex;align-items:center;gap:8px;align-self:center;max-width:calc(100% - 28px);margin:6px 14px 2px;padding:6px 8px 6px 12px;border-radius:20px;background:var(--card);border:1px solid var(--accent);color:var(--text);box-shadow:0 4px 14px rgba(0,0,0,.28);font-size:calc(13px * var(--ts,1));font-weight:600}
 .ch-pill[hidden]{display:none}
@@ -130,6 +132,7 @@ export function installa(p, h, o) {
     tPausa = setTimeout(() => {
       const prodotto = rilevaAcquisto(o.campo.value);
       while (slot.firstChild) slot.removeChild(slot.firstChild);
+      if (!prodotto && OSV) { OSV.proponiOsserva(p, h, slot, o.campo.value, dire); return; }   // «avvisami quando...»: anteprima e conferma
       if (!prodotto || prodotto === proposto) return;
       const ck = h("span", { class: "ck", "aria-hidden": "true", text: "✓" });
       const c = h("button", { class: "ch-card", "aria-pressed": "false", "aria-label": "Confronta i prezzi di " + prodotto }, ck,

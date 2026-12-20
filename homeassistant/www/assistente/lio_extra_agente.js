@@ -6,8 +6,9 @@
 
 /* Acquisti: modulo a parte (se manca, l'Assistente funziona lo stesso) */
 const ACQ = await import("./lio_extra_acquisti.js" + (new URL(import.meta.url).search || "")).catch(() => null);
+const OSV = await import("./lio_extra_osservatori.js" + (new URL(import.meta.url).search || "")).catch(() => null);
 
-export const CSS = (ACQ ? ACQ.CSS : "") + `
+export const CSS = (ACQ ? ACQ.CSS : "") + (OSV ? OSV.CSS : "") + `
 .ag-sec{display:flex;flex-direction:column;gap:8px;margin:0 0 20px}
 .ag-lista{border-radius:22px;background:var(--card);overflow:hidden;overflow:clip;isolation:isolate}
 .ag-card{display:flex;flex-direction:column;gap:8px;padding:12px 16px;background:var(--card);border-bottom:1px solid var(--sep)}
@@ -42,7 +43,8 @@ export const CSS = (ACQ ? ACQ.CSS : "") + `
 
 const vuota = (n) => { while (n && n.firstChild) n.removeChild(n.firstChild); };
 export const STATI = { in_coda: "In coda", in_corso: "In corso", in_pausa: "In pausa", serve_te: "Serve il tuo ok", finito: "Finito", errore: "Non riuscito", annullato: "Annullato" };
-export const TIPI = { ricerca: "Ricerca", analisi: "Analisi", compito: "Compito", acquisto: "Acquisto" };
+export const TIPI = { ricerca: "Ricerca", analisi: "Analisi", compito: "Compito", acquisto: "Acquisto", osserva: "Osservatori" };
+if (!OSV) delete TIPI.osserva;
 export const FONTI = { posta: "Posta", pratiche: "Pratiche", documenti: "Documenti", archivio: "Archivio in rete", cloud: "Cloud", soldi: "Soldi", casa: "Casa", agenda: "Agenda", inventario: "Inventario", web: "Web" };
 export const DATASET = { soldi: "Soldi (Wallet)", casa: "Un sensore di Casa", csv: "Un file CSV dell'archivio" };
 export const CATEGORIE = { posta: "Posta", pratiche: "Pratiche", documenti: "Documenti", archivio: "Archivio", cloud: "Cloud", soldi: "Soldi", casa: "Casa", agenda: "Agenda", inventario: "Inventario", web: "Ricerca web" };
@@ -130,6 +132,7 @@ export function montaAssistente(p, h, box, opz) {
   function disegnaModulo() {
     vuota(modulo);
     if (!stato) { modulo.appendChild(h("div", { class: "ag-vuoto", text: "L'Assistente non è ancora disponibile sul tuo Lio." })); return; }
+    if (tipo === "osserva" && OSV) { OSV.moduloOsservatori(p, h, modulo, { dire }); return; }
     if (tipo === "acquisto" && ACQ) {
       ACQ.moduloAcquisto(p, h, modulo, { dire, avvia: async (a) => {
         const j = await p.call("acquisto_avvia", a);
