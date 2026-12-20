@@ -106,9 +106,14 @@ class OrchestratoreMixin:
             if hasattr(e, 'messaggio'):
                 return {'ok': False, 'data': None, 'error': e.messaggio}
             raise
-        if self.moduli.delega(nome):
-            return self.assistant.api(nome, args)
-        return self.moduli.esegui(nome, args)
+        from api_mcp import segna_origine_lio
+        segna_origine_lio(True)         # gli strumenti esterni distinguono Lio dall'utente
+        try:
+            if self.moduli.delega(nome):
+                return self.assistant.api(nome, args)
+            return self.moduli.esegui(nome, args)
+        finally:
+            segna_origine_lio(False)
 
     def _ia_chiama_llm(self, sistema, messaggi):
         testo = '\n\n'.join('%s: %s' % ('Utente' if m.get('role') == 'user' else 'Lio', m.get('content', ''))

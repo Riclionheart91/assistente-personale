@@ -5373,7 +5373,15 @@ class AssistentePanel extends HTMLElement {
           h("span", { class: "badge " + (okServ(x) ? "ok" : "warn"), text: String(x.stato) })));
       }
       b.appendChild(h("section", { class: "sec" }, coll,
-        h("div", { class: "imp-foot", text: "Password e chiavi non si inseriscono qui: restano nel file dei segreti di Home Assistant." })));
+        h("div", { class: "imp-foot", text: "Password e chiavi dei servizi di Lio non si inseriscono qui: restano nel file dei segreti di Home Assistant." })));
+      // Strumenti esterni (MCP): server scelti da te, uno per uno (modulo caricato solo qui)
+      const boxMcp = h("div", { class: "sec" });
+      b.appendChild(boxMcp);
+      if (EXTRA && EXTRA.caricaMcp) EXTRA.caricaMcp().then((M) => {
+        if (!M || typeof M.montaMcp !== "function") return;
+        if (M.CSS && !this._cssMcp) { this._cssMcp = true; const st = document.createElement("style"); st.textContent = M.CSS; this.shadowRoot.appendChild(st); }
+        M.montaMcp(this, h, boxMcp);
+      }, () => {});
     }
   }
 }

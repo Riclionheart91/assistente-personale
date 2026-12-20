@@ -150,7 +150,8 @@ CONFERMA_VINCOLANTE = frozenset({'esporta_crea', 'podcast_crea', 'podcast_altopa
                                   'agente_elimina', 'agente_config', 'uscita_regola_togli', 'uscita_config', 'agente_provider_collega', 'agente_provider_scollega', 'agente_web_collega',
                                   'memoria_aggiungi', 'memoria_modifica', 'memoria_dimentica', 'memoria_escludi', 'memoria_escludi_togli', 'memoria_proposta_accetta',
                                   'memoria_dimentica_tutto', 'acquisti_togli', 'acquisti_monitor_togli', 'acquisti_config', 'mail_feed_azione', 'mail_feed_viste',
-                                  'osserva_togli', 'osserva_config'})
+                                  'osserva_togli', 'osserva_config', 'mcp_server_aggiungi', 'mcp_server_togli', 'mcp_server_imposta', 'mcp_strumento_imposta',
+                                  'mcp_chiama'})
 
 # a quale area appartiene ogni mixin dell'Assistant (cio' che non e' qui sotto va in 'sistema')
 DOMINIO_MIXIN = {

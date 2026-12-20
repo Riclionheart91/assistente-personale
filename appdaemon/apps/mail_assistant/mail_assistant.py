@@ -32,6 +32,7 @@ from api_osservatori import OsservatoriMixin, modulo_osservatori  # noqa: E402
 from api_idee import IdeeMixin, modulo_idee  # noqa: E402
 from api_personalita import PersonalitaMixin, modulo_personalita  # noqa: E402
 from api_esporta import EsportaMixin, modulo_esporta  # noqa: E402
+from api_mcp import McpMixin, modulo_mcp  # noqa: E402
 from api_anagrafica import AnagraficaMixin, modulo_anagrafica  # noqa: E402
 from api_regole_ha import modulo_regole_ha  # noqa: E402
 from api_automazioni import modulo_automazioni  # noqa: E402
@@ -88,7 +89,7 @@ COMANDI_LENTI = frozenset({"agente_provider_prova", "agente_web_prova", "archivi
                            # foto di documenti: scrivono file, leggono il testo (se c'e' un lettore) e parlano con MEGA
                            "documento_foto", "documento_proponi", "documento_crea", "documento_carica_mega"})
 
-class MailAssistant(CasaMixin, ControlliMixin, OrchestratoreMixin, AgenteMixin, PagineMixin, AcquistiMixin, EsportaMixin, IdeeMixin, PersonalitaMixin, OsservatoriMixin, MemoriaMixin, PermessiMixin, AnagraficaMixin, CloudCollegaMixin, ChatMixin, hass.Hass):
+class MailAssistant(CasaMixin, ControlliMixin, OrchestratoreMixin, AgenteMixin, AcquistiMixin, PagineMixin, EsportaMixin, IdeeMixin, PersonalitaMixin, OsservatoriMixin, MemoriaMixin, PermessiMixin, McpMixin, AnagraficaMixin, CloudCollegaMixin, ChatMixin, hass.Hass):
     todo_attivo = True  # initialize() lo mette a False se apps.yaml non dice altrimenti
     metriche = None     # initialize() crea metriche.Metriche(); nei test resta None
     SUGG_FRESCO = 30.0     # secondi: una copia dei suggerimenti cosi' giovane si da' senza fare altro
@@ -126,6 +127,7 @@ class MailAssistant(CasaMixin, ControlliMixin, OrchestratoreMixin, AgenteMixin, 
             r.aggiungi(modulo_osservatori(self))
             r.aggiungi(modulo_idee(self))
             r.aggiungi(modulo_personalita(self))
+            r.aggiungi(modulo_mcp(self))
             r.aggiungi(modulo_uscita(self))
             r.aggiungi(modulo_permessi(self))
             r.aggiungi(modulo_memoria(self))
@@ -852,7 +854,7 @@ class MailAssistant(CasaMixin, ControlliMixin, OrchestratoreMixin, AgenteMixin, 
     # comandi di sola lettura: niente aggiornamento del sensore in Home Assistant
     READ_CMDS = frozenset(("vita_stato", "lio_suggerimenti", "pagamenti_prossimi", "documento_foto", "documento_pagina_togli", "documento_annulla", "documento_proponi", "documento_stato", "documenti_elenco", "appunti_elenco", "proposte_pronte", "voce_stato", "voce_trascrivi", "allegati_stato", "cartelle_outlook", "status", "today", "home", "pratiche", "pratica", "mail", "mail_feed", "mail_feed_viste", "mail_feed_perche", "mail_dettaglio", "riassunto",
                            "settings_get", "servizio_stato", "wallet_scrittura_verifica", "outlook_invio_verifica", "ha_agenda", "wallet", "bollette", "bollette_confronta", "stile_stato", "wallet_scheda", "wallet_verifica", "wallet_categorie", "wallet_categorie_elenco", "wallet_cerca", "wallet_regole", "splitwise",
-                           "sposta_proponi", "storico_stato", "memorie", "pratica_stato", "registro", "regole", "regola_proponi", "contratti", "decisioni", "sparite", "mega_stato", "inventario_manca", "inventario_cerca", "cloud_stato", "cloud_cerca", "cloud_leggi", "consigli", "diag_cpu", "metriche", "chat_registro", "wallet_etichette_elenco", "wallet_regole_elenco", "wallet_regola_proponi", "mail_allegato", "mega_cartelle", "casa_elenco", "lio_casa_rapido", "casa_home", "casa_vista", "casa_diagnostica", "archivio_smb_stato", "archivio_smb_cerca", "archivio_smb_elenco", "archivio_smb_leggi", "agente_lavori", "agente_stato", "agente_uscite", "ricerca_stato", "ricerca_risultato", "analisi_stato", "analisi_risultato", "compito_stato", "compito_risultato", "ricerca_avvia", "analisi_avvia", "compito_avvia", "ricerca_annulla", "analisi_annulla", "compito_annulla", "compito_pausa", "compito_riprendi", "acquisti_lista", "acquisto_stato", "acquisto_risultato", "idee_elenco", "personalita_stato", "personalita_anteprima", "personalita_da_frase"))
+                           "sposta_proponi", "storico_stato", "memorie", "pratica_stato", "registro", "regole", "regola_proponi", "contratti", "decisioni", "sparite", "mega_stato", "inventario_manca", "inventario_cerca", "cloud_stato", "cloud_cerca", "cloud_leggi", "consigli", "diag_cpu", "metriche", "chat_registro", "wallet_etichette_elenco", "wallet_regole_elenco", "wallet_regola_proponi", "mail_allegato", "mega_cartelle", "casa_elenco", "lio_casa_rapido", "casa_home", "casa_vista", "casa_diagnostica", "archivio_smb_stato", "archivio_smb_cerca", "archivio_smb_elenco", "archivio_smb_leggi", "agente_lavori", "agente_stato", "agente_uscite", "ricerca_stato", "ricerca_risultato", "analisi_stato", "analisi_risultato", "compito_stato", "compito_risultato", "ricerca_avvia", "analisi_avvia", "compito_avvia", "ricerca_annulla", "analisi_annulla", "compito_annulla", "compito_pausa", "compito_riprendi", "acquisti_lista", "acquisto_stato", "acquisto_risultato", "idee_elenco", "personalita_stato", "personalita_anteprima", "personalita_da_frase", "mcp_server_elenco", "mcp_registro"))
 
     def diag_cpu(self, args):
         """Diagnostica a richiesta (sola lettura): CPU per thread dell'intero AppDaemon in una finestra breve, con le
