@@ -25,6 +25,7 @@ from api_orchestratore import OrchestratoreMixin, modulo_orchestratore  # noqa: 
 from permessi import NonPermesso as PermNon  # noqa: E402
 from api_permessi import PermessiMixin, modulo_permessi  # noqa: E402
 from api_agente import AgenteMixin, modulo_agente, modulo_uscita, modulo_libreria  # noqa: E402
+from api_pagine import PagineMixin, modulo_pagine  # noqa: E402
 from api_acquisti import AcquistiMixin, modulo_acquisti  # noqa: E402
 from api_anagrafica import AnagraficaMixin, modulo_anagrafica  # noqa: E402
 from api_regole_ha import modulo_regole_ha  # noqa: E402
@@ -82,7 +83,7 @@ COMANDI_LENTI = frozenset({"agente_provider_prova", "agente_web_prova", "archivi
                            # foto di documenti: scrivono file, leggono il testo (se c'e' un lettore) e parlano con MEGA
                            "documento_foto", "documento_proponi", "documento_crea", "documento_carica_mega"})
 
-class MailAssistant(CasaMixin, ControlliMixin, OrchestratoreMixin, AgenteMixin, AcquistiMixin, PermessiMixin, AnagraficaMixin, CloudCollegaMixin, ChatMixin, hass.Hass):
+class MailAssistant(CasaMixin, ControlliMixin, OrchestratoreMixin, AgenteMixin, PagineMixin, AcquistiMixin, PermessiMixin, AnagraficaMixin, CloudCollegaMixin, ChatMixin, hass.Hass):
     todo_attivo = True  # initialize() lo mette a False se apps.yaml non dice altrimenti
     metriche = None     # initialize() crea metriche.Metriche(); nei test resta None
     SUGG_FRESCO = 30.0     # secondi: una copia dei suggerimenti cosi' giovane si da' senza fare altro
@@ -120,6 +121,7 @@ class MailAssistant(CasaMixin, ControlliMixin, OrchestratoreMixin, AgenteMixin, 
             r.aggiungi(modulo_uscita(self))
             r.aggiungi(modulo_permessi(self))
             r.aggiungi(modulo_libreria(self))
+            r.aggiungi(modulo_pagine(self))
             r.aggiungi(modulo_thread(self))
             r.aggiungi(modulo_anagrafica(self))
             r.aggiungi(modulo_cloud_collega(self))
@@ -221,7 +223,8 @@ class MailAssistant(CasaMixin, ControlliMixin, OrchestratoreMixin, AgenteMixin, 
                     origini = self.args.get("persone_origini") or ["https://riclionheart91.github.io"]
                     rotte = {"/interno": self._interno_notifica} if len(str(self.args.get("istanza_segreto") or "")) >= istanza.SEGRETO_MIN else None
                     self._persone_server = server_persone.avvia(int(porta), self._persone_gestisci, origini, self.log, rotte=rotte,
-                                                                    host=server_persone.host_valido(self.args.get("persone_bind")))
+                                                                    host=server_persone.host_valido(self.args.get("persone_bind")),
+                                                                    rotta_get=self._pagine_get)
                 except Exception as e:  # noqa: BLE001
                     self.log("persone: server non avviato: %s" % type(e).__name__)
         self.run_every(self.tick, "now+5", 60)
@@ -1076,7 +1079,11 @@ class MailAssistant(CasaMixin, ControlliMixin, OrchestratoreMixin, AgenteMixin, 
 
     # istanza personale (lato sua):
     def _istanza_ingresso(self, dati, intestazioni, peer):
-        return istanza.gestisci_istanza(self.run_cmd, self.args.get("istanza_segreto"), intestazioni, dati)
+        def esegui(cmd, args):
+            if cmd == "pagine_servi":     # solo l'istanza di Riccardo, col segreto: serve il link di una pagina di questa istanza
+                return self.pagine_servi_interno(args)
+            return self.run_cmd(cmd, args)
+        return istanza.gestisci_istanza(esegui, self.args.get("istanza_segreto"), intestazioni, dati)
 
     FILE_COLLEGAMENTI = {"mail": ("token_outlook.json",), "cloud": ("token_gdrive.json", "token_onedrive.json", "rclone.conf")}
 
