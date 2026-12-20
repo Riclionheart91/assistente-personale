@@ -19,7 +19,7 @@
 1. Benessere › «Crea codice per il Comando rapido». Il codice (`dXXXXXX.…`) si vede **una volta**: copialo subito. «Nuovo codice» sostituisce il vecchio (che smette di funzionare).
 2. App **Comandi** › Automazione › Nuova › «Ora del giorno» 07:30 › Esegui subito.
 3. Azioni: «Trova campioni Salute» per *Sonno* (ultimo giorno), poi per *Passi* e *Frequenza cardiaca a riposo*; calcola ore (sonno_ore = somma durate in ore).
-4. «Ottieni contenuti dell'URL»: URL `https://homeassistant-1.tail5d3791.ts.net:8443/salute`, Metodo **POST**, Corpo **JSON** con i campi:
+4. «Ottieni contenuti dell'URL»: URL `https://IL-TUO-NODO.TUA-TAILNET.ts.net:8443/salute`, Metodo **POST**, Corpo **JSON** con i campi:
    - `token` (testo: il codice, incollato nel Comando; non scriverlo in note o chat)
    - `sonno_ore` (numero 0–24), `sonno_profondo_min`, `sonno_rem_min`
    - `passi` (0–100000), `energia_kcal`, `allenamento_min`

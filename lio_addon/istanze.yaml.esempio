@@ -6,7 +6,7 @@ mail_assistant:
   todo_entity: todo.promemoria
   calendar_entity: calendar.personale
   persone_porta: 5055
-  persone_origini: ["https://riclionheart91.github.io", "https://homeassistant-1.tail5d3791.ts.net"]
+  persone_origini: ["https://riclionheart91.github.io", "https://IL-TUO-NODO.TUA-TAILNET.ts.net"]
   istanza_porta: 5056
   istanza_segreto: !secret lio_istanza_segreto
   outlook_client_id: !secret outlook_client_id

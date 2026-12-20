@@ -40,7 +40,7 @@ class Sicurezza(unittest.TestCase):
     def test_url_interni_bloccati(self):
         for u in ('http://127.0.0.1', 'http://localhost:8123', 'https://2130706433/', 'http://0x7f.0.0.1', 'http://0177.0.0.1', 'https://10.0.0.5', 'https://192.168.1.1',
                   'http://172.16.0.1', 'https://100.64.0.1', 'http://169.254.169.254/latest/meta-data', 'http://[::1]/', 'http://[::ffff:127.0.0.1]/',
-                  'https://x.tail5d3791.ts.net', 'http://homeassistant.local:8123', 'http://nas.lan', 'http://metadata.google.internal', 'http://intranet'):
+                  'https://x.example-tailnet.ts.net', 'http://homeassistant.local:8123', 'http://nas.lan', 'http://metadata.google.internal', 'http://intranet'):
             with self.assertRaises(BS.UrlNonAmmesso, msg=u):
                 BS.valida_url(u, PUB)
 
