@@ -36,11 +36,12 @@ def _interno_privato(ip):
     return a.is_loopback or a.is_private or a.is_link_local
 
 
-def crea_server(porta, gestisci_fn, origini=(), log=print, host='127.0.0.1', rotte=None):
+def crea_server(porta, gestisci_fn, origini=(), log=print, host='127.0.0.1', rotte=None, rotte_esterne=None):
     """gestisci_fn(dati, ip) -> (dict, stato). `origini`: le sole origini web ammesse (CORS); vuote = nessuna origine esterna.
     `rotte`: percorsi INTERNI {'/interno': fn(dati, intestazioni, peer) -> (dict, stato)} tra le istanze di Lio: mai da browser
     (con un'intestazione Origin sono rifiutati), mai da fuori dal computer (solo peer 127.0.0.1/::1), senza CORS."""
     rotte = dict(rotte or {})
+    esterne = dict(rotte_esterne or {})   # percorsi con codice proprio (es. /salute dai Comandi rapidi): raggiungibili dalla rete privata, mai da browser
     ammesse = tuple(o.rstrip('/') for o in origini)
 
     class H(BaseHTTPRequestHandler):
@@ -92,7 +93,10 @@ def crea_server(porta, gestisci_fn, origini=(), log=print, host='127.0.0.1', rot
         def do_POST(self):
             percorso = self.path.split('?')[0]
             interna = rotte.get(percorso)
-            if percorso != PERCORSO and interna is None:
+            esterna = esterne.get(percorso)
+            if esterna is not None and self.headers.get('Origin'):
+                return self._rispondi(404, {'ok': False, 'data': None, 'error': 'Non trovato.'})
+            if percorso != PERCORSO and interna is None and esterna is None:
                 return self._rispondi(404, {'ok': False, 'data': None, 'error': 'Non trovato.'})
             if interna is not None and (self.headers.get('Origin') or self.client_address[0] not in ('127.0.0.1', '::1')
                                         or self.headers.get('X-Forwarded-For')):
@@ -111,7 +115,9 @@ def crea_server(porta, gestisci_fn, origini=(), log=print, host='127.0.0.1', rot
             except (ValueError, UnicodeDecodeError):
                 return self._rispondi(400, {'ok': False, 'data': None, 'error': 'Richiesta non valida.'})
             try:
-                if interna is not None:
+                if esterna is not None:
+                    res, stato = esterna(dati, self.headers, self._ip())
+                elif interna is not None:
                     res, stato = interna(dati, self.headers, self.client_address[0])
                 else:
                     res, stato = gestisci_fn(dati, self._ip())
@@ -125,9 +131,9 @@ def crea_server(porta, gestisci_fn, origini=(), log=print, host='127.0.0.1', rot
     return srv
 
 
-def avvia(porta, gestisci_fn, origini=(), log=print, rotte=None, host='127.0.0.1'):
+def avvia(porta, gestisci_fn, origini=(), log=print, rotte=None, host='127.0.0.1', rotte_esterne=None):
     host = host_valido(host)
-    srv = crea_server(porta, gestisci_fn, origini, log, host=host, rotte=rotte)
+    srv = crea_server(porta, gestisci_fn, origini, log, host=host, rotte=rotte, rotte_esterne=rotte_esterne)
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     log('persone: in ascolto su %s:%s' % (host, porta))
     return srv

@@ -5264,6 +5264,14 @@ class AssistentePanel extends HTMLElement {
         if (M.CSS && !this._cssAgente) { this._cssAgente = true; const st = document.createElement("style"); st.textContent = M.CSS; this.shadowRoot.appendChild(st); }
         M.montaImpostazioni(this, h, boxAg);
       }, () => {});
+      const boxBn = h("div", { class: "sec" });
+      b.appendChild(boxBn);
+      if (EXTRA && EXTRA.caricaSalute) EXTRA.caricaSalute().then((M) => {
+        if (!M) return;
+        if (M.CSS && !this._cssSalute) { this._cssSalute = true; const st = document.createElement("style"); st.textContent = M.CSS; this.shadowRoot.appendChild(st); }
+        M.montaBenessere(this, h, boxBn);
+        M.montaLuoghi(this, h, boxBn);
+      }, () => {});
       return;
     }
     if (sez === "copie" || sez === "cloud") {

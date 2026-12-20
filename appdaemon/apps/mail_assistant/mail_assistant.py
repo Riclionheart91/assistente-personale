@@ -26,6 +26,7 @@ from permessi import NonPermesso as PermNon  # noqa: E402
 from api_permessi import PermessiMixin, modulo_permessi  # noqa: E402
 from api_agente import AgenteMixin, modulo_agente, modulo_uscita, modulo_libreria  # noqa: E402
 from api_acquisti import AcquistiMixin, modulo_acquisti  # noqa: E402
+from api_salute import SaluteMixin, modulo_salute  # noqa: E402
 from api_anagrafica import AnagraficaMixin, modulo_anagrafica  # noqa: E402
 from api_regole_ha import modulo_regole_ha  # noqa: E402
 from api_automazioni import modulo_automazioni  # noqa: E402
@@ -82,7 +83,7 @@ COMANDI_LENTI = frozenset({"agente_provider_prova", "agente_web_prova", "archivi
                            # foto di documenti: scrivono file, leggono il testo (se c'e' un lettore) e parlano con MEGA
                            "documento_foto", "documento_proponi", "documento_crea", "documento_carica_mega"})
 
-class MailAssistant(CasaMixin, ControlliMixin, OrchestratoreMixin, AgenteMixin, AcquistiMixin, PermessiMixin, AnagraficaMixin, CloudCollegaMixin, ChatMixin, hass.Hass):
+class MailAssistant(CasaMixin, ControlliMixin, OrchestratoreMixin, AgenteMixin, AcquistiMixin, SaluteMixin, PermessiMixin, AnagraficaMixin, CloudCollegaMixin, ChatMixin, hass.Hass):
     todo_attivo = True  # initialize() lo mette a False se apps.yaml non dice altrimenti
     metriche = None     # initialize() crea metriche.Metriche(); nei test resta None
     SUGG_FRESCO = 30.0     # secondi: una copia dei suggerimenti cosi' giovane si da' senza fare altro
@@ -117,6 +118,7 @@ class MailAssistant(CasaMixin, ControlliMixin, OrchestratoreMixin, AgenteMixin, 
             r.aggiungi(modulo_orchestratore(self))
             r.aggiungi(modulo_agente(self))
             r.aggiungi(modulo_acquisti(self))
+            r.aggiungi(modulo_salute(self))
             r.aggiungi(modulo_uscita(self))
             r.aggiungi(modulo_permessi(self))
             r.aggiungi(modulo_libreria(self))
@@ -212,6 +214,7 @@ class MailAssistant(CasaMixin, ControlliMixin, OrchestratoreMixin, AgenteMixin, 
                 self.log("istanza personale: server non avviato: %s" % type(e).__name__)
         else:
             self.listen_event(self.on_action, "mobile_app_notification_action")
+            self.listen_event(self.salute_azione, "mobile_app_notification_action")  # bottoni del timer
             self.listen_event(self.on_cmd, "assistente_cmd")  # comandi dal pannello in Home Assistant
             self.register_endpoint(self.on_http, "assistente")  # comandi dalla pagina standalone
             self.register_endpoint(self.on_http_persona, "lio")  # persone con codice personale (partner): solo comandi consentiti
@@ -221,13 +224,15 @@ class MailAssistant(CasaMixin, ControlliMixin, OrchestratoreMixin, AgenteMixin, 
                     origini = self.args.get("persone_origini") or ["https://riclionheart91.github.io"]
                     rotte = {"/interno": self._interno_notifica} if len(str(self.args.get("istanza_segreto") or "")) >= istanza.SEGRETO_MIN else None
                     self._persone_server = server_persone.avvia(int(porta), self._persone_gestisci, origini, self.log, rotte=rotte,
-                                                                    host=server_persone.host_valido(self.args.get("persone_bind")))
+                                                                    host=server_persone.host_valido(self.args.get("persone_bind")),
+                                                                    rotte_esterne={"/salute": self.salute_rotta})
                 except Exception as e:  # noqa: BLE001
                     self.log("persone: server non avviato: %s" % type(e).__name__)
         self.run_every(self.tick, "now+5", 60)
         if not self._membro:
             self.run_every(self.heartbeat, "now+2", 60)   # sensor.lio_attivo: se manca, Home Assistant manda lui le notifiche
         self.run_every(self.push_giro, "now+120", 600)
+        self.run_every(self.salute_giro, "now+45", 60)   # timer, promemoria di luogo, sensori dell'app HA
         self.run_every(self.acquisti_giro, "now+900", 3600)   # monitor dei prezzi: dentro i tetti e solo col consenso di uscita
         self.run_in(self.agente_giro_avvio, 45)           # lavori dell'Assistente rimasti a meta' per un riavvio
         if not self._membro:                               # la Casa la guarda solo l'istanza di Riccardo
