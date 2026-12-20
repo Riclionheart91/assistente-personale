@@ -441,7 +441,8 @@ class LioHost:
             tok = os.environ.get('SUPERVISOR_TOKEN', '')
             if not tok:
                 raise RuntimeError('SUPERVISOR_TOKEN assente: l\'add-on non ha homeassistant_api')
-            self._client = HAClient(tok, log=self.log)
+            self._client = HAClient(tok, url_rest=os.environ.get('LIO_HA_REST') or URL_REST,
+                                    url_ws=os.environ.get('LIO_HA_WS') or URL_WS, log=self.log)
         self._client.log = self.log
         self._client.su_evento = self._su_evento
         self._client.su_stato = self._su_stato

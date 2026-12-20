@@ -1,0 +1,13 @@
+configuration:
+  log_level:
+    name: Livello del registro
+    description: Quanto dettagliato e' il registro.
+  istanze_file:
+    name: File delle istanze
+    description: Nome del file con le istanze di Lio, nella cartella del componente.
+  secrets_file:
+    name: File dei segreti
+    description: Nome del file con i segreti (!secret).
+  forza_avvio:
+    name: Forza avvio
+    description: Parte anche se un altro Lio e' attivo. Solo per emergenze.
