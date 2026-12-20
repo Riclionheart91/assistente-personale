@@ -114,6 +114,7 @@ class OrchestratoreMixin:
         testo = '\n\n'.join('%s: %s' % ('Utente' if m.get('role') == 'user' else 'Lio', m.get('content', ''))
                             for m in messaggi)
         self._ia_conta()
+        sistema = self._pers_sistema(sistema)
         out = self.assistant._gen(sistema, testo, False, 'orchestratore')
         if out is None:
             raise RuntimeError('IA non disponibile')   # il motore passa al ripiego
