@@ -2331,14 +2331,16 @@ class AssistentePanel extends HTMLElement {
   }
 
   /* "Cosa so di te": appunti che mi hai detto di ricordare e cose che tengo d'occhio. Tutto modificabile da te. */
-  _sezioneAppunti(b) {
-    b.appendChild(h("div", { class: "imp-foot", text: "Quello che mi dici di ricordare, anche in chat (\u00ABricorda che\u2026\u00BB). Va ai modelli solo mascherato." }));
+  _sezioneAppunti(b, soloOsservatori) {
     const lista = h("div");
     const att = h("div");
-    b.appendChild(lista); 
     const campo = h("input", { class: "search", type: "text", maxlength: "160", placeholder: "Es. Marco \u00E8 l'amministratore del condominio", "aria-label": "Nuovo appunto" });
     const aggiungi = h("button", { class: "btn primary" }, "Aggiungi");
-    b.appendChild(h("div", { class: "btn-row", style: "align-items:center" }, campo, aggiungi));
+    if (!soloOsservatori) {
+      b.appendChild(h("div", { class: "imp-foot", text: "Quello che mi dici di ricordare, anche in chat (\u00ABricorda che\u2026\u00BB). Va ai modelli solo mascherato." }));
+      b.appendChild(lista);
+      b.appendChild(h("div", { class: "btn-row", style: "align-items:center" }, campo, aggiungi));
+    }
     b.appendChild(h("div", { class: "eyebrow", text: "Cose che tengo d'occhio" }));
     b.appendChild(att);
     const disegna = (d) => {
@@ -5251,7 +5253,17 @@ class AssistentePanel extends HTMLElement {
       return;
     }
     if (sez === "appunti" || sez === "impara") {
-      this._sezioneAppunti(b);
+      const slotMem = h("div");
+      b.appendChild(slotMem);
+      const vecchia = () => this._sezioneAppunti(slotMem);
+      if (EXTRA && EXTRA.caricaMemoria) {
+        EXTRA.caricaMemoria().then((M) => {
+          if (!M) { vecchia(); return; }
+          if (!this._cssMemoria) { this._cssMemoria = true; const st = document.createElement("style"); st.textContent = M.CSS; this.shadowRoot.appendChild(st); }
+          M.monta(this, h, slotMem, { chiedi: (t, d) => this._chiediTesto ? this._chiediTesto(t, d) : Promise.resolve(window.prompt(t, d)) });
+          this._sezioneAppunti(slotMem, true);
+        }, vecchia);
+      } else vecchia();
       this._sezioneStile(b);
       this._sezioneMemorie(b);
       return;
