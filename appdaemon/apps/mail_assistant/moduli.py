@@ -147,12 +147,12 @@ def da_classi(nome, descrizione, assistente, classi, leggere=(), lenti=()):
 # comandi che il motore rifiuta senza args['conferma'] is True (controllo nel corpo): la marcatura e' vincolante, non ricavata
 CONFERMA_VINCOLANTE = frozenset({'accantonamento_salva', 'accantonamento_elimina', 'bolletta_reclamo', 'settings_set', 'push_disattiva',
                                   'archivio_smb_scansiona', 'archivio_smb_imposta', 'archivio_smb_copie',
-                                  'agente_elimina', 'agente_config', 'uscita_regola_togli', 'uscita_config', 'agente_provider_collega', 'agente_provider_scollega', 'agente_web_collega'})
+                                  'agente_elimina', 'agente_config', 'uscita_regola_togli', 'uscita_config', 'agente_provider_collega', 'agente_provider_scollega', 'agente_web_collega', 'mail_feed_azione', 'mail_feed_viste'})
 
 # a quale area appartiene ogni mixin dell'Assistant (cio' che non e' qui sotto va in 'sistema')
 DOMINIO_MIXIN = {
     'SoldiMixin': 'soldi', 'SoldiRegoleMixin': 'soldi', 'AccantonamentiMixin': 'soldi', 'BolletteMixin': 'soldi',
-    'PostaMixin': 'posta', 'RegoleMixin': 'posta', 'BozzeMixin': 'posta', 'OutlookStrutturaMixin': 'posta', 'IngestMixin': 'posta',
+    'PostaMixin': 'posta', 'FeedMixin': 'posta', 'RegoleMixin': 'posta', 'BozzeMixin': 'posta', 'OutlookStrutturaMixin': 'posta', 'IngestMixin': 'posta',
     'PraticheMixin': 'pratiche', 'DocumentiMixin': 'pratiche', 'AllegatiMixin': 'pratiche', 'StoricoMixin': 'pratiche',
     'InventarioMixin': 'inventario', 'PromemoriaMixin': 'agenda',
 }
