@@ -127,9 +127,11 @@ class Uscite:
     # ----- decisione
     def valuta(self, servizio, nome, categorie, anteprima, motivo='', jid=None, compito=''):
         """'ok' se puo' uscire, 'no' se e' vietato; alza ServeConsenso se serve la risposta dell'utente."""
+        cats = _cats(categorie)
+        if 'benessere' in cats:      # salute e sonno non escono MAI, con il controllo acceso o spento e qualsiasi regola
+            return 'no'
         if not self.impostazioni()['attiva']:
             return 'ok'
-        cats = _cats(categorie)
         esiti = [self._regola(servizio, c) for c in cats]
         if any(r and r['modo'] == 'mai' for r in esiti):
             return 'no'

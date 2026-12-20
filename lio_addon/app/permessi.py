@@ -16,20 +16,25 @@ from datetime import datetime
 LIVELLI = ('nessuno', 'lettura', 'lettura_proposta', 'scrittura_conferma')
 NOMI_LIVELLO = {'nessuno': 'Nessun accesso', 'lettura': 'Solo lettura', 'lettura_proposta': 'Lettura e proposta',
                 'scrittura_conferma': 'Lettura e scrittura con conferma'}
-CONNESSIONI = ('posta', 'cloud', 'calendario', 'casa', 'soldi', 'archivio', 'esterne')
+CONNESSIONI = ('posta', 'cloud', 'calendario', 'casa', 'soldi', 'archivio', 'esterne', 'acquisti', 'condivisione', 'mcp')
 NOMI_CONN = {'posta': 'Posta e pratiche', 'cloud': 'Cloud (Drive, OneDrive, Mega)', 'calendario': 'Calendario e promemoria',
-             'casa': 'Casa', 'soldi': 'Soldi', 'archivio': 'Archivio in rete', 'esterne': 'Internet e AI esterne'}
+             'casa': 'Casa', 'soldi': 'Soldi', 'archivio': 'Archivio in rete', 'esterne': 'Internet e AI esterne', 'acquisti': 'Acquisti e ricerche prodotti', 'condivisione': 'Pagine condivise', 'mcp': 'Strumenti esterni (MCP)'}
 PREDEFINITI = {'posta': 'lettura_proposta', 'cloud': 'lettura_proposta', 'calendario': 'lettura_proposta', 'casa': 'lettura_proposta',
-               'soldi': 'lettura_proposta', 'archivio': 'lettura_proposta', 'esterne': 'lettura'}
+               'soldi': 'lettura_proposta', 'archivio': 'lettura_proposta', 'esterne': 'lettura', 'acquisti': 'lettura_proposta', 'condivisione': 'lettura_proposta', 'mcp': 'lettura_proposta'}
 RICHIESTO = {'lettura': 1, 'proposta': 2, 'scrittura': 3}
 KV_LIV, KV_REG = 'permessi_livelli', 'permessi_registro'
 MAX_REG = 300
 
 _PREFISSI = (
+    ('contratto_', 'archivio'),     # prima di 'contratt' (offerte luce/gas): l'analisi dei contratti legge i documenti dell'utente
+    ('mcp', 'mcp'),
+    ('acquist', 'acquisti'), ('pagine_', 'condivisione'),
+    ('osserva', 'esterne'),
     ('archivio_smb', 'archivio'), ('cloud_', 'cloud'), ('mega_', 'cloud'), ('documento_carica_mega', 'cloud'), ('backup_ora', 'cloud'),
     ('casa_', 'casa'), ('lio_casa', 'casa'), ('casa', 'casa'),
     ('wallet', 'soldi'), ('bollett', 'soldi'), ('accantonament', 'soldi'), ('splitwise', 'soldi'), ('pagament', 'soldi'),
     ('contratt', 'soldi'), ('offert', 'soldi'), ('arera', 'soldi'), ('mercato', 'soldi'),
+    ('timer', 'calendario'), ('luoghi', 'calendario'), ('sveglia', 'calendario'),
     ('evento', 'calendario'), ('promemoria', 'calendario'), ('ha_agenda', 'calendario'), ('agenda', 'calendario'),
     ('mail', 'posta'), ('allegat', 'posta'), ('pratic', 'posta'), ('cartelle_outlook', 'posta'), ('sposta', 'posta'),
     ('cestina', 'posta'), ('bozza', 'posta'), ('mittent', 'posta'), ('outlook', 'posta'), ('riassunto', 'posta'),
@@ -142,3 +147,10 @@ class Permessi:
         liv = self.livelli()
         return {'connessioni': [{'id': c, 'nome': NOMI_CONN[c], 'livello': liv[c], 'predefinito': PREDEFINITI[c]} for c in CONNESSIONI],
                 'livelli': [{'id': l, 'nome': NOMI_LIVELLO[l]} for l in LIVELLI]}
+
+
+# ----- browser integrato (browser.py): connessione propria. Predefinito «nessuno»: si accende da Impostazioni › Permessi.
+CONNESSIONI = CONNESSIONI + ('browser',)
+NOMI_CONN['browser'] = 'Browser integrato'
+PREDEFINITI['browser'] = 'nessuno'
+_PREFISSI = (('browser', 'browser'), ('naviga', 'browser')) + _PREFISSI

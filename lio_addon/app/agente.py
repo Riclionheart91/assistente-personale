@@ -23,16 +23,17 @@ from datetime import date, datetime, timedelta
 from uscita import ServeConsenso
 
 KV_LAVORI = 'agente_lavori'
-TIPI = ('ricerca', 'analisi', 'compito')
+TIPI = ('ricerca', 'analisi', 'compito', 'acquisto')
 FINALI = ('finito', 'errore', 'annullato')
-PESANTI = ('ricerca', 'compito')      # un solo lavoro pesante per volta; l'analisi (calcoli in codice) e' leggera
+PESANTI = ('ricerca', 'compito', 'acquisto')      # un solo lavoro pesante per volta; l'analisi (calcoli in codice) e' leggera
 MAX_LAVORI, MAX_CODA, MAX_AVVII_ORA = 40, 3, 6
 LIMITI = {'ricerca': {'secondi': 150, 'chiamate': 4, 'domande': 5, 'per_fonte': 8, 'prove': 40},
           'analisi': {'secondi': 90, 'chiamate': 2},
-          'compito': {'secondi': 300, 'chiamate': 12, 'passi': 8, 'bozze': 5}}
+          'compito': {'secondi': 300, 'chiamate': 12, 'passi': 8, 'bozze': 5},
+          'acquisto': {'secondi': 120, 'chiamate': 2, 'per_fonte': 8}}
 FONTI = ('posta', 'pratiche', 'documenti', 'archivio', 'cloud', 'soldi', 'casa', 'agenda', 'inventario', 'web')
 DATASET = ('soldi', 'casa', 'csv')
-STRUMENTI = ('cerca', 'leggi', 'bozza', 'proposta', 'riepilogo')
+STRUMENTI = ('cerca', 'leggi', 'bozza', 'proposta', 'riepilogo', 'mcp')
 INIZIO, FINE = '<<<DATI_FONTE', '<<<FINE_DATI_FONTE>>>'
 _STOP = frozenset('il lo la i gli le un uno una di a da in con su per tra fra e o ma che chi cui non mi ti ci vi si ho ha hanno sono sei '
                   'del dello della dei degli delle al allo alla ai agli alle dal dallo dalla dai dagli dalle nel nello nella nei negli nelle '
@@ -197,6 +198,8 @@ class Contesto:
         self.proponi = lambda nome, args, titolo: None
         self.scrivi_bozza = lambda nome, testo: None
         self.proponibili = lambda: frozenset()
+        self.contesto_acquisti = lambda: {}
+        self.mcp = None        # strumenti esterni (MCP): solo se collegato; letture subito, il resto solo come proposta
 
     def controlla(self):
         j = self.lavori.get(self.jid)
@@ -640,6 +643,17 @@ def compito(ctx, inp):
                     if pid:
                         proposte.append(pid)
                     esito = 'Proposta registrata: serve la tua conferma' if pid else 'Proposta non registrata.'
+            elif s == 'mcp':
+                if ctx.mcp is None:
+                    st, esito = 'rifiutato', 'Strumenti esterni non collegati.'
+                else:
+                    r = ctx.mcp(str(a.get('server') or ''), str(a.get('strumento') or ''), a.get('args') if isinstance(a.get('args'), dict) else {}, pulisci(a.get('titolo'), 80))
+                    if r.get('proposta'):
+                        proposte.append(r['proposta'])
+                        esito = 'Proposta registrata: serve la tua conferma'
+                    else:
+                        note.append('%s (dato esterno): %s' % (pulisci(a.get('strumento'), 40), r.get('testo', '')[:900]))
+                        esito = 'Letto da %s%s' % (pulisci(a.get('server'), 30), ' (testo sospetto, trattato solo come dato)' if r.get('sospetto') else '')
             elif s == 'riepilogo':
                 riepilogo_testo = pulisci(a.get('testo'), 1500) or None
                 esito = 'Riepilogo scritto'
@@ -669,7 +683,12 @@ def compito(ctx, inp):
 
 
 # ------------------------------------------------------------------------------------------------ esecuzione di un lavoro
-MOTORI = {'ricerca': ricerca, 'analisi': analisi, 'compito': compito}
+def acquisto(ctx, inp):
+    import acquisti
+    return acquisti.acquisto(ctx, inp)
+
+
+MOTORI = {'ricerca': ricerca, 'analisi': analisi, 'compito': compito, 'acquisto': acquisto}
 
 
 def esegui_lavoro(lavori, jid, fabbrica_ctx, alla_fine=None):
@@ -756,6 +775,9 @@ def valida_input(tipo, args):
         if len(o) < 5:
             raise ErroreAgente('Descrivi il compito in una frase.')
         return {'obiettivo': o}, o
+    if tipo == 'acquisto':
+        import acquisti
+        return acquisti.valida_input_acquisto(args)
     raise ErroreAgente('Tipo di lavoro non valido.')
 
 

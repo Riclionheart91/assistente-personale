@@ -4,6 +4,7 @@ Regole ferme: Lio elenca, mostra e cancella SOLO file che ha creato lui, dentro 
 passa dal controllo realpath. I file dell'utente non si toccano mai, e un file fuori dalla cartella non si legge ne' si cancella.
 L'indice sta nel kv (metadati: titolo, data, origine, thread/lavoro, tipo); il contenuto sta nei file.
 """
+import base64
 import json
 import os
 import uuid
@@ -11,11 +12,16 @@ from datetime import datetime
 
 KV_VOCI = 'libreria_voci'
 KV_RIMOSSI = 'libreria_rimossi'
-TIPI = ('report', 'analisi', 'bozza', 'nota')
+TIPI = ('report', 'analisi', 'bozza', 'nota', 'esportazione', 'podcast')
 MAX_VOCI = 500
 MAX_ANTEPRIMA = 20000
 MAX_SCARICO = 400000
 ESTENSIONI = ('.md', '.txt', '.csv')
+# file non di testo che Lio sa produrre (esportazioni e podcast): si scaricano in base64, non hanno anteprima di testo
+BINARI = {'.pdf': 'application/pdf', '.docx': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+          '.xlsx': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', '.mp3': 'audio/mpeg',
+          '.wav': 'audio/wav', '.ogg': 'audio/ogg'}
+MAX_BINARIO = 12 * 1024 * 1024
 
 
 class Libreria:
@@ -43,7 +49,7 @@ class Libreria:
             return None
         return p
 
-    def registra(self, titolo, tipo, origine, thread, rel, chiave=None):
+    def registra(self, titolo, tipo, origine, thread, rel, chiave=None, extra=None):
         """Aggiunge una voce per un file gia' scritto da Lio. Se `chiave` esiste gia', la voce non si duplica."""
         p = self._dentro(rel)
         if not p or not os.path.isfile(p):
@@ -58,6 +64,10 @@ class Libreria:
              'creata': self._adesso().isoformat(timespec='seconds'), 'dimensione': os.path.getsize(p)}
         if chiave:
             v['chiave'] = chiave
+        if isinstance(extra, dict):         # metadati in piu' (formato, durata, origine del file): solo testo/numeri brevi
+            for k, val in extra.items():
+                if k in ('formato', 'durata_s', 'sorgente', 'anteprima', 'kind') and isinstance(val, (str, int, float)):
+                    v[k] = val[:600] if isinstance(val, str) else val
         with_lock.append(v)
         self._salva(with_lock)
         return v
@@ -74,7 +84,7 @@ class Libreria:
                 continue
             if not os.path.isfile(self._dentro(v['file']) or ''):
                 continue                    # il file non c'e' piu': non lo mostro
-            out.append({k: v.get(k) for k in ('id', 'titolo', 'tipo', 'origine', 'thread', 'creata', 'dimensione')})
+            out.append({k: v.get(k) for k in ('id', 'titolo', 'tipo', 'origine', 'thread', 'creata', 'dimensione', 'formato', 'durata_s')})
         return out
 
     def voce(self, vid):
@@ -97,12 +107,28 @@ class Libreria:
         v = self.voce(vid)
         if not v:
             return None
-        return {'id': v['id'], 'titolo': v['titolo'], 'tipo': v['tipo'], 'testo': self._testo(v, MAX_ANTEPRIMA)}
+        ext = os.path.splitext(v.get('file') or '')[1].lower()
+        r = {'id': v['id'], 'titolo': v['titolo'], 'tipo': v['tipo'], 'testo': self._testo(v, MAX_ANTEPRIMA)}
+        if ext in BINARI:
+            r.update({'binario': True, 'mime': BINARI[ext], 'estensione': ext, 'dimensione': v.get('dimensione'),
+                      'testo': v.get('anteprima') or ''})
+        return r
 
     def scarica(self, vid):
         v = self.voce(vid)
         if not v:
             return None
+        ext = os.path.splitext(v['file'])[1].lower()
+        if ext in BINARI:
+            p = self._dentro(v['file'])
+            try:
+                if not p or os.path.getsize(p) > MAX_BINARIO:
+                    return None
+                with open(p, 'rb') as f:
+                    dati = f.read()
+            except OSError:
+                return None
+            return {'nome': os.path.basename(v['file']), 'titolo': v['titolo'], 'mime': BINARI[ext], 'b64': base64.b64encode(dati).decode('ascii')}
         return {'nome': os.path.basename(v['file']), 'testo': self._testo(v, MAX_SCARICO), 'titolo': v['titolo']}
 
     def elimina(self, vid):

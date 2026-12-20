@@ -26,7 +26,19 @@ from api_controlli import ControlliMixin, modulo_controlli  # noqa: E402
 from api_orchestratore import OrchestratoreMixin, modulo_orchestratore  # noqa: E402
 from permessi import NonPermesso as PermNon  # noqa: E402
 from api_permessi import PermessiMixin, modulo_permessi  # noqa: E402
+from api_memoria import MemoriaMixin, modulo_memoria  # noqa: E402
 from api_agente import AgenteMixin, modulo_agente, modulo_uscita, modulo_libreria  # noqa: E402
+from api_pagine import PagineMixin, modulo_pagine  # noqa: E402
+from api_acquisti import AcquistiMixin, modulo_acquisti  # noqa: E402
+from api_osservatori import OsservatoriMixin, modulo_osservatori  # noqa: E402
+from api_idee import IdeeMixin, modulo_idee  # noqa: E402
+from api_personalita import PersonalitaMixin, modulo_personalita  # noqa: E402
+from api_esporta import EsportaMixin, modulo_esporta  # noqa: E402
+from api_mcp import McpMixin, modulo_mcp  # noqa: E402
+from api_browser import BrowserMixin, modulo_browser  # noqa: E402
+from api_obiettivi import ObiettiviMixin, modulo_obiettivi  # noqa: E402
+from api_contratti import ContrattiMixin, modulo_contratti  # noqa: E402
+from api_salute import SaluteMixin, modulo_salute  # noqa: E402
 from api_anagrafica import AnagraficaMixin, modulo_anagrafica  # noqa: E402
 from api_regole_ha import modulo_regole_ha  # noqa: E402
 from api_automazioni import modulo_automazioni  # noqa: E402
@@ -76,14 +88,14 @@ def map_action(action):
     return None
 
 
-COMANDI_LENTI = frozenset({"agente_provider_prova", "agente_web_prova", "archivio_smb_stato", "archivio_smb_elenco", "archivio_smb_leggi", "push_prova", "lio_suggerimenti", "lio_casa_rapido", "casa_comando", "chat", "mail_cestina", "voce_trascrivi", "sposta", "cestina",
+COMANDI_LENTI = frozenset({"contratto_analizza", "agente_provider_prova", "agente_web_prova", "archivio_smb_stato", "archivio_smb_elenco", "archivio_smb_leggi", "push_prova", "lio_suggerimenti", "lio_casa_rapido", "casa_comando", "chat", "mail_cestina", "voce_trascrivi", "sposta", "cestina",
                            # parlano con servizi esterni (MEGA, Drive, Outlook, Wallet) o aspettano l'IA: mai sul thread comune
                            "consigli", "cloud_cerca", "cloud_leggi", "mega_cartelle", "mail_allegato", "wallet_cerca", "diag_cpu",
                            "bollette_riallinea",
                            # foto di documenti: scrivono file, leggono il testo (se c'e' un lettore) e parlano con MEGA
                            "documento_foto", "documento_proponi", "documento_crea", "documento_carica_mega"})
 
-class MailAssistant(CasaMixin, ControlliMixin, OrchestratoreMixin, AgenteMixin, PermessiMixin, AnagraficaMixin, CloudCollegaMixin, ChatMixin, hass.Hass):
+class MailAssistant(CasaMixin, ControlliMixin, OrchestratoreMixin, AgenteMixin, AcquistiMixin, SaluteMixin, ContrattiMixin, ObiettiviMixin, BrowserMixin, PagineMixin, EsportaMixin, IdeeMixin, PersonalitaMixin, OsservatoriMixin, MemoriaMixin, McpMixin, PermessiMixin, AnagraficaMixin, CloudCollegaMixin, ChatMixin, hass.Hass):
     todo_attivo = True  # initialize() lo mette a False se apps.yaml non dice altrimenti
     metriche = None     # initialize() crea metriche.Metriche(); nei test resta None
     SUGG_FRESCO = 30.0     # secondi: una copia dei suggerimenti cosi' giovane si da' senza fare altro
@@ -117,9 +129,21 @@ class MailAssistant(CasaMixin, ControlliMixin, OrchestratoreMixin, AgenteMixin, 
                 r.aggiungi(modulo_voce_casa(self))
             r.aggiungi(modulo_orchestratore(self))
             r.aggiungi(modulo_agente(self))
+            r.aggiungi(modulo_acquisti(self))
+            r.aggiungi(modulo_osservatori(self))
+            r.aggiungi(modulo_idee(self))
+            r.aggiungi(modulo_personalita(self))
+            r.aggiungi(modulo_mcp(self))
+            r.aggiungi(modulo_browser(self))
+            r.aggiungi(modulo_obiettivi(self))
+            r.aggiungi(modulo_contratti(self))
+            r.aggiungi(modulo_salute(self))
             r.aggiungi(modulo_uscita(self))
             r.aggiungi(modulo_permessi(self))
+            r.aggiungi(modulo_memoria(self))
             r.aggiungi(modulo_libreria(self))
+            r.aggiungi(modulo_esporta(self))
+            r.aggiungi(modulo_pagine(self))
             r.aggiungi(modulo_thread(self))
             r.aggiungi(modulo_anagrafica(self))
             r.aggiungi(modulo_cloud_collega(self))
@@ -226,6 +250,7 @@ class MailAssistant(CasaMixin, ControlliMixin, OrchestratoreMixin, AgenteMixin, 
                 self.log("istanza personale: server non avviato: %s" % type(e).__name__)
         else:
             self.listen_event(self.on_action, "mobile_app_notification_action")
+            self.listen_event(self.salute_azione, "mobile_app_notification_action")  # bottoni del timer
             self.listen_event(self.on_cmd, "assistente_cmd")  # comandi dal pannello in Home Assistant
             self.register_endpoint(self.on_http, "assistente")  # comandi dalla pagina standalone
             self.register_endpoint(self.on_http_persona, "lio")  # persone con codice personale (partner): solo comandi consentiti
@@ -235,13 +260,20 @@ class MailAssistant(CasaMixin, ControlliMixin, OrchestratoreMixin, AgenteMixin, 
                     origini = self.args.get("persone_origini") or ["https://riclionheart91.github.io"]
                     rotte = {"/interno": self._interno_notifica} if len(str(self.args.get("istanza_segreto") or "")) >= istanza.SEGRETO_MIN else None
                     self._persone_server = server_persone.avvia(int(porta), self._persone_gestisci, origini, self.log, rotte=rotte,
-                                                                    host=server_persone.host_valido(self.args.get("persone_bind")))
+                                                                    host=server_persone.host_valido(self.args.get("persone_bind")),
+                                                                    rotta_get=self._pagine_get,
+                                                                    rotte_esterne={"/salute": self.salute_rotta})
                 except Exception as e:  # noqa: BLE001
                     self.log("persone: server non avviato: %s" % type(e).__name__)
         self.run_every(self.tick, "now+5", 60)
         if not self._membro:
             self.run_every(self.heartbeat, "now+2", 60)   # sensor.lio_attivo: se manca, Home Assistant manda lui le notifiche
         self.run_every(self.push_giro, "now+120", 600)
+        self.run_every(self.podcast_tick, "now+60", 60)   # podcast programmato (spento di default)
+        self.run_every(self.obiettivi_giro, "now+1500", 3600)   # promemoria graduali degli obiettivi: silenzio e tetto giornaliero rispettati
+        self.run_every(self.salute_giro, "now+45", 60)   # timer, promemoria di luogo, sensori dell'app HA
+        self.run_every(self.acquisti_giro, "now+900", 3600)   # monitor dei prezzi: dentro i tetti e solo col consenso di uscita
+        self.run_every(self.osservatori_giro, "now+1200", 1800)   # osservatori: ogni 30 min, dentro i tetti e solo col consenso di uscita
         self.run_in(self.agente_giro_avvio, 45)           # lavori dell'Assistente rimasti a meta' per un riavvio
         if not self._membro:                               # la Casa la guarda solo l'istanza di Riccardo
             self.run_every(self.controlli_giro, "now+300", 1800)  # controlli sulla casa, ogni mezz'ora
@@ -866,9 +898,9 @@ class MailAssistant(CasaMixin, ControlliMixin, OrchestratoreMixin, AgenteMixin, 
             self.log("Errore stato servizi: %s" % type(e).__name__)
 
     # comandi di sola lettura: niente aggiornamento del sensore in Home Assistant
-    READ_CMDS = frozenset(("vita_stato", "lio_suggerimenti", "pagamenti_prossimi", "documento_foto", "documento_pagina_togli", "documento_annulla", "documento_proponi", "documento_stato", "documenti_elenco", "appunti_elenco", "proposte_pronte", "voce_stato", "voce_trascrivi", "allegati_stato", "cartelle_outlook", "status", "today", "home", "pratiche", "pratica", "mail", "mail_dettaglio", "riassunto",
+    READ_CMDS = frozenset(("vita_stato", "lio_suggerimenti", "pagamenti_prossimi", "documento_foto", "documento_pagina_togli", "documento_annulla", "documento_proponi", "documento_stato", "documenti_elenco", "appunti_elenco", "proposte_pronte", "voce_stato", "voce_trascrivi", "allegati_stato", "cartelle_outlook", "status", "today", "home", "pratiche", "pratica", "mail", "mail_feed", "mail_feed_viste", "mail_feed_perche", "mail_dettaglio", "riassunto",
                            "settings_get", "servizio_stato", "wallet_scrittura_verifica", "outlook_invio_verifica", "ha_agenda", "wallet", "bollette", "bollette_confronta", "stile_stato", "wallet_scheda", "wallet_verifica", "wallet_categorie", "wallet_categorie_elenco", "wallet_cerca", "wallet_regole", "splitwise",
-                           "sposta_proponi", "storico_stato", "memorie", "pratica_stato", "registro", "regole", "regola_proponi", "contratti", "decisioni", "sparite", "mega_stato", "inventario_manca", "inventario_cerca", "cloud_stato", "cloud_cerca", "cloud_leggi", "consigli", "diag_cpu", "metriche", "chat_registro", "wallet_etichette_elenco", "wallet_regole_elenco", "wallet_regola_proponi", "mail_allegato", "mega_cartelle", "casa_elenco", "lio_casa_rapido", "casa_home", "casa_vista", "casa_diagnostica", "archivio_smb_stato", "archivio_smb_cerca", "archivio_smb_elenco", "archivio_smb_leggi", "agente_lavori", "agente_stato", "agente_uscite", "ricerca_stato", "ricerca_risultato", "analisi_stato", "analisi_risultato", "compito_stato", "compito_risultato", "ricerca_avvia", "analisi_avvia", "compito_avvia", "ricerca_annulla", "analisi_annulla", "compito_annulla", "compito_pausa", "compito_riprendi"))
+                           "sposta_proponi", "storico_stato", "memorie", "pratica_stato", "registro", "regole", "regola_proponi", "contratti", "decisioni", "sparite", "mega_stato", "inventario_manca", "inventario_cerca", "cloud_stato", "cloud_cerca", "cloud_leggi", "consigli", "diag_cpu", "metriche", "chat_registro", "wallet_etichette_elenco", "wallet_regole_elenco", "wallet_regola_proponi", "mail_allegato", "mega_cartelle", "casa_elenco", "lio_casa_rapido", "casa_home", "casa_vista", "casa_diagnostica", "archivio_smb_stato", "archivio_smb_cerca", "archivio_smb_elenco", "archivio_smb_leggi", "agente_lavori", "agente_stato", "agente_uscite", "ricerca_stato", "ricerca_risultato", "analisi_stato", "analisi_risultato", "compito_stato", "compito_risultato", "ricerca_avvia", "analisi_avvia", "compito_avvia", "ricerca_annulla", "analisi_annulla", "compito_annulla", "compito_pausa", "compito_riprendi", "acquisti_lista", "acquisto_stato", "acquisto_risultato", "idee_elenco", "personalita_stato", "personalita_anteprima", "personalita_da_frase", "mcp_server_elenco", "mcp_registro", "obiettivi_elenco", "obiettivo_scheda", "obiettivi_modelli", "obiettivo_anteprima", "obiettivi_piano", "obiettivi_stato", "obiettivo_proponi_soldi", "obiettivo_rapporto", "contratto_elenco", "contratto_risultato", "contratto_confronta", "contratto_analizza"))
 
     def diag_cpu(self, args):
         """Diagnostica a richiesta (sola lettura): CPU per thread dell'intero AppDaemon in una finestra breve, con le
@@ -1107,7 +1139,11 @@ class MailAssistant(CasaMixin, ControlliMixin, OrchestratoreMixin, AgenteMixin, 
 
     # istanza personale (lato sua):
     def _istanza_ingresso(self, dati, intestazioni, peer):
-        return istanza.gestisci_istanza(self.run_cmd, self.args.get("istanza_segreto"), intestazioni, dati)
+        def esegui(cmd, args):
+            if cmd == "pagine_servi":     # solo l'istanza di Riccardo, col segreto: serve il link di una pagina di questa istanza
+                return self.pagine_servi_interno(args)
+            return self.run_cmd(cmd, args)
+        return istanza.gestisci_istanza(esegui, self.args.get("istanza_segreto"), intestazioni, dati)
 
     FILE_COLLEGAMENTI = {"mail": ("token_outlook.json",), "cloud": ("token_gdrive.json", "token_onedrive.json", "rclone.conf")}
 

@@ -45,10 +45,11 @@ from api_ingest import IngestMixin, importo_ia_valido, scadenza_ia_valida  # noq
 from api_briefing import BriefingMixin
 from api_vita import VitaMixin
 from api_azioni import AzioniMixin
+from api_feed import FeedMixin
 from core_base import _ASK, _body_noquote, _pdate, extract_amounts  # noqa: F401
 
 
-class Assistant(VitaMixin, PushMixin, IngestMixin, BriefingMixin, AzioniMixin, InventarioMixin, BackupMixin, ArchivioSmbMixin, SoldiMixin, BolletteMixin, StileMixin, RegoleMixin, StoricoMixin, ImpostazioniMixin, BozzeMixin, PostaMixin, PraticheMixin, CloudMixin, SoldiRegoleMixin, AccantonamentiMixin, AllegatiMixin, OutlookStrutturaMixin, VoceMixin, PromemoriaMixin, PersonaMixin, DocumentiMixin, FornitoreMixin):
+class Assistant(VitaMixin, PushMixin, IngestMixin, BriefingMixin, AzioniMixin, InventarioMixin, BackupMixin, ArchivioSmbMixin, SoldiMixin, BolletteMixin, StileMixin, RegoleMixin, StoricoMixin, ImpostazioniMixin, BozzeMixin, PostaMixin, PraticheMixin, CloudMixin, SoldiRegoleMixin, AccantonamentiMixin, AllegatiMixin, OutlookStrutturaMixin, VoceMixin, PromemoriaMixin, PersonaMixin, DocumentiMixin, FornitoreMixin, FeedMixin):
 
     def __init__(self, db, llm, profile, senders, settings, now=datetime.now, log=print):
         self.db = db

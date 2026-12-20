@@ -443,7 +443,9 @@ class TestInterfaccia(unittest.TestCase):
     """Ogni chiamata di Lio a funzioni di AppDaemon deve esistere anche in LioHost (altrimenti in add-on si rompe)."""
     # metodi chiamati su self/app che non sono di AppDaemon: ganci dei test, gestori HTTP, funzioni locali
     NON_APPDAEMON = {'_dormi', '_get_json', '_get_pagina', '_notifica', 'clock', 'ora', 'send_response', 'send_header',
-                     'end_headers', 'split'}
+                     'end_headers', 'split',
+                     # attributi di classi di Lio che non sono l'app (Luoghi, Memoria, Browser): falsi positivi del controllo
+                     's', 'g', '_g', '_gate', '_fabbrica'}
 
     def test_api_usate_da_lio_presenti_nel_host(self):
         definiti, chiamati = set(), {}

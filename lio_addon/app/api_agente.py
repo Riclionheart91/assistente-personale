@@ -309,6 +309,8 @@ class AgenteMixin:
             if resta_m <= 0 or resta_g <= 0:
                 return None
             self._ia_conta()
+            if not in_json:
+                sistema = self._pers_sistema(sistema)
             r = self._ag_router().chiedi(compito, sistema, prompt, categorie, uso_job=ctx.uso, in_json=in_json, jid=ctx.jid)
             if r:
                 return r
@@ -351,6 +353,8 @@ class AgenteMixin:
                 return None
             return self.proposte().crea(s['dominio'], nome, titolo, 'Richiesta da un compito dell\'Assistente', 'agente', 'incerto', {'comando': nome, 'args': args})
         ctx.proponi = proponi
+        ctx.contesto_acquisti = lambda: self._acq_contesto()
+        ctx.mcp = self._mcp_per_compito(jid) if self._mcp_reg().elenco() else None
 
         def scrivi(nome, testo):
             area = os.path.join(self.data_dir, 'agente', jid)
@@ -540,7 +544,12 @@ class AgenteMixin:
     def _ag_righe_report(self, j):
         r = j['risultato']
         righe = ['# %s' % j['titolo'], '', r.get('testo', '')]
-        if r.get('tabella'):
+        if r.get('tipo') == 'acquisto':
+            righe += ['', '| Venditore | Prezzo | Esito |', '|---|---|---|'] + [
+                '| %s | %s | %s |' % (t.get('venditore'), ('%.2f €' % t['prezzo']) if t.get('prezzo') is not None else 'n.d.', t.get('livello')) for t in r.get('tabella') or []]
+            righe += ['', 'Avvisi:'] + ['- %s' % a for a in r.get('avvisi') or []] + ['', 'Ne vale la pena?'] + ['- %s' % a for a in r.get('consigli') or []]
+            righe += ['', 'Il pagamento lo fai tu sul sito del venditore: Lio non inserisce dati di carta e non paga.']
+        elif r.get('tabella'):
             righe += ['', '| Voce | Valore |', '|---|---|'] + ['| %s | %s |' % (t['voce'], t['valore']) for t in r['tabella']]
         if r.get('metodo') and r.get('tipo') == 'analisi':
             righe += ['', 'Metodo: %s' % r['metodo']]

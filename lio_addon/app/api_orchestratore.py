@@ -13,7 +13,7 @@ from orchestratore import Orchestratore
 
 DOMINI_SICURI = ('soldi', 'posta', 'pratiche', 'inventario', 'agenda', 'casa')
 # Comandi che l'orchestratore NON vede mai (nemmeno come proposta): corpi di mail, allegati, documenti interi, segreti.
-ESCLUSI = ('mail_dettaglio', 'documento_*', 'documenti_*', '*allegato*', '*allegati*', 'cartelle_*', 'mega_*', 'archivio_smb*', 'automazioni_param_imposta', 'automazioni_applica', 'automazioni_annulla', 'cloud_*', 'notifica_ingresso', 'cloud_collega*', 'cloud_rclone*', 'cloud_scollega*', 'cloud_spazio*', 'cloud_sfoglia*', 'cloud_cartella*', 'cloud_rinomina*', 'cloud_sposta*', 'cloud_cestina*', 'cloud_ripristina*', 'cloud_carica*', 'casa_nuovi*', 'voce_*', 'impostazioni*', '*token*', '*segret*', '*password*')
+ESCLUSI = ('mail_dettaglio', 'documento_*', 'documenti_*', '*allegato*', '*allegati*', 'cartelle_*', 'mega_*', 'archivio_smb*', 'automazioni_param_imposta', 'automazioni_applica', 'automazioni_annulla', 'cloud_*', 'notifica_ingresso', 'cloud_collega*', 'cloud_rclone*', 'cloud_scollega*', 'cloud_spazio*', 'cloud_sfoglia*', 'cloud_cartella*', 'cloud_rinomina*', 'cloud_sposta*', 'cloud_cestina*', 'cloud_ripristina*', 'cloud_carica*', 'casa_nuovi*', 'voce_*', 'salute_*', 'impostazioni*', '*token*', '*segret*', '*password*')
 TETTO_MESE, TETTO_GIORNO = 300, 40
 MAX_MESE, MAX_GIORNO = 5000, 500
 MAX_TESTO, MAX_STORIA = 500, 6
@@ -106,14 +106,20 @@ class OrchestratoreMixin:
             if hasattr(e, 'messaggio'):
                 return {'ok': False, 'data': None, 'error': e.messaggio}
             raise
-        if self.moduli.delega(nome):
-            return self.assistant.api(nome, args)
-        return self.moduli.esegui(nome, args)
+        from api_mcp import segna_origine_lio
+        segna_origine_lio(True)         # gli strumenti esterni distinguono Lio dall'utente
+        try:
+            if self.moduli.delega(nome):
+                return self.assistant.api(nome, args)
+            return self.moduli.esegui(nome, args)
+        finally:
+            segna_origine_lio(False)
 
     def _ia_chiama_llm(self, sistema, messaggi):
         testo = '\n\n'.join('%s: %s' % ('Utente' if m.get('role') == 'user' else 'Lio', m.get('content', ''))
                             for m in messaggi)
         self._ia_conta()
+        sistema = self._pers_sistema(sistema)
         out = self.assistant._gen(sistema, testo, False, 'orchestratore')
         if out is None:
             raise RuntimeError('IA non disponibile')   # il motore passa al ripiego

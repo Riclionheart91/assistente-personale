@@ -84,7 +84,8 @@ _RX_SEGNAPOSTO = re.compile(r'\[([A-Z]+)_(\d+)\]')
 _PAROLE = {
     'salute': ('diagnosi', 'referto', 'patologia', 'terapia', 'ricetta medica', 'cartella clinica', 'esame del sangue', 'esami del sangue',
                'ospedale', 'asl ', 'tessera sanitaria', 'malattia', 'farmaco', 'visita medica', 'sintomi', 'ricovero', 'certificato medico',
-               'prescrizione', 'oncolog', 'psicolog', 'psichiatr', 'hiv', 'gravidanza'),
+               'prescrizione', 'oncolog', 'psicolog', 'psichiatr', 'hiv', 'gravidanza', 'frequenza cardiaca', 'ore di sonno',
+               'qualità del sonno', 'qualita del sonno', 'healthkit', 'sonno profondo', 'battito a riposo'),
     'identita': ('carta d\'identita', 'carta d’identità', 'carta di identita', 'passaporto', 'patente di guida', 'permesso di soggiorno',
                  'documento d\'identita', 'documento di identita', 'numero documento', 'codice fiscale', 'tessera elettorale', 'spid', 'cie '),
     'banca': ('estratto conto', 'conto corrente', 'saldo del conto', 'saldo conto', 'bonifico', 'iban', 'pin della carta', 'cvv', 'cvc',
