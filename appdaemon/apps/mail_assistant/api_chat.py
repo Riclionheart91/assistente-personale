@@ -3,10 +3,12 @@
 Contiene i metodi chat, _chat_*, ha_chat, chat_registro, il contesto e la storia della conversazione."""
 import json
 import re
+import threading
 import time
 from datetime import date, datetime, timedelta
 
 import assistant_core as core
+import thread as TH
 import casa
 from core_base import FASCE, _senza_accenti, parse_when, segnaposto
 from emoji_eventi import titolo_evento
@@ -96,6 +98,8 @@ def correggi_refusi(testo):
     return "".join(out)
 
 
+_INIT_CHAT = threading.Lock()
+
 class ChatMixin:
     _chat_via = "regola"   # da dove viene l'ultima risposta: regola, ia, ripiego, libera, chiarimento, persona, tocco
     _chat_usati = ()       # strumenti usati dal pianificatore nell'ultimo messaggio
@@ -179,7 +183,86 @@ class ChatMixin:
         except Exception:
             pass
 
+    # ---- chat a thread (thread.py): una chat alla volta sul motore (serve lo stato condiviso), ma l'app non aspetta
+    def _thread(self):
+        t = self.__dict__.get("_thread_obj")
+        if t is None:
+            with _INIT_CHAT:
+                t = self.__dict__.get("_thread_obj")
+                if t is None:
+                    t = TH.Thread(self.db.kv_get, self.db.kv_set)
+                    self.__dict__["_thread_obj"] = t
+                    self.__dict__["_chat_lock_obj"] = threading.RLock()
+        return t
+
     def chat(self, args):
+        """Un messaggio in una chat (principale o laterale). I messaggi arrivano anche in fila senza aspettare la risposta
+        precedente: il blocco li mette in ordine. Lo stato in sospeso (conferme) e' per chat; contesto e storia sono condivisi."""
+        args = args if isinstance(args, dict) else {}
+        th = self._thread()
+        tid = str(args.get("thread") or TH.PRINCIPALE)
+        if not th.esiste(tid):
+            return {"ok": False, "data": None, "error": "Questa chat non esiste piu'."}
+        with self.__dict__["_chat_lock_obj"]:
+            if tid != TH.PRINCIPALE:
+                self.db.kv_set("chat_pending", self.db.kv_get(TH.chiave_pending(tid)) or "")
+            try:
+                res = self._chat_core(args)
+            finally:
+                if tid != TH.PRINCIPALE:
+                    self.db.kv_set(TH.chiave_pending(tid), self.db.kv_get("chat_pending") or "")
+                    self.db.kv_set("chat_pending", "")
+        testo = str(args.get("text", "")).strip()[:500]
+        if testo:
+            th.aggiungi(tid, "utente", testo)
+        if res.get("ok"):
+            res["data"]["thread"] = tid
+            th.aggiungi(tid, "lio", (res.get("data") or {}).get("testo", ""))
+        if args.get("seq") is not None and isinstance(res.get("data"), dict):
+            res["data"]["seq"] = args.get("seq")
+        return res
+
+    def thread_elenco(self, args=None):
+        lavori = []
+        try:
+            lavori = [TH.come_thread(j) for j in self._ag_lavori().elenco()[:30]]
+        except Exception:      # noqa: BLE001  (Assistente non presente)
+            lavori = []
+        return {"ok": True, "error": None, "data": {"chat": self._thread().elenco(), "lavori": lavori}}
+
+    def thread_crea(self, args):
+        try:
+            t = self._thread().crea((args or {}).get("titolo"))
+        except ValueError as e:
+            return {"ok": False, "data": None, "error": str(e)}
+        return {"ok": True, "error": None, "data": t}
+
+    def thread_rinomina(self, args):
+        a = args or {}
+        try:
+            t = self._thread().rinomina(str(a.get("id") or ""), a.get("titolo"))
+        except ValueError as e:
+            return {"ok": False, "data": None, "error": str(e)}
+        return {"ok": True, "error": None, "data": t}
+
+    def thread_elimina(self, args):
+        a = args or {}
+        if a.get("conferma") is not True:
+            return {"ok": False, "data": None, "error": "Serve la tua conferma per eliminare la chat."}
+        try:
+            self._thread().elimina(str(a.get("id") or ""))
+        except ValueError as e:
+            return {"ok": False, "data": None, "error": str(e)}
+        return {"ok": True, "error": None, "data": {"eliminata": True}}
+
+    def thread_messaggi(self, args):
+        tid = str((args or {}).get("id") or TH.PRINCIPALE)
+        th = self._thread()
+        if not th.esiste(tid):
+            return {"ok": False, "data": None, "error": "Chat non trovata."}
+        return {"ok": True, "error": None, "data": {"id": tid, "messaggi": th.messaggi(tid)}}
+
+    def _chat_core(self, args):
         text = str(args.get("text", "")).strip()[:500]
         if not text:
             return {"ok": False, "data": None, "error": "Messaggio vuoto."}
@@ -1250,3 +1333,15 @@ class ChatMixin:
         if ris is not None and "response" not in ris:
             ris = {"response": {"speech": ris["speech"]}}
         return {"ok": True, "data": ris or {}, "error": None}
+
+
+def modulo_thread(app):
+    from moduli import Comando, Modulo, LETTURA, SCRITTURA
+    c = Comando
+    return Modulo('thread', [
+        c('thread_elenco', app.thread_elenco, LETTURA, descrizione='Chat principale, chat laterali e lavori in corso'),
+        c('thread_messaggi', app.thread_messaggi, LETTURA, descrizione='Messaggi di una chat'),
+        c('thread_crea', app.thread_crea, SCRITTURA, descrizione='Nuova chat laterale'),
+        c('thread_rinomina', app.thread_rinomina, SCRITTURA, descrizione='Rinomina una chat laterale'),
+        c('thread_elimina', app.thread_elimina, SCRITTURA, conferma=True, descrizione='Elimina una chat laterale'),
+    ], 'Chat a thread')

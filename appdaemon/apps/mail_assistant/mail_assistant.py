@@ -36,7 +36,7 @@ from api_casa_nuovi import modulo_casa_nuovi  # noqa: E402
 import api_utenti  # noqa: E402
 import istanza  # noqa: E402
 import server_persone  # noqa: E402
-from api_chat import (ChatMixin, CARATTERE_LIO, correggi_refusi, find_dict, scelte_chiarimento)  # noqa: E402,F401
+from api_chat import (ChatMixin, CARATTERE_LIO, correggi_refusi, find_dict, scelte_chiarimento, modulo_thread)  # noqa: E402,F401
 from moduli import Registro, da_assistente, azzera_sensibili  # noqa: E402
 from api_stile import scegli_destinatario  # noqa: E402
 
@@ -118,6 +118,7 @@ class MailAssistant(CasaMixin, ControlliMixin, OrchestratoreMixin, AgenteMixin, 
             r.aggiungi(modulo_uscita(self))
             r.aggiungi(modulo_permessi(self))
             r.aggiungi(modulo_libreria(self))
+            r.aggiungi(modulo_thread(self))
             r.aggiungi(modulo_anagrafica(self))
             r.aggiungi(modulo_cloud_collega(self))
             if not membro:
