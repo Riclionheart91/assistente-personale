@@ -6,8 +6,10 @@
 
 /* Acquisti: modulo a parte (se manca, l'Assistente funziona lo stesso) */
 const ACQ = await import("./lio_extra_acquisti.js" + (new URL(import.meta.url).search || "")).catch(() => null);
+/* Contratti: modulo a parte, con il pulsante «Analizza contratto» sotto la Libreria */
+const CTR = await import("./lio_extra_contratti.js" + (new URL(import.meta.url).search || "")).catch(() => null);
 
-export const CSS = (ACQ ? ACQ.CSS : "") + `
+export const CSS = (ACQ ? ACQ.CSS : "") + (CTR ? CTR.CSS : "") + `
 .ag-sec{display:flex;flex-direction:column;gap:8px;margin:0 0 20px}
 .ag-lista{border-radius:22px;background:var(--card);overflow:hidden;overflow:clip;isolation:isolate}
 .ag-card{display:flex;flex-direction:column;gap:8px;padding:12px 16px;background:var(--card);border-bottom:1px solid var(--sep)}
@@ -108,6 +110,7 @@ export function montaAssistente(p, h, box, opz) {
   const ricercaLib = h("input", { class: "ag-campo", type: "search", "aria-label": "Cerca nella libreria", placeholder: "Cerca tra i file di Lio" });
   const libreria = h("div", { class: "ag-sec" });
   radice.appendChild(ricercaLib); radice.appendChild(libreria);
+  if (CTR) { try { CTR.montaContratti(p, h, radice, { dire }); } catch (e) { /* senza contratti il resto funziona */ } }
   box.appendChild(radice);
   let tipo = "ricerca", stato = null, lavori = [], fonti = new Set(), dataset = "soldi", vivo = true;
 
