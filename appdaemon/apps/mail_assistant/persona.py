@@ -48,24 +48,40 @@ class PersonaMixin:
         except ValueError:
             return []
 
+    def _mem(self):
+        m = self.__dict__.get('_mem_obj')
+        if m is None:
+            import memoria as MEM
+            try:
+                from anonimizza import classifica
+            except Exception:      # noqa: BLE001
+                classifica = None
+            radice = (getattr(self, 'data_dir', None) or (getattr(self, 'settings', None) or {}).get('data_dir') or '')
+
+            def ripulisci(frasi):
+                """Toglie dalle cronologie derivate (chat) le righe che contengono cio' che e' stato dimenticato."""
+                try:
+                    h = json.loads(self.db.kv_get('chat_hist') or '[]')
+                except ValueError:
+                    return
+                n = [_senza_accenti(f) for f in frasi if f]
+                resto = [x for x in h if not any(f and (f in _senza_accenti(' '.join(str(y) for y in x[:2]))) for f in n)]
+                if len(resto) != len(h):
+                    self.db.kv_set('chat_hist', json.dumps(resto, ensure_ascii=False))
+            m = MEM.Memoria(self.db.kv_get, self.db.kv_set, radice, self.now, classifica, ripulisci)
+            self.__dict__['_mem_obj'] = m
+        return m
+
     def fatti(self):
-        return self._kvl('memoria_fatti')
+        return [{'id': v['id'], 'testo': v['testo'], 'creato': v.get('creato', ''), 'cat': v.get('cat', 'altro')} for v in self._mem().voci()]
 
     def memoria_aggiungi(self, testo):
-        t = re.sub(r'\s+', ' ', str(testo or '')).strip().rstrip('.')[:160]
-        if len(t) < 4:
-            return None
-        fatti = self.fatti()
-        if any(_senza_accenti(f['testo']) == _senza_accenti(t) for f in fatti):
-            return next(f for f in fatti if _senza_accenti(f['testo']) == _senza_accenti(t))
-        f = {'id': uuid.uuid4().hex[:8], 'testo': t, 'creato': self.now().date().isoformat()}
-        self.db.kv_set('memoria_fatti', json.dumps((fatti + [f])[-MAX_FATTI:], ensure_ascii=False))
-        return f
+        voce, _ = self._mem().aggiungi(testo)
+        return voce
 
     def memoria_testo(self):
-        """Fatti per i prompt: mascherati come ogni altro testo che va a un modello."""
-        righe = ['- ' + sanitize(f['testo']) for f in self.fatti()[-25:]]
-        return '\n'.join(righe)
+        """Fatti per i prompt: mascherati come ogni altro testo che va a un modello; quelli esclusi non partono mai."""
+        return '\n'.join('- ' + sanitize(t) for t in self._mem().testo_prompt(25))
 
     def _api_appunti_elenco(self, args):
         return self._ok({'fatti': self.fatti(), 'osservatori': self._osservatori_attivi()})
@@ -75,20 +91,17 @@ class PersonaMixin:
             return self._err('Serve la tua conferma esplicita.')
         f = self.memoria_aggiungi(args.get('testo'))
         if not f:
-            return self._err('Scrivi una frase un po\' piu\' lunga.')
+            v = self._mem().valuta(args.get('testo'))
+            return self._err(v.get('messaggio') or 'Scrivi una frase un po\' piu\' lunga.')
         self.registra('memoria', f['testo'][:100])
         return self._ok({'fatto': f, 'fatti': self.fatti()})
 
     def _api_appunti_elimina(self, args):
         if args.get('conferma') is not True:
             return self._err('Serve la tua conferma esplicita.')
-        fid = str(args.get('id') or '')
-        fatti = self.fatti()
-        resto = [f for f in fatti if f['id'] != fid]
-        if len(resto) == len(fatti):
+        if not self._mem().dimentica(str(args.get('id') or '')):
             return self._err('Non trovo questo appunto.')
-        self.db.kv_set('memoria_fatti', json.dumps(resto, ensure_ascii=False))
-        return self._ok({'fatti': resto})
+        return self._ok({'fatti': self.fatti()})
 
     # ---------------------------------------------------------------- cose da tenere d'occhio
     def _osservatori(self):

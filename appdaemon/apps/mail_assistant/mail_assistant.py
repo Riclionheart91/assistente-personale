@@ -24,6 +24,7 @@ from api_controlli import ControlliMixin, modulo_controlli  # noqa: E402
 from api_orchestratore import OrchestratoreMixin, modulo_orchestratore  # noqa: E402
 from permessi import NonPermesso as PermNon  # noqa: E402
 from api_permessi import PermessiMixin, modulo_permessi  # noqa: E402
+from api_memoria import MemoriaMixin, modulo_memoria  # noqa: E402
 from api_agente import AgenteMixin, modulo_agente, modulo_uscita, modulo_libreria  # noqa: E402
 from api_acquisti import AcquistiMixin, modulo_acquisti  # noqa: E402
 from api_osservatori import OsservatoriMixin, modulo_osservatori  # noqa: E402
@@ -85,7 +86,7 @@ COMANDI_LENTI = frozenset({"agente_provider_prova", "agente_web_prova", "archivi
                            # foto di documenti: scrivono file, leggono il testo (se c'e' un lettore) e parlano con MEGA
                            "documento_foto", "documento_proponi", "documento_crea", "documento_carica_mega"})
 
-class MailAssistant(CasaMixin, ControlliMixin, OrchestratoreMixin, AgenteMixin, AcquistiMixin, IdeeMixin, PersonalitaMixin, OsservatoriMixin, PermessiMixin, AnagraficaMixin, CloudCollegaMixin, ChatMixin, hass.Hass):
+class MailAssistant(CasaMixin, ControlliMixin, OrchestratoreMixin, AgenteMixin, AcquistiMixin, IdeeMixin, PersonalitaMixin, OsservatoriMixin, PermessiMixin, MemoriaMixin, AnagraficaMixin, CloudCollegaMixin, ChatMixin, hass.Hass):
     todo_attivo = True  # initialize() lo mette a False se apps.yaml non dice altrimenti
     metriche = None     # initialize() crea metriche.Metriche(); nei test resta None
     SUGG_FRESCO = 30.0     # secondi: una copia dei suggerimenti cosi' giovane si da' senza fare altro
@@ -125,6 +126,7 @@ class MailAssistant(CasaMixin, ControlliMixin, OrchestratoreMixin, AgenteMixin, 
             r.aggiungi(modulo_personalita(self))
             r.aggiungi(modulo_uscita(self))
             r.aggiungi(modulo_permessi(self))
+            r.aggiungi(modulo_memoria(self))
             r.aggiungi(modulo_libreria(self))
             r.aggiungi(modulo_thread(self))
             r.aggiungi(modulo_anagrafica(self))
