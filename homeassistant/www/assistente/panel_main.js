@@ -4376,6 +4376,12 @@ class AssistentePanel extends HTMLElement {
     this._overlay.appendChild(h("div", { class: "modal", onclick: (ev) => { if (ev.target === ev.currentTarget) chiudi(); } }, foglio));
     disegna();
     segnaposto = campo.placeholder;
+    // stato del lavoro, carte da scegliere, Invia/Ferma, chiamata a voce, acquisti: modulo a parte, se manca la chat resta com'e'
+    if (EXTRA && EXTRA.caricaChat) EXTRA.caricaChat().then((C) => {
+      if (!C || !vivo) return;
+      if (C.CSS && !this._cssChat) { this._cssChat = true; const st = document.createElement("style"); st.textContent = C.CSS; this.shadowRoot.appendChild(st); }
+      this._chatExtra = C.installa(this, h, { foglio, campo, invia, mic, chiudi, apriAssistente: () => { chiudi(); this._apriAssistente(); } });
+    }, () => {});
     if (this._voceOk === undefined) this.call("voce_stato").then((st) => { this._voceOk = !!(st && st.disponibile); }, () => { this._voceOk = false; });
     if (ascolta) mic.click();  // dal microfono della schermata Oggi: si parte ad ascoltare subito
   }

@@ -4,7 +4,10 @@
    Le chiavi dei servizi si incollano qui e vanno solo al Raspberry: non tornano mai indietro (si vede solo «collegato / non collegato»).
    Tutto ciò che cambia qualcosa parte dopo una conferma esplicita (conferma:true). p = pannello: call, _conferma, _foglio, _toast. */
 
-export const CSS = `
+/* Acquisti: modulo a parte (se manca, l'Assistente funziona lo stesso) */
+const ACQ = await import("./lio_extra_acquisti.js" + (new URL(import.meta.url).search || "")).catch(() => null);
+
+export const CSS = (ACQ ? ACQ.CSS : "") + `
 .ag-sec{display:flex;flex-direction:column;gap:8px;margin:0 0 20px}
 .ag-lista{border-radius:22px;background:var(--card);overflow:hidden;overflow:clip;isolation:isolate}
 .ag-card{display:flex;flex-direction:column;gap:8px;padding:12px 16px;background:var(--card);border-bottom:1px solid var(--sep)}
@@ -39,7 +42,7 @@ export const CSS = `
 
 const vuota = (n) => { while (n && n.firstChild) n.removeChild(n.firstChild); };
 export const STATI = { in_coda: "In coda", in_corso: "In corso", in_pausa: "In pausa", serve_te: "Serve il tuo ok", finito: "Finito", errore: "Non riuscito", annullato: "Annullato" };
-export const TIPI = { ricerca: "Ricerca", analisi: "Analisi", compito: "Compito" };
+export const TIPI = { ricerca: "Ricerca", analisi: "Analisi", compito: "Compito", acquisto: "Acquisto" };
 export const FONTI = { posta: "Posta", pratiche: "Pratiche", documenti: "Documenti", archivio: "Archivio in rete", cloud: "Cloud", soldi: "Soldi", casa: "Casa", agenda: "Agenda", inventario: "Inventario", web: "Web" };
 export const DATASET = { soldi: "Soldi (Wallet)", casa: "Un sensore di Casa", csv: "Un file CSV dell'archivio" };
 export const CATEGORIE = { posta: "Posta", pratiche: "Pratiche", documenti: "Documenti", archivio: "Archivio", cloud: "Cloud", soldi: "Soldi", casa: "Casa", agenda: "Agenda", inventario: "Inventario", web: "Ricerca web" };
@@ -127,6 +130,16 @@ export function montaAssistente(p, h, box, opz) {
   function disegnaModulo() {
     vuota(modulo);
     if (!stato) { modulo.appendChild(h("div", { class: "ag-vuoto", text: "L'Assistente non è ancora disponibile sul tuo Lio." })); return; }
+    if (tipo === "acquisto" && ACQ) {
+      ACQ.moduloAcquisto(p, h, modulo, { dire, avvia: async (a) => {
+        const j = await p.call("acquisto_avvia", a);
+        dire("Cerco e confronto. Ti avviso quando ho finito.");
+        await carica();
+        if (j && j.id) segui(j.id);
+        return j;
+      } });
+      return;
+    }
     const sug = suggerimenti(stato);
     const campo = h("textarea", { class: "ag-campo", rows: "3", "aria-label": tipo === "compito" ? "Cosa devo fare" : "Cosa vuoi sapere",
       placeholder: tipo === "ricerca" ? "Es. trova tutto sul contratto della luce" : tipo === "analisi" ? "Es. quanto ho speso per categoria negli ultimi 60 giorni" : "Es. prepara un riepilogo delle bollette in scadenza" });
@@ -187,6 +200,15 @@ export function montaAssistente(p, h, box, opz) {
     p.call(tipo_di(id) + "_risultato", { id }).then((j) => {
       const r = (j && j.risultato) || {};
       p._foglio(j.titolo || "Risultato", (c) => {
+        if (r.tipo === "acquisto" && ACQ) {
+          ACQ.schedaAcquisto(p, h, c, j, dire);
+          if (r.fonti && r.fonti.length) { c.appendChild(h("div", { class: "eyebrow", text: "Fonti" })); r.fonti.forEach((f) => c.appendChild(h("div", { class: "ag-s", text: "[" + f.n + "] " + f.titolo + (/^https?:\/\//.test(f.rif || "") ? " " + f.rif : "") }))); }
+          const salvaA = h("button", { class: "btn plain" }, j.salvato ? "Salvato in Libreria" : "Salva in Libreria");
+          salvaA.disabled = !!j.salvato;
+          salvaA.addEventListener("click", async () => { try { const x = await p.call("agente_salva", { id }); dire("Salvato come " + x.file); salvaA.disabled = true; salvaA.textContent = "Salvato in Libreria"; } catch (e) { dire(e.message); } });
+          c.appendChild(h("div", { class: "ag-btns" }, salvaA));
+          return;
+        }
         c.appendChild(h("div", { class: "ag-testo", text: r.testo || j.errore || "Nessun risultato." }));
         (r.avvisi || []).forEach((a) => c.appendChild(h("div", { class: "ag-s", text: a })));
         if (r.grafico) { const g = h("div", { class: "ag-grafico" }); g.innerHTML = r.grafico; c.appendChild(g); }

@@ -312,3 +312,32 @@ class ApiFinta(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class Report(unittest.TestCase):
+    def test_report_acquisto_senza_errori(self):
+        import api_agente as API
+        web = [{'titolo': 'Cuffie', 'dettaglio': '59,90 €', 'rif': 'https://www.amazon.it/a'}, {'titolo': 'C', 'dettaglio': '4 €', 'rif': 'http://x.top/b'}]
+        ris = AG.MOTORI['acquisto'](_ctx(web=web), {'prodotto': 'cuffie', 'criteri': {}})
+        righe = API.AgenteMixin._ag_righe_report(None, {'titolo': 'cuffie', 'risultato': ris})
+        t = '\n'.join(righe)
+        self.assertIn('| amazon.it | 59.90 € |', t)
+        self.assertIn('non inserisce dati di carta', t)
+
+
+class Registro(unittest.TestCase):
+    def test_comandi_e_conferme(self):
+        import api_acquisti as API
+        import moduli as M
+
+        class Fake:
+            def __getattr__(self, n):
+                return lambda *a, **k: None
+        m = API.modulo_acquisti(Fake())
+        nomi = {c.nome: c for c in m.comandi}
+        for n in ('acquisti_togli', 'acquisti_monitor_togli', 'acquisti_config'):
+            self.assertIn(n, M.CONFERMA_VINCOLANTE)
+            self.assertTrue(nomi[n].conferma)
+        self.assertEqual(nomi['acquisti_lista'].tipo, M.LETTURA)
+        for n, c in nomi.items():
+            self.assertEqual(PM.connessione_di(n), 'acquisti', n)
