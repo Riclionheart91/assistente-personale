@@ -33,6 +33,7 @@ from api_idee import IdeeMixin, modulo_idee  # noqa: E402
 from api_personalita import PersonalitaMixin, modulo_personalita  # noqa: E402
 from api_esporta import EsportaMixin, modulo_esporta  # noqa: E402
 from api_mcp import McpMixin, modulo_mcp  # noqa: E402
+from api_browser import BrowserMixin, modulo_browser  # noqa: E402
 from api_anagrafica import AnagraficaMixin, modulo_anagrafica  # noqa: E402
 from api_regole_ha import modulo_regole_ha  # noqa: E402
 from api_automazioni import modulo_automazioni  # noqa: E402
@@ -89,7 +90,7 @@ COMANDI_LENTI = frozenset({"agente_provider_prova", "agente_web_prova", "archivi
                            # foto di documenti: scrivono file, leggono il testo (se c'e' un lettore) e parlano con MEGA
                            "documento_foto", "documento_proponi", "documento_crea", "documento_carica_mega"})
 
-class MailAssistant(CasaMixin, ControlliMixin, OrchestratoreMixin, AgenteMixin, AcquistiMixin, PagineMixin, EsportaMixin, IdeeMixin, PersonalitaMixin, OsservatoriMixin, MemoriaMixin, PermessiMixin, McpMixin, AnagraficaMixin, CloudCollegaMixin, ChatMixin, hass.Hass):
+class MailAssistant(CasaMixin, ControlliMixin, OrchestratoreMixin, BrowserMixin, AgenteMixin, AcquistiMixin, PagineMixin, EsportaMixin, IdeeMixin, PersonalitaMixin, OsservatoriMixin, MemoriaMixin, McpMixin, PermessiMixin, AnagraficaMixin, CloudCollegaMixin, ChatMixin, hass.Hass):
     todo_attivo = True  # initialize() lo mette a False se apps.yaml non dice altrimenti
     metriche = None     # initialize() crea metriche.Metriche(); nei test resta None
     SUGG_FRESCO = 30.0     # secondi: una copia dei suggerimenti cosi' giovane si da' senza fare altro
@@ -128,6 +129,7 @@ class MailAssistant(CasaMixin, ControlliMixin, OrchestratoreMixin, AgenteMixin, 
             r.aggiungi(modulo_idee(self))
             r.aggiungi(modulo_personalita(self))
             r.aggiungi(modulo_mcp(self))
+            r.aggiungi(modulo_browser(self))
             r.aggiungi(modulo_uscita(self))
             r.aggiungi(modulo_permessi(self))
             r.aggiungi(modulo_memoria(self))

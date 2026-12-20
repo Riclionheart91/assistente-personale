@@ -9,8 +9,10 @@ const ACQ = await import("./lio_extra_acquisti.js" + (new URL(import.meta.url).s
 const OSV = await import("./lio_extra_osservatori.js" + (new URL(import.meta.url).search || "")).catch(() => null);
 /* Esporta e Podcast: modulo a parte */
 const ESP = await import("./lio_extra_esporta.js" + (new URL(import.meta.url).search || "")).catch(() => null);
+/* Browser integrato: modulo a parte (se manca, il resto funziona lo stesso) */
+const BRW = await import("./lio_extra_browser.js" + (new URL(import.meta.url).search || "")).catch(() => null);
 
-export const CSS = (ACQ ? ACQ.CSS : "") + (OSV ? OSV.CSS : "") + (ESP ? ESP.CSS : "") + `
+export const CSS = (ACQ ? ACQ.CSS : "") + (OSV ? OSV.CSS : "") + (ESP ? ESP.CSS : "") + (BRW ? BRW.CSS : "") + `
 .ag-sec{display:flex;flex-direction:column;gap:8px;margin:0 0 20px}
 .ag-lista{border-radius:22px;background:var(--card);overflow:hidden;overflow:clip;isolation:isolate}
 .ag-card{display:flex;flex-direction:column;gap:8px;padding:12px 16px;background:var(--card);border-bottom:1px solid var(--sep)}
@@ -45,7 +47,7 @@ export const CSS = (ACQ ? ACQ.CSS : "") + (OSV ? OSV.CSS : "") + (ESP ? ESP.CSS 
 
 const vuota = (n) => { while (n && n.firstChild) n.removeChild(n.firstChild); };
 export const STATI = { in_coda: "In coda", in_corso: "In corso", in_pausa: "In pausa", serve_te: "Serve il tuo ok", finito: "Finito", errore: "Non riuscito", annullato: "Annullato" };
-export const TIPI = { ricerca: "Ricerca", analisi: "Analisi", compito: "Compito", acquisto: "Acquisto", osserva: "Osservatori" };
+export const TIPI = { ricerca: "Ricerca", analisi: "Analisi", compito: "Compito", acquisto: "Acquisto", osserva: "Osservatori", naviga: "Pagina web" };
 if (!OSV) delete TIPI.osserva;
 export const FONTI = { posta: "Posta", pratiche: "Pratiche", documenti: "Documenti", archivio: "Archivio in rete", cloud: "Cloud", soldi: "Soldi", casa: "Casa", agenda: "Agenda", inventario: "Inventario", web: "Web" };
 export const DATASET = { soldi: "Soldi (Wallet)", casa: "Un sensore di Casa", csv: "Un file CSV dell'archivio" };
@@ -146,6 +148,7 @@ export function montaAssistente(p, h, box, opz) {
       } });
       return;
     }
+    if (tipo === "naviga" && BRW) { BRW.moduloBrowser(p, h, modulo, { dire, segui }); return; }
     const sug = suggerimenti(stato);
     const campo = h("textarea", { class: "ag-campo", rows: "3", "aria-label": tipo === "compito" ? "Cosa devo fare" : "Cosa vuoi sapere",
       placeholder: tipo === "ricerca" ? "Es. trova tutto sul contratto della luce" : tipo === "analisi" ? "Es. quanto ho speso per categoria negli ultimi 60 giorni" : "Es. prepara un riepilogo delle bollette in scadenza" });

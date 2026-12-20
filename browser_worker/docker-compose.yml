@@ -1,0 +1,15 @@
+# Esempio: docker compose up -d   (nella cartella del repo; imposta BROWSER_TOKEN in un file .env accanto a questo)
+services:
+  lio-browser:
+    build: {context: .., dockerfile: browser_worker/Dockerfile}
+    restart: unless-stopped
+    environment: [BROWSER_TOKEN]
+    ports: ["127.0.0.1:5060:5060"]     # solo la macchina locale; per Lio su un'altra macchina usa la rete Docker o Tailscale, mai Internet
+    read_only: true
+    tmpfs: [/tmp:size=512m]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 1g
+    cpus: 1.5
+    pids_limit: 512
+    shm_size: 256m
