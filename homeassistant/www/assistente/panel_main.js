@@ -439,7 +439,7 @@ a.btn{display:inline-flex;align-items:center;justify-content:center;text-decorat
 .scroll>.chat,.sheet.chatsheet>.chat{flex:1 1 auto;min-height:0;display:flex;flex-direction:column;overflow:hidden}
 .sheet.chatsheet{height:88%;max-width:640px;padding:8px 0 0;gap:0;overflow:hidden}
 .sheet.chatsheet .grab{width:40px;height:5px;border-radius:3px;background:var(--tabsep);margin:0 auto 6px}
-.sheet.chatsheet .ch-h{display:grid;grid-template-columns:64px 1fr 64px;align-items:center;padding:0 12px 6px;border-bottom:1px solid var(--sep)}
+.sheet.chatsheet .ch-h{display:grid;grid-template-columns:96px 1fr 96px;align-items:center;padding:0 12px 6px;border-bottom:1px solid var(--sep)}
 .sheet.chatsheet .ch-h h2{font-size:calc(15px * var(--ts,1));text-align:center}
 .sheet.chatsheet .ch-h .link{justify-self:end;font-weight:600;min-height:36px}
 .sheet.chatsheet .ch-h .icon-btn{width:36px;height:36px;justify-self:start;background:var(--chip);color:var(--sub)}
@@ -657,6 +657,10 @@ class AssistentePanel extends HTMLElement {
     this._subscribing = null;
     this._reqSeq = 0;
     this._chat = [];
+    this._chats = { main: this._chat };   // messaggi di ogni chat (principale + laterali)
+    this._tid = "main";
+    this._pendT = {};                     // risposte in attesa, per chat: si puo' scrivere senza aspettare
+    this._catena = {};                    // coda per chat: le risposte tornano nell'ordine in cui scrivi
     this._chatId = null;
     this._gen = 0; // evita aggiornamenti di schermate ormai chiuse
     this._built = false;
@@ -4044,6 +4048,7 @@ class AssistentePanel extends HTMLElement {
     this._voceOk = undefined;  // ogni volta che apro la chat controllo se Whisper \u00E8 acceso
     const chiudi = () => { vivo = false; fermaConversazione(); fermaVoce(); clear(this._overlay); };
     let vivo = true;
+    const scrivendo = () => (this._pendT[this._tid] || 0) > 0;
     const log = h("div", { class: "log", role: "log", "aria-live": "polite" });
     const bolle = h("div", { class: "bubbles" });
     log.appendChild(bolle);
@@ -4052,7 +4057,7 @@ class AssistentePanel extends HTMLElement {
     const invia = h("button", { class: "send", "aria-label": "Invia il messaggio" }, icon("invia", 16));
     let finisciVoce = null;  // quando sto registrando, Invia manda subito l'audio senza aspettare il silenzio
     const statoInvia = () => {
-      invia.disabled = !!this._scrivendo || (!campo.value.trim() && !finisciVoce);
+      invia.disabled = !campo.value.trim() && !finisciVoce;
       invia.setAttribute("aria-label", finisciVoce && !campo.value.trim() ? "Invia la registrazione" : "Invia il messaggio");
     };
     let scelte = [];   // letture possibili quando Lio non e' sicuro di cosa intendevo
@@ -4068,25 +4073,25 @@ class AssistentePanel extends HTMLElement {
         const ioMsg = m.da === "io";
         const primo = !msgs[i - 1] || (msgs[i - 1].da === "io") !== ioMsg;
         const ultimo = !msgs[i + 1] || (msgs[i + 1].da === "io") !== ioMsg;
-        const coda = ultimo && !(this._scrivendo && !ioMsg);
+        const coda = ultimo && !(scrivendo() && !ioMsg);
         bolle.appendChild(h("div", { class: "b " + (ioMsg ? "me" : "ai") + (primo ? " first" : "") + (coda ? " last" : ""), text: m.testo, role: m.errore ? "alert" : null }));
         if (m.nota || (m.proposte && m.proposte.length)) {
           bolle.appendChild(h("div", { class: "ct-nota" }, m.nota ? h("div", { text: m.nota }) : null,
             m.proposte && m.proposte.length ? h("button", { onclick: () => { chiudi(); this._apriCentro("proposte"); } }, "Vedi proposte") : null));
         }
       });
-      if (this._scrivendo) bolle.appendChild(h("div", { class: "b ai wait first last", role: "status", "aria-label": "Sta scrivendo" }, h("span", { class: "typing" }, h("i"), h("i"), h("i"))));
+      if (scrivendo()) bolle.appendChild(h("div", { class: "b ai wait first last", role: "status", "aria-label": "Sta scrivendo" }, h("span", { class: "typing" }, h("i"), h("i"), h("i"))));
       statoInvia();
-      if (scelte.length && !this._scrivendo) {
+      if (scelte.length && !scrivendo()) {
         bolle.appendChild(h("div", { class: "chips", style: "margin:4px 0" }, scelte.map((x) =>
           h("button", { class: "pill", onclick: () => { scelte = []; manda(x.testo || x); } }, x.testo || String(x)))));
       }
-      if (!this._chat.length && rapide.length && !this._scrivendo) {
+      if (!this._chat.length && rapide.length && !scrivendo()) {
         bolle.appendChild(h("div", { class: "lbl", style: "margin-top:8px", text: "Casa" }));
         bolle.appendChild(h("div", { class: "chips", style: "margin:4px 0" }, rapide.map((x) =>
           h("button", { class: "pill", onclick: () => manda(x.testo) }, x.etichetta))));
       }
-      if (tocco && !this._scrivendo) {
+      if (tocco && !scrivendo()) {
         bolle.appendChild(h("button", { class: "btn primary", style: "align-self:flex-start;margin:4px 0", "aria-label": "Conferma: " + tocco.etichetta,
           onclick: () => { tocco = null; manda("s\u00EC, conferma"); } }, "Conferma: " + tocco.etichetta));
       }
@@ -4135,33 +4140,36 @@ class AssistentePanel extends HTMLElement {
     const manda = async (testo, davoce) => {
       const t = (testo || campo.value).trim();
       if (!t) return;
-      if (this._scrivendo) { campo.value = t; this._toast("Aspetta la risposta, poi invia."); return; }
       try { if (W.speechSynthesis) W.speechSynthesis.cancel(); } catch (e) { /* ok */ }
       campo.value = "";
-      this._chat.push({ da: "io", testo: t });
-      this._scrivendo = true;
+      const tid = this._tid, lista = this._chat;
+      lista.push({ da: "io", testo: t });
+      this._pendT[tid] = (this._pendT[tid] || 0) + 1;
       disegna();
-      let risposta = "";
-      try {
-        if (this._ragiona && CENTRO && !ctx) {
-          const q = await CENTRO.chiediRagionando((c, a) => this.call(c, a), t, this._chat);
-          risposta = q.testo; tocco = null; scelte = [];
-          this._chat.push({ da: "ai", testo: risposta, nota: q.nota, proposte: q.proposte, errore: q.errore });
-        } else {
-        const args = ctx ? { text: t, mail_key: ctx.key } : { text: t };
-        if (davoce) args.voce = true;
-        const r = await this.call("chat", args);
-        risposta = (r && r.testo) || "Non ho una risposta per questo.";
-        tocco = (r && r.tocco) || null;
-        scelte = (r && Array.isArray(r.scelte)) ? r.scelte.slice(0, 3) : [];
-        this._chat.push({ da: "ai", testo: risposta });
+      const lavoro = (this._catena[tid] || Promise.resolve()).then(async () => {
+        let risposta = "";
+        try {
+          if (this._ragiona && CENTRO && !ctx) {
+            const q = await CENTRO.chiediRagionando((c, a) => this.call(c, a), t, lista);
+            risposta = q.testo; if (this._tid === tid) { tocco = null; scelte = []; }
+            lista.push({ da: "ai", testo: risposta, nota: q.nota, proposte: q.proposte, errore: q.errore });
+          } else {
+            const args = ctx ? { text: t, mail_key: ctx.key } : { text: t, thread: tid };
+            if (davoce) args.voce = true;
+            const r = await this.call("chat", args);
+            risposta = (r && r.testo) || "Non ho una risposta per questo.";
+            if (this._tid === tid) { tocco = (r && r.tocco) || null; scelte = (r && Array.isArray(r.scelte)) ? r.scelte.slice(0, 3) : []; }
+            lista.push({ da: "ai", testo: risposta });
+          }
+        } catch (e) {
+          lista.push({ da: "ai", errore: true, testo: "Non riesco a rispondere adesso. Riprova tra un attimo." });
         }
-      } catch (e) {
-        this._chat.push({ da: "ai", errore: true, testo: "Non riesco a rispondere adesso. Riprova tra un attimo." });
-      }
-      this._scrivendo = false;
-      disegna();
-      if (risposta && (davoce || leggi() || conv.attiva)) await parla(risposta);
+        this._pendT[tid] = Math.max(0, (this._pendT[tid] || 1) - 1);
+        if (this._tid === tid) disegna();
+        if (risposta && this._tid === tid && (davoce || leggi() || conv.attiva)) await parla(risposta);
+      });
+      this._catena[tid] = lavoro.catch(() => {});
+      await lavoro;
     };
     invia.addEventListener("click", () => {
       if (finisciVoce && !campo.value.trim()) { finisciVoce(); return; }
@@ -4356,10 +4364,12 @@ class AssistentePanel extends HTMLElement {
     const sugg = h("div", { class: "sugg" }, (ctx ? ["Riassumila", "Cosa devo fare?", "Prepara una risposta", "Ci sono scadenze?"]
       : ["Cosa ho in sospeso", "Spese del mese", "Bollette da pagare", "Cosa c'\u00E8 domani"]).map((t) =>
       h("button", { class: "pill", onclick: () => manda(t) }, t)));
+    const titolo = h("h2", { text: this._tid === "main" ? "Lio" : (this._titoliChat && this._titoliChat[this._tid]) || "Chat" });
+    const elencoBtn = ctx ? h("span") : h("button", { class: "icon-btn", "aria-label": "Le tue chat e i lavori in corso", onclick: () => this._apriElencoChat() }, icon("chat", 20));
     const rif = ctx ? h("div", { class: "kv", role: "note", text: "Sulla mail: " + (ctx.oggetto || "(senza oggetto)") }) : null;
     const foglio = h("div", { class: "sheet chatsheet", role: "dialog", "aria-modal": "true", "aria-label": "Chiedi all'assistente" },
       h("div", { class: "grab", "aria-hidden": "true" }),
-      h("div", { class: "ch-h" }, voce, h("h2", { text: "Lio" }), h("button", { class: "link", "aria-label": "Chiudi", onclick: chiudi }, "Fine")),
+      h("div", { class: "ch-h" }, h("div", { style: "display:flex" }, elencoBtn, voce), titolo, h("button", { class: "link", "aria-label": "Chiudi", onclick: chiudi }, "Fine")),
       h("div", { class: "chat" }, rif, log, sugg, ragiona, h("div", { class: "composer" }, piu, mic, h("div", { class: "pillfield" }, campo, invia))));
     campo.addEventListener("input", () => statoInvia());
     clear(this._overlay);
@@ -4368,6 +4378,37 @@ class AssistentePanel extends HTMLElement {
     segnaposto = campo.placeholder;
     if (this._voceOk === undefined) this.call("voce_stato").then((st) => { this._voceOk = !!(st && st.disponibile); }, () => { this._voceOk = false; });
     if (ascolta) mic.click();  // dal microfono della schermata Oggi: si parte ad ascoltare subito
+  }
+
+  /* Elenco delle chat e dei lavori: cambiare chat non perde niente, ogni chat ha i suoi messaggi. */
+  async _cambiaChat(tid) {
+    this._tid = tid;
+    if (!this._chats[tid]) {
+      this._chats[tid] = [];
+      try {
+        const T = EXTRA && EXTRA.caricaThread ? await EXTRA.caricaThread() : null;
+        const m = await this.call("thread_messaggi", { id: tid });
+        if (T) this._chats[tid].push(...T.messaggiDaServer(m.messaggi));
+      } catch (e) { /* chat nuova */ }
+    }
+    this._chat = this._chats[tid];
+    try {
+      const el = await this.call("thread_elenco");
+      this._titoliChat = {}; (el.chat || []).forEach((t) => { this._titoliChat[t.id] = t.titolo; });
+    } catch (e) { /* titolo di riserva */ }
+    this._apriChiedi();
+  }
+
+  _apriElencoChat() {
+    if (!(EXTRA && EXTRA.caricaThread)) { this._toast("Le chat non sono disponibili."); return; }
+    EXTRA.caricaThread().then((T) => {
+      if (!T) { this._toast("Le chat non sono disponibili."); return; }
+      if (T.CSS && !this._cssAgente) { /* gli stili dell'elenco sono quelli dell'Assistente */ }
+      const mostra = () => T.apriElenco(this, h, { tid: this._tid, cambia: (t) => this._cambiaChat(t), apriLavori: () => this._apriAssistente(), riapri: mostra });
+      const avvia = () => mostra();
+      if (EXTRA.caricaAgente && !this._cssAgente) EXTRA.caricaAgente().then((M) => { if (M && M.CSS) { this._cssAgente = true; const st = document.createElement("style"); st.textContent = M.CSS; this.shadowRoot.appendChild(st); } avvia(); }, avvia);
+      else avvia();
+    }, () => this._toast("Le chat non sono disponibili."));
   }
 
   /* Foglio "Aggiungi" della chat: foto di un documento, nota, promemoria. */

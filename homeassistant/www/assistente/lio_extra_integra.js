@@ -81,6 +81,7 @@ function installaGesti(p, W) {
 export function caricaCloud() { return carica("lio_extra_cloud.js"); }
 export function caricaSmb() { return carica("lio_extra_smb.js"); }
 export function caricaAgente() { return carica("lio_extra_agente.js"); }
+export function caricaThread() { return carica("lio_extra_thread.js"); }
 export function caricaRegole() { return carica("lio_extra_regole.js"); }
 export function caricaAutomazioni() { return carica("lio_extra_automazioni.js"); }
 export function caricaPersone() { return carica("lio_extra_persone.js"); }
