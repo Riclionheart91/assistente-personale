@@ -1476,6 +1476,19 @@ class AssistentePanel extends HTMLElement {
   }
 
   /* Foglio dal basso: titolo, contenuto e Chiudi. Il contenuto lo disegna `costruisci(corpo, chiudi)`. */
+  /* Obiettivi a lungo termine: card in Oggi (max 2) e foglio con elenco, nuovo e dettaglio. Modulo caricato solo quando serve. */
+  _obiettiviOggi(box) {
+    EXTRA.caricaObiettivi().then((M) => {
+      if (!M || typeof M.cardOggi !== "function") return;
+      if (M.CSS && !this._cssObiettivi) { this._cssObiettivi = true; const st = document.createElement("style"); st.textContent = M.CSS; this.shadowRoot.appendChild(st); }
+      M.cardOggi(this, h, box, (id) => this._obiettiviApri(id, M));
+    }, () => {});
+  }
+
+  _obiettiviApri(id, M) {
+    this._foglio("Obiettivi", (corpo) => { M.monta(this, h, corpo, { apri: id || null, dire: (m) => this._toast(m) }); });
+  }
+
   /* Assistente (ricerca approfondita, analista, compiti): modulo caricato solo quando serve */
   _apriAssistente() {
     if (!(EXTRA && EXTRA.caricaAgente)) { this._toast("Assistente non disponibile."); return; }
@@ -1689,6 +1702,7 @@ class AssistentePanel extends HTMLElement {
         const lioBox = h("div", { class: "dec" });
         const pLio = this._lioSchede(lioBox, "oggi");
         b.appendChild(lioBox);   // «Cosa farei ora»: in Oggi, subito sotto Adesso (max 3, ordinate per urgenza)
+        if (EXTRA && EXTRA.caricaObiettivi) { const obBox = h("div", { class: "dec" }); b.appendChild(obBox); this._obiettiviOggi(obBox); }   // Obiettivi: dentro Oggi, non una scheda
         this._cardProposte(schedeLio);
         // 4) Poi: posta, soldi, da comprare, scadenze
         const poi = h("section", { class: "sec", "aria-label": "Poi" }, h("div", { class: "eyebrow", text: "Poi" }));

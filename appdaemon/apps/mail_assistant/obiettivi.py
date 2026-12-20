@@ -433,9 +433,9 @@ def calcola(g, oggi, speso_soldi=None):
         if rischio == 'ok' and not tot and not scad:
             rischio = 'nd'
     mensile = None
-    if budget and scad and giorni is not None and giorni > 0 and spesa is not None and spesa < budget:
+    if budget and scad and giorni is not None and giorni > 0 and (spesa or 0) < budget:
         mesi = max(1.0, giorni / 30.0)
-        mensile = round((budget - spesa) / mesi, 2)
+        mensile = round((budget - (spesa or 0)) / mesi, 2)
     return {'passi_tot': tot, 'passi_fatti': fatti, 'pct_passi': pct_passi, 'giorni': giorni, 'pct_tempo': pct_tempo,
             'passi_in_ritardo': len(in_ritardo), 'spesa': spesa, 'spesa_soldi': speso_soldi, 'spesa_manuale': manuale, 'budget': budget,
             'pct_budget': pct_budget, 'rischio': rischio, 'motivi': motivi, 'proposta_mensile': mensile,

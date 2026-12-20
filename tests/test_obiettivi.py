@@ -383,5 +383,110 @@ class Integrazioni(unittest.TestCase):
         self.assertNotIn('ultimo_nudge', md)
 
 
+
+class AppFinta(unittest.TestCase):
+    def _app(self, spese=None):
+        import api_obiettivi as API
+        kv = KV()
+        inviati = []
+
+        class App(API.ObiettiviMixin):
+            def __init__(s):
+                s.db = type('D', (), {'kv_get': staticmethod(kv.get), 'kv_set': staticmethod(kv.set)})()
+                s.data_dir = '/tmp/ob_test_%d' % os.getpid()
+            _perm = lambda s: PM.Permessi(kv.get, kv.set)
+            log = lambda s, m: None
+            notify = lambda s, t, x, **k: inviati.append((t, x, k)) or True
+            if spese is not None:
+                wallet_spese = lambda s, a, m: {'categorie': [{'nome': 'Casa', 'importo': spese}, {'nome': 'Altro', 'importo': 999}]}
+        return App(), kv, inviati
+
+    def test_soldi_letti_per_categoria(self):
+        app, kv, _ = self._app(spese=100)
+        g = app.obiettivo_crea({'titolo': 'Bagno', 'budget': 1000, 'categoria_soldi': 'casa', 'conferma': True})['data']
+        self.assertEqual(g['calcolo']['spesa_soldi'] % 100, 0)
+        self.assertGreaterEqual(g['calcolo']['spesa_soldi'], 100)
+        self.assertNotEqual(g['calcolo']['spesa_soldi'], 999)
+
+    def test_soldi_chiusi_non_si_leggono(self):
+        app, kv, _ = self._app(spese=100)
+        g = app.obiettivo_crea({'titolo': 'Bagno', 'budget': 1000, 'categoria_soldi': 'Casa', 'conferma': True})['data']
+        app._perm().imposta('soldi', 'nessuno')
+        s = app.obiettivo_scheda({'id': g['id']})['data']
+        self.assertIsNone(s['calcolo']['spesa_soldi'])
+
+    def test_senza_categoria_non_legge_soldi(self):
+        app, kv, _ = self._app(spese=100)
+        g = app.obiettivo_crea({'titolo': 'Bagno', 'budget': 1000, 'conferma': True})['data']
+        self.assertIsNone(g['calcolo']['spesa_soldi'])
+
+    def test_soldi_non_raggiungibili_non_rompono(self):
+        app, kv, _ = self._app()
+        g = app.obiettivo_crea({'titolo': 'Bagno', 'budget': 1000, 'categoria_soldi': 'Casa', 'conferma': True})['data']
+        self.assertTrue(app.obiettivo_scheda({'id': g['id']})['ok'])
+
+    def test_proposta_soldi_non_scrive(self):
+        app, kv, _ = self._app()
+        g = app.obiettivo_crea({'titolo': 'Viaggio', 'budget': 3000, 'scadenza': (datetime.now() + timedelta(days=90)).date().isoformat(), 'conferma': True})['data']
+        prima = json.dumps(kv.d, sort_keys=True)
+        r = app.obiettivo_proponi_soldi({'id': g['id']})['data']
+        self.assertFalse(r['proposta']['eseguita'])
+        self.assertEqual(r['proposta']['comando'], 'accantonamento_salva')
+        self.assertEqual(prima, json.dumps(kv.d, sort_keys=True))
+
+    def test_giro_notifica_una_volta_e_rispetta_il_tetto(self):
+        app, kv, inviati = self._app()
+        for i in range(4):
+            app.obiettivo_crea({'titolo': 'Ob%d' % i, 'scadenza': (datetime.now() + timedelta(days=1)).date().isoformat(), 'conferma': True})
+        import api_obiettivi as API
+        orig = API.in_quiet_hours
+        API.in_quiet_hours = lambda ora: False
+        try:
+            app.obiettivi_giro()
+            self.assertEqual(len(inviati), 2)       # tetto giornaliero
+            app.obiettivi_giro()
+            self.assertEqual(len(inviati), 2)       # stesso giorno: niente di piu'
+            for _, _, k in inviati:
+                self.assertEqual(k['categoria'], 'proposte')
+        finally:
+            API.in_quiet_hours = orig
+
+    def test_giro_in_silenzio_non_avvisa(self):
+        app, kv, inviati = self._app()
+        app.obiettivo_crea({'titolo': 'X', 'scadenza': (datetime.now() + timedelta(days=1)).date().isoformat(), 'conferma': True})
+        import api_obiettivi as API
+        orig = API.in_quiet_hours
+        API.in_quiet_hours = lambda ora: True
+        try:
+            app.obiettivi_giro()
+        finally:
+            API.in_quiet_hours = orig
+        self.assertEqual(inviati, [])
+
+    def test_giro_spento(self):
+        app, kv, inviati = self._app()
+        app.obiettivo_crea({'titolo': 'X', 'scadenza': (datetime.now() + timedelta(days=1)).date().isoformat(), 'conferma': True})
+        app.obiettivi_config({'nudge_attivi': False, 'conferma': True})
+        app.obiettivi_giro()
+        self.assertEqual(inviati, [])
+
+    def test_rapporto_senza_libreria(self):
+        app, kv, _ = self._app()
+        g = app.obiettivo_crea({'titolo': 'X', 'conferma': True})['data']
+        self.assertIn('# Obiettivo: X', app.obiettivo_rapporto({'id': g['id']})['data']['markdown'])
+        r = app.obiettivo_rapporto_libreria({'id': g['id'], 'conferma': True})
+        self.assertTrue(r['ok'])
+        self.assertIsNone(r['data']['libreria'])      # nessuna Libreria in questa app finta: ripiega senza errore
+        self.assertFalse(app.obiettivo_rapporto_libreria({'id': g['id']})['ok'])
+
+    def test_i_comandi_non_toccano_altre_chiavi(self):
+        app, kv, _ = self._app()
+        g = app.obiettivo_crea({'titolo': 'X', 'modello': 'bollette', 'conferma': True})['data']
+        app.obiettivo_nota({'id': g['id'], 'testo': 'n'})
+        app.obiettivo_spesa({'id': g['id'], 'importo': 5})
+        chiavi = set(kv.d)
+        self.assertTrue(chiavi <= {'obiettivi', 'obiettivi_config', 'obiettivi_nudge_oggi', PM.KV_REG, PM.KV_LIV}, chiavi)
+
+
 if __name__ == '__main__':
     unittest.main()
