@@ -257,6 +257,7 @@ class Assistant(VitaMixin, PushMixin, IngestMixin, BriefingMixin, AzioniMixin, I
         return b
 
     def _api_today(self, args):
+        """Oggi: pratiche urgenti e in scadenza, bozze pronte e saluto (le stesse cifre del saluto in chat)."""
         now = self.now()
         today = now.date()
         la = today + timedelta(days=self.settings['lookahead_days'])
