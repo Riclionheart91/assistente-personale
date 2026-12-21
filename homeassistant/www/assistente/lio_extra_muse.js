@@ -65,6 +65,10 @@ export const CSS = `
 .ch-sct{display:flex;align-items:center;gap:6px;font-size:calc(12px * var(--ts,1));font-weight:650;letter-spacing:.06em;text-transform:uppercase;color:var(--sub)}
 .ch-scr{font-size:calc(15px * var(--ts,1));line-height:20px;font-weight:600;overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
 .ch-scr.vuoto{font-weight:500;color:var(--sub)}
+.ch-sc{min-height:0}
+.ch-hub{align-items:start}
+.sheet.chatsheet.chatpage.muse .chat .log{padding-bottom:var(--sp-3,12px);-webkit-mask-image:linear-gradient(to bottom,#000 calc(100% - 20px),transparent);mask-image:linear-gradient(to bottom,#000 calc(100% - 20px),transparent)}
+.tabbar .tab-badge{top:0;left:calc(50% + 12px)}
 .ch-bar{align-self:stretch;height:6px;border-radius:3px;background:var(--chip);overflow:hidden;margin-top:auto}
 .ch-bar i{display:block;height:100%;background:var(--accent);border-radius:3px}
 /* barra in basso: 5 voci */
