@@ -14,7 +14,7 @@
 
 export const CSS = `
 .cl-sec{display:flex;flex-direction:column;gap:8px;margin:0 0 20px}
-.cl-lista{border-radius:22px;background:var(--card);overflow:hidden;overflow:clip;isolation:isolate}
+.cl-lista{border-radius:var(--r-card);background:var(--card);overflow:hidden;overflow:clip;isolation:isolate}
 .cl-card{display:flex;flex-direction:column;gap:8px;padding:12px 16px;background:var(--card);border-bottom:1px solid var(--sep)}
 .cl-card:last-child{border-bottom:none}
 .cl-t{font-size:max(15px,calc(16px * var(--ts,1)));line-height:21px;font-weight:600;color:var(--text);overflow-wrap:anywhere}
@@ -26,13 +26,13 @@ export const CSS = `
 .cl-barra{height:6px;border-radius:3px;background:var(--field);overflow:hidden}
 .cl-barra>i{display:block;height:100%;border-radius:3px;background:var(--accent)}
 .cl-barra.alta>i{background:var(--warn-fg)}
-.cl-vuoto{padding:14px 16px;font-size:calc(14px * var(--ts,1));color:var(--sub);background:var(--card);border-radius:22px}
+.cl-vuoto{padding:var(--sp-5) var(--sp-4);text-align:center;font-size:calc(14px * var(--ts,1));color:var(--sub);background:var(--card);border-radius:var(--r-card)}
 .cl-piede{padding:0 16px;font-size:calc(12px * var(--ts,1));line-height:16px;color:var(--sub)}
-.cl-campo{width:100%;min-height:44px;box-sizing:border-box;font-size:max(16px,calc(17px * var(--ts,1)));color:var(--text);background:var(--field);border:none;border-radius:10px;padding:10px 12px}
+.cl-campo{width:100%;min-height:44px;box-sizing:border-box;font-size:max(16px,calc(17px * var(--ts,1)));color:var(--text);background:var(--field);border:none;border-radius:var(--r-ctl);padding:10px 12px}
 .cl-cod{font-size:max(22px,calc(28px * var(--ts,1)));font-weight:700;letter-spacing:.12em;color:var(--text);text-align:center;padding:8px 0}
 .cl-voce{display:flex;align-items:center;gap:10px;width:100%;min-height:44px;text-align:left;background:none;border:none;font:inherit;color:var(--text);padding:0;cursor:pointer}
 .cl-voce .m{flex:1;min-width:0;overflow-wrap:anywhere}
-.cl-banda{background:var(--field);border-radius:10px;padding:10px 12px;font-size:calc(13px * var(--ts,1));color:var(--text)}
+.cl-banda{background:var(--field);border-radius:var(--r-ctl);padding:10px 12px;font-size:calc(13px * var(--ts,1));color:var(--text)}
 .cl-link{display:flex;align-items:center;justify-content:center;min-height:44px;color:var(--accent);font-weight:600;text-decoration:none}
 `;
 

@@ -6,19 +6,19 @@
 export const CSS = `
 .fd{display:flex;flex-direction:column;gap:12px;margin:0 0 24px}
 .fd-cerca{display:flex;gap:8px}
-.fd-cerca input{flex:1;min-width:0;min-height:44px;box-sizing:border-box;font-size:max(16px,calc(17px * var(--ts,1)));color:var(--text);background:var(--card);border:none;border-radius:22px;padding:10px 16px;font-family:inherit}
+.fd-cerca input{flex:1;min-width:0;min-height:44px;box-sizing:border-box;font-size:max(16px,calc(17px * var(--ts,1)));color:var(--text);background:var(--card);border:none;border-radius:var(--r-pill);padding:10px 16px;font-family:inherit}
 .fd-cerca button{min-height:44px;min-width:44px}
 .fd-viste{display:flex;gap:8px;overflow-x:auto;padding-bottom:2px}
-.fd-chip{flex:none;display:inline-flex;align-items:center;min-height:44px;padding:0 14px;border-radius:22px;background:var(--card);color:var(--text);border:none;font:inherit;cursor:pointer}
+.fd-chip{flex:none;display:inline-flex;align-items:center;min-height:44px;padding:0 14px;border-radius:var(--r-pill);background:var(--card);color:var(--text);border:none;font:inherit;cursor:pointer}
 .fd-chip[aria-pressed="true"]{background:var(--accent);color:var(--on-accent)}
 .fd-giorno{font-size:calc(13px * var(--ts,1));font-weight:600;color:var(--sub);margin:6px 4px 0;text-transform:none}
-.fd-scheda{display:flex;gap:12px;padding:14px 16px;border-radius:22px;background:var(--card)}
-.fd-em{flex:none;width:36px;height:36px;display:flex;align-items:center;justify-content:center;font-size:22px;border-radius:18px;background:var(--tint-bg)}
+.fd-scheda{display:flex;gap:12px;padding:var(--sp-4);border-radius:var(--r-card);background:var(--card)}
+.fd-em{flex:none;width:36px;height:36px;display:flex;align-items:center;justify-content:center;font-size:22px;border-radius:var(--r-pill);background:var(--tint-bg)}
 .fd-c{flex:1;min-width:0;display:flex;flex-direction:column;gap:8px}
 .fd-t{font-size:max(15px,calc(16px * var(--ts,1)));line-height:21px;font-weight:600;color:var(--text);overflow-wrap:anywhere}
 .fd-r{font-size:calc(14px * var(--ts,1));line-height:20px;color:var(--sub);overflow-wrap:anywhere}
-.fd-box{border-radius:14px;background:var(--bg);padding:10px 12px;display:flex;flex-direction:column;gap:6px}
-.fd-st{align-self:flex-start;font-size:calc(12px * var(--ts,1));font-weight:600;padding:3px 10px;border-radius:12px;background:var(--tint-bg);color:var(--tint-fg)}
+.fd-box{border-radius:var(--r-ctl);background:var(--field);padding:10px 12px;display:flex;flex-direction:column;gap:6px}
+.fd-st{align-self:flex-start;font-size:calc(12px * var(--ts,1));font-weight:600;padding:3px 10px;border-radius:var(--r-pill);background:var(--tint-bg);color:var(--tint-fg)}
 .fd-st.serve{background:var(--warn-bg);color:var(--warn-fg)}
 .fd-st.fatto{background:var(--ok-bg);color:var(--ok-fg)}
 .fd-kv{display:flex;justify-content:space-between;gap:12px;font-size:calc(14px * var(--ts,1));line-height:20px}
@@ -27,10 +27,10 @@ export const CSS = `
 .fd-az{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
 .fd-az .btn{min-height:44px}
 .fd-az .primaria{flex:1 1 140px}
-.fd-ic{min-width:44px;min-height:44px;border:none;border-radius:22px;background:none;color:var(--sub);font:inherit;font-size:18px;cursor:pointer}
+.fd-ic{min-width:44px;min-height:44px;border:none;border-radius:var(--r-pill);background:none;color:var(--sub);font:inherit;font-size:18px;cursor:pointer}
 .fd-ic[aria-pressed="true"]{color:var(--accent)}
-.fd-vuoto{padding:18px 16px;border-radius:22px;background:var(--card);color:var(--sub);font-size:calc(14px * var(--ts,1))}
-.fd-info{border-radius:22px;background:var(--card);overflow:hidden}
+.fd-vuoto{padding:var(--sp-5) var(--sp-4);text-align:center;border-radius:var(--r-card);background:var(--card);color:var(--sub);font-size:calc(14px * var(--ts,1))}
+.fd-info{border-radius:var(--r-card);background:var(--card);overflow:hidden}
 .fd-info>button{width:100%;min-height:48px;display:flex;justify-content:space-between;align-items:center;padding:0 16px;border:none;background:none;color:var(--text);font:inherit;cursor:pointer}
 .fd-info .fd-riga{padding:10px 16px;border-top:1px solid var(--sep);font-size:calc(14px * var(--ts,1));color:var(--text);overflow-wrap:anywhere}
 .fd-info .fd-riga small{display:block;color:var(--sub)}

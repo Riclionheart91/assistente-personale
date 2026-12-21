@@ -7,9 +7,9 @@ export const CSS = `
 .mc-card{display:flex;flex-direction:column;gap:8px;padding:12px 16px;background:var(--card);border-bottom:1px solid var(--sep)}
 .mc-t{font-weight:700}.mc-s{font-size:calc(13px * var(--ts,1));color:var(--sub)}
 .mc-riga{display:flex;align-items:center;gap:8px}.mc-riga .m{flex:1;min-width:0}
-.mc-r{flex:none;font-size:12px;font-weight:700;border-radius:10px;padding:2px 8px;background:var(--chip);color:var(--chip-fg)}
-.mc-r.scrittura{background:#8a6100;color:#fff}.mc-r.azione_esterna{background:#a3261f;color:#fff}.mc-r.critico{background:#5b0f0a;color:#fff}.mc-r.lettura{background:#1f7a4d;color:#fff}
-.mc-avv{border-radius:12px;padding:8px 10px;background:rgba(214,158,46,.18);font-size:calc(13px * var(--ts,1))}
+.mc-r{flex:none;font-size:12px;font-weight:700;border-radius:var(--r-pill);padding:2px 8px;background:var(--chip);color:var(--chip-fg)}
+.mc-r.scrittura{background:var(--warn-bg);color:var(--warn-fg)}.mc-r.azione_esterna{background:var(--danger-bg);color:var(--danger-fg)}.mc-r.critico{background:var(--danger-bg);color:var(--danger-fg)}.mc-r.lettura{background:var(--ok-bg);color:var(--ok-fg)}
+.mc-avv{border-radius:var(--r-ctl);padding:8px 10px;background:var(--warn-bg);color:var(--warn-fg);font-size:calc(13px * var(--ts,1))}
 .mc-form{display:flex;flex-direction:column;gap:8px;padding:12px 16px;background:var(--card)}
 .mc-form input,.mc-form select{min-height:44px}
 .mc-sw{position:relative}.mc-sw::before{content:"";position:absolute;inset:-7px -5px}

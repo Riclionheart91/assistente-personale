@@ -6,8 +6,8 @@
 export const CSS = `
 .rg-sec{display:flex;flex-direction:column;gap:6px;margin:0 0 18px}
 .rg-sec>.eyebrow{font-size:calc(13px * var(--ts,1));font-weight:400;letter-spacing:0;padding:0 16px;color:var(--sub);text-transform:none}
-.rg-lista{border-radius:12px;background:var(--bg);overflow:hidden}
-.rg-card{display:flex;flex-direction:column;gap:6px;padding:12px 16px;background:var(--bg);border-bottom:1px solid var(--sep)}
+.rg-lista{border-radius:var(--r-card);background:var(--bg);overflow:hidden}
+.rg-card{display:flex;flex-direction:column;gap:6px;padding:var(--sp-3) var(--sp-4);background:transparent;border-bottom:1px solid var(--sep)}
 .rg-card:last-child{border-bottom:none}
 .rg-riga{display:flex;align-items:center;gap:12px;min-height:44px}
 .rg-voce{display:flex;align-items:center;gap:12px;flex:1;min-width:0;min-height:44px;padding:0;border:none;background:none;color:var(--text);text-align:left}
@@ -18,9 +18,9 @@ export const CSS = `
 .rg-btns{display:flex;flex-wrap:wrap;gap:8px}
 .rg-btns .btn{min-height:44px;flex:1 1 130px}
 .rg-piede{padding:0 16px;font-size:calc(13px * var(--ts,1));line-height:18px;color:var(--sub)}
-.rg-vuoto{padding:14px 16px;font-size:calc(15px * var(--ts,1));color:var(--sub);background:var(--bg);border-radius:12px}
-.rg-testo{width:100%;min-height:88px;box-sizing:border-box;font-size:max(16px,calc(17px * var(--ts,1)));color:var(--text);background:var(--field);border:none;border-radius:10px;padding:10px 12px;resize:vertical}
-.rg-cod{margin:0;padding:10px 12px;border-radius:10px;background:var(--field);color:var(--text);font-size:calc(12px * var(--ts,1));line-height:16px;overflow:auto;max-height:240px;white-space:pre-wrap;overflow-wrap:anywhere}
+.rg-vuoto{padding:var(--sp-5) var(--sp-4);text-align:center;font-size:calc(15px * var(--ts,1));color:var(--sub);background:var(--bg);border-radius:var(--r-card)}
+.rg-testo{width:100%;min-height:88px;box-sizing:border-box;font-size:max(16px,calc(17px * var(--ts,1)));color:var(--text);background:var(--field);border:none;border-radius:var(--r-ctl);padding:10px 12px;resize:vertical}
+.rg-cod{margin:0;padding:10px 12px;border-radius:var(--r-ctl);background:var(--field);color:var(--text);font-size:calc(12px * var(--ts,1));line-height:16px;overflow:auto;max-height:240px;white-space:pre-wrap;overflow-wrap:anywhere}
 .rg-det>summary{min-height:44px;display:flex;align-items:center;color:var(--accent);font-size:calc(14px * var(--ts,1))}
 .rg-testa{display:flex;align-items:center;gap:8px;min-height:44px;padding:0 0 8px;margin:0 0 12px;border-bottom:1px solid var(--sep)}
 .rg-testa .sp{flex:1}
@@ -30,7 +30,7 @@ export const CSS = `
 .rg-sw{position:relative;display:inline-flex}
 .rg-sw .sw{position:relative}
 .rg-sw .sw::before{content:"";position:absolute;inset:-7px -5px}
-.rg-avviso{padding:10px 12px;border-radius:10px;background:var(--field);color:var(--text);font-size:calc(14px * var(--ts,1));line-height:19px}
+.rg-avviso{padding:10px 12px;border-radius:var(--r-ctl);background:var(--field);color:var(--text);font-size:calc(14px * var(--ts,1));line-height:19px}
 `;
 
 const CAT_IDEE = [["clima", "Clima"], ["tapparelle", "Tapparelle"], ["presenza", "Presenza"], ["monitoraggio", "Monitoraggio"]];

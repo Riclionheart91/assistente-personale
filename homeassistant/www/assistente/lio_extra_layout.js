@@ -1,8 +1,8 @@
 /* Lio - layout condiviso: un solo set di spaziature, raggi e ombre per tutte le schermate. Solo stile (nessuna logica).
    Va caricato per ultimo: corregge le differenze lasciate dagli strati precedenti. Colori solo da variabili del tema. */
 export const CSS = `
-:host{--sp-1:4px;--sp-2:8px;--sp-3:12px;--sp-4:16px;--sp-5:20px;--sp-6:28px;
-  --r-card:12px;--r-ctl:12px;--r-pill:999px;--tap:44px;
+:host{--sp-1:4px;--sp-2:8px;--sp-3:12px;--sp-4:16px;--sp-5:24px;--sp-6:32px;
+  --r-card:24px;--r-ctl:16px;--r-sheet:28px;--r-bolla:22px;--r-pill:999px;--tap:44px;
   --ombra:0 6px 22px var(--overlay);
   --fondo-barra:calc(70px + 15px + 28px);--barra-giu:15px}
 /* ritmo verticale e margini laterali: gli stessi in tutte le schermate */
@@ -11,10 +11,11 @@ export const CSS = `
 .list,.card,.adesso,.drow,.tabella,.avviso,.blocco-c{border-radius:var(--r-card)}
 /* titoli: stessa gerarchia (34 schermate principali, 28 sottoschermate, 17 sezioni) */
 .head{min-height:60px;align-items:flex-end;padding:var(--sp-2) 0 var(--sp-1)}
-.head h1:not(.sm),.posta .head h1{font-size:calc(34px * var(--ts,1));line-height:41px;font-weight:700;letter-spacing:.2px}
+.head h1:not(.sm),.posta .head h1{font-size:calc(34px * var(--ts,1));line-height:41px;font-weight:800;letter-spacing:-.025em}
 .page:has(> .navbar) .head h1:not(.sm),.page:has(> .back) .head h1:not(.sm),.page:has(> .navbar) h1.big-t{font-size:calc(28px * var(--ts,1));line-height:34px}
+.page:has(> .navbar) .head h1:not(.sm),.page:has(> .back) .head h1:not(.sm){letter-spacing:-.02em}
 .posta .kv,.kv{font-size:calc(13px * var(--ts,1));line-height:18px}
-.eyebrow,.sec>.eyebrow,.sec-h .eyebrow,.sec-h h2{font-size:calc(13px * var(--ts,1));line-height:18px;font-weight:400;letter-spacing:.01em;text-transform:uppercase;color:var(--sub)}
+.eyebrow,.sec>.eyebrow,.sec-h .eyebrow,.sec-h h2{font-size:calc(13px * var(--ts,1));line-height:16px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:var(--sub)}
 /* righe: un solo filetto (prima c'erano bordo e riga sovrapposti), stessa tipografia in Posta e nelle altre liste */
 .list>.row{border-bottom:0}
 .list>.row:not(:last-child)::after{content:"";position:absolute;left:var(--sp-4);right:0;bottom:0;height:.5px;background:var(--sep)}
@@ -66,7 +67,7 @@ export const CSS = `
 .page>.blocco>.blocco-h{background:var(--card);border-radius:var(--r-card);padding:var(--sp-2) var(--sp-4)}
 .page>.blocco{gap:var(--sp-2)}
 /* fogli: scorrono, non trascinano la pagina sotto, margine sicuro in basso */
-.sheet{overscroll-behavior:contain;-webkit-overflow-scrolling:touch;gap:var(--sp-3);padding:var(--sp-2) var(--sp-4) calc(var(--sp-4) + env(safe-area-inset-bottom,0px))}
+.sheet{border-radius:var(--r-sheet) var(--r-sheet) 0 0;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;gap:var(--sp-3);padding:var(--sp-2) var(--sp-4) calc(var(--sp-4) + env(safe-area-inset-bottom,0px))}
 .sheet h2{font-size:calc(17px * var(--ts,1));line-height:22px;font-weight:600;text-align:center}
 /* stati vuoti e caricamento */
 .msg{padding:var(--sp-6) var(--sp-4);font-size:calc(15px * var(--ts,1));line-height:21px}
@@ -88,7 +89,7 @@ export const CSS = `
 /* ricerca */
 .app .search,.app .campox .search{min-height:var(--tap);border-radius:var(--r-ctl);background:var(--card);font-size:max(16px,calc(16px * var(--ts,1)))}
 /* pulsanti: stessa altezza, stesso raggio, stessi colori ovunque */
-.app .btn,.app .row .btn,.app .drow .btn,.app .sheet .btn,.app .cs-btn{min-height:var(--tap);border-radius:var(--r-ctl);padding:0 var(--sp-4);font-size:calc(15px * var(--ts,1));font-weight:600;line-height:20px}
+.app .btn,.app .row .btn,.app .drow .btn,.app .sheet .btn,.app .cs-btn{min-height:var(--tap);border-radius:var(--r-pill);padding:0 var(--sp-4);font-size:calc(15px * var(--ts,1));font-weight:600;line-height:20px}
 .app .btn,.app .btn.plain{background:var(--field);color:var(--accent);border:0}
 .app .btn.primary,.app .cs-btn{background:var(--accent);color:var(--on-accent)}
 .app .btn.danger{background:var(--danger-bg);color:var(--danger-fg)}
@@ -97,8 +98,8 @@ export const CSS = `
 .app .btn-row>.btn{flex:1 1 0;white-space:normal;text-align:center}
 .app .btn-row>.btn.danger:not(:first-child){margin-inline-start:0}
 /* filtri a segmenti: griglia a colonne uguali, le etichette vanno a capo invece di tagliarsi, voce attiva piena */
-.app .page .seg{display:grid;grid-template-columns:repeat(auto-fit,minmax(calc(80px * var(--ts,1)),1fr));gap:2px;padding:2px;border-radius:10px;background:var(--field);overflow:visible;align-self:stretch;max-width:100%}
-.app .page .seg .pill{flex:none;min-width:0;min-height:var(--tap);padding:var(--sp-1) var(--sp-2);border-radius:8px;background:transparent;color:var(--text);font-size:calc(14px * var(--ts,1));font-weight:500;line-height:1.15;white-space:normal;overflow:visible;text-overflow:clip;text-align:center;box-shadow:none;overflow-wrap:normal;word-break:normal}
+.app .page .seg{display:grid;grid-template-columns:repeat(auto-fit,minmax(calc(80px * var(--ts,1)),1fr));gap:2px;padding:2px;border-radius:var(--r-pill);background:var(--field);overflow:visible;align-self:stretch;max-width:100%}
+.app .page .seg .pill{flex:none;min-width:0;min-height:var(--tap);padding:var(--sp-1) var(--sp-2);border-radius:var(--r-pill);background:transparent;color:var(--text);font-size:calc(14px * var(--ts,1));font-weight:500;line-height:1.15;white-space:normal;overflow:visible;text-overflow:clip;text-align:center;box-shadow:none;overflow-wrap:normal;word-break:normal}
 .app .page .seg .pill[aria-pressed="true"]{background:var(--accent);color:var(--on-accent);font-weight:600;box-shadow:none}
 /* elenco: gli angoli seguono la scheda anche quando la riga non e' una .row (interruttori, campi) */
 .app .list>:first-child{border-top-left-radius:var(--r-card);border-top-right-radius:var(--r-card)}
@@ -121,7 +122,7 @@ export const CSS = `
 .app .msg,.app .cl-vuoto,.app .cs-msg,.app .cs-vuoto{background:var(--card);border-radius:var(--r-card);color:var(--sub);text-align:center}
 .app .sheet .msg:not(.err){background:transparent}
 .app .msg.err,.app .cs-err{background:var(--danger-bg);color:var(--danger-fg);border-radius:var(--r-card);font-weight:500}
-.app .cl-lista,.app .cl-card,.app .ct-card,.app .rg-card{border-radius:var(--r-card)}
+.app .cl-lista,.app .cl-card{border-radius:var(--r-card)}
 /* blocchi a scomparsa (Strumenti, ...): la scheda e' solo l'intestazione, il contenuto sta allineato alle altre liste */
 .app .page>.blocco,.app .page>.blocco>.blocco-c{padding:0;background:transparent}
 /* Casa: stesso margine laterale delle altre schermate e selettore stanze come i filtri */
@@ -129,6 +130,6 @@ export const CSS = `
 .app .casa-corpo .cs-segwrap{margin:var(--sp-1) 0 var(--sp-2);padding:var(--sp-1) 0}
 .app .cs-segwrap{-webkit-mask-image:linear-gradient(90deg,#000 calc(100% - 28px),transparent);mask-image:linear-gradient(90deg,#000 calc(100% - 28px),transparent)}
 .app .cs-seg{height:var(--tap);border-radius:0;background:transparent;margin-right:28px}
-.app .cs-segb{height:var(--tap);line-height:var(--tap);border-radius:10px;background:var(--card)}
+.app .cs-segb{height:var(--tap);line-height:var(--tap);border-radius:var(--r-pill);background:var(--card)}
 .app .cs-segb.on{background:var(--accent);color:var(--on-accent);box-shadow:none}
 `;

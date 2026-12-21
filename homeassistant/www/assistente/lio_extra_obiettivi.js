@@ -3,19 +3,19 @@
 
 export const CSS = `
 .ob-sec{display:flex;flex-direction:column;gap:10px}
-.ob-card{border:1px solid var(--sep);border-radius:16px;padding:12px;background:var(--card);display:flex;flex-direction:column;gap:8px;min-height:44px}
+.ob-card{border:none;border-radius:var(--r-card);padding:var(--sp-4);background:var(--card);display:flex;flex-direction:column;gap:8px;min-height:44px}
 .ob-card.tap{cursor:pointer}.ob-t{font-weight:700;font-size:calc(16px * var(--ts,1))}
 .ob-sub{font-size:calc(13px * var(--ts,1));color:var(--sub)}
 .ob-bar{height:8px;border-radius:6px;background:var(--chip);overflow:hidden}.ob-bar>i{display:block;height:100%;background:var(--accent);border-radius:6px}
-.ob-bar.warn>i{background:#d69e2e}.ob-bar.bad>i{background:#e5534b}
-.ob-r{flex:none;font-size:12px;font-weight:700;border-radius:10px;padding:2px 8px;background:var(--chip);color:var(--chip-fg)}
-.ob-r.attenzione{background:#8a6100;color:#fff}.ob-r.a_rischio,.ob-r.in_ritardo{background:#a3261f;color:#fff}.ob-r.ok{background:#1f7a4d;color:#fff}
+.ob-bar.warn>i{background:var(--warn-fg)}.ob-bar.bad>i{background:var(--danger-fg)}
+.ob-r{flex:none;font-size:12px;font-weight:700;border-radius:var(--r-pill);padding:2px 8px;background:var(--chip);color:var(--chip-fg)}
+.ob-r.attenzione{background:var(--warn-bg);color:var(--warn-fg)}.ob-r.a_rischio,.ob-r.in_ritardo{background:var(--danger-bg);color:var(--danger-fg)}.ob-r.ok{background:var(--ok-bg);color:var(--ok-fg)}
 .ob-riga{display:flex;align-items:center;gap:8px}.ob-riga .m{flex:1;min-width:0}
 .ob-passo{display:flex;align-items:center;gap:8px;padding:6px 0;border-top:1px solid var(--sep);min-height:44px}
-.ob-passo button.ck{flex:none;width:44px;height:44px;border-radius:12px;border:1.5px solid var(--accent);background:transparent;color:var(--on-accent);font-size:18px}
+.ob-passo button.ck{flex:none;width:44px;height:44px;border-radius:var(--r-ctl);border:1.5px solid var(--accent);background:transparent;color:var(--on-accent);font-size:18px}
 .ob-passo button.ck[aria-pressed="true"]{background:var(--accent)}
 .ob-passo.fatto .tt{text-decoration:line-through;color:var(--sub)}
-.ob-prossima{border:1.5px solid var(--accent);border-radius:14px;padding:10px;background:var(--card)}
+.ob-prossima{box-shadow:inset 0 0 0 1.5px var(--accent);border-radius:var(--r-ctl);padding:10px;background:var(--card)}
 .ob-prossima b{display:block;font-size:calc(12px * var(--ts,1));color:var(--sub);text-transform:uppercase;letter-spacing:.04em}
 .ob-campo{display:flex;gap:8px;align-items:center}.ob-campo input{flex:1;min-width:0;min-height:44px}
 .ob-mod{display:flex;flex-wrap:wrap;gap:8px}.ob-mod button{min-height:44px}

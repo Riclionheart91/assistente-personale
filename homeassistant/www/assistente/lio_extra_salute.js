@@ -7,13 +7,13 @@ export const DURATE = [30, 90, 180, 365];
 
 export const CSS = `
 .bn-sec{display:flex;flex-direction:column;gap:8px;margin:0 0 20px}
-.bn-card{display:flex;flex-direction:column;gap:8px;padding:12px 16px;background:var(--card);border-radius:22px}
+.bn-card{display:flex;flex-direction:column;gap:8px;padding:var(--sp-4);background:var(--card);border-radius:var(--r-card)}
 .bn-t{font-size:max(15px,calc(16px * var(--ts,1)));font-weight:600;color:var(--text);overflow-wrap:anywhere}
 .bn-s{font-size:calc(13px * var(--ts,1));line-height:18px;color:var(--sub);overflow-wrap:anywhere}
 .bn-riga{display:flex;align-items:center;gap:12px;min-height:44px}.bn-riga>.m{flex:1;min-width:0}
 .bn-btns{display:flex;flex-wrap:wrap;gap:8px}.bn-btns .btn{min-height:44px;flex:1 1 110px}
 .bn-barre{display:flex;align-items:flex-end;gap:3px;height:56px}.bn-barre i{flex:1;background:var(--accent);border-radius:3px 3px 0 0;min-height:2px}
-.bn-codice{font-family:ui-monospace,Menlo,monospace;font-size:13px;word-break:break-all;background:var(--field);border-radius:10px;padding:10px;user-select:all}
+.bn-codice{font-family:ui-monospace,Menlo,monospace;font-size:13px;word-break:break-all;background:var(--field);border-radius:var(--r-ctl);padding:10px;user-select:all}
 `;
 
 /* testo del consiglio senza mai mostrare numeri inventati: solo ciò che arriva dal motore */

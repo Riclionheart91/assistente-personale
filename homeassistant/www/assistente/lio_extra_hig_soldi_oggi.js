@@ -7,13 +7,13 @@ const REGOLE = [
   [":scope", "padding:12px 16px calc(var(--fondo-barra,0px) + 16px);gap:20px"],
   [".dec:empty,.sec:empty", "display:none"],
   /* titoli di sezione: piccoli, maiuscoli, grigi, sopra il gruppo */
-  [".sec > .eyebrow,.dec > .eyebrow", "font-size:calc(13px * var(--ts,1));font-weight:400;letter-spacing:.01em;line-height:18px;color:var(--sub);text-transform:uppercase;padding:0 16px"],
+  [".sec > .eyebrow,.dec > .eyebrow", "font-size:calc(12px * var(--ts,1));font-weight:600;letter-spacing:.04em;line-height:16px;color:var(--sub);text-transform:uppercase;padding:0 var(--sp-4)"],
   [".sec,.dec", "gap:6px"],
-  [".head .eyebrow", "font-size:calc(13px * var(--ts,1));font-weight:400;letter-spacing:.01em"],
+  [".head .eyebrow", "font-size:calc(12px * var(--ts,1));font-weight:600;letter-spacing:.04em"],
   [".kv", "font-size:calc(13px * var(--ts,1));line-height:18px;padding-left:16px;padding-right:16px"],
-  /* gruppi inset, raggio 12 */
-  [".list,.tabella,.card,.adesso,.avviso", "border-radius:12px"],
-  [".card,.adesso", "padding:14px 16px"],
+  /* gruppi inset, raggio da token */
+  [".list,.tabella,.card,.adesso,.avviso", "border-radius:var(--r-card)"],
+  [".card,.adesso", "padding:var(--sp-4) var(--sp-5)"],
   [".list .row", "padding:11px 16px;gap:12px;min-height:44px"],
   [".list .row .tt", "font-size:calc(17px * var(--ts,1));line-height:22px;font-weight:400"],
   [".list .row .ss", "font-size:calc(13px * var(--ts,1));line-height:18px"],
@@ -40,19 +40,19 @@ const REGOLE = [
   [".trow.th", "min-height:32px;font-size:calc(12px * var(--ts,1));font-weight:400;letter-spacing:.02em"],
   [".trow.tot", "border-top:.5px solid var(--sep)"],
   /* controllo segmentato standard */
-  [".seg", "display:flex;flex-wrap:nowrap;gap:0;padding:2px;border-radius:9px;background:var(--chip);align-self:stretch"],
-  [".seg .pill", "flex:1 1 0;min-height:40px;border-radius:7px;background:transparent;color:var(--text);font-size:calc(14px * var(--ts,1));font-weight:500;padding:0 8px;overflow:hidden;text-overflow:ellipsis"],
-  [".seg .pill[aria-pressed=\"true\"]", "background:var(--card);color:var(--text);font-weight:600;box-shadow:0 1px 3px rgba(0,0,0,.18),0 0 0 .5px rgba(0,0,0,.04)"],
+  [".seg", "display:flex;flex-wrap:nowrap;gap:0;padding:2px;border-radius:var(--r-pill);background:var(--chip);align-self:stretch"],
+  [".seg .pill", "flex:1 1 0;min-height:40px;border-radius:var(--r-pill);background:transparent;color:var(--text);font-size:calc(14px * var(--ts,1));font-weight:500;padding:0 8px;overflow:hidden;text-overflow:ellipsis"],
+  [".seg .pill[aria-pressed=\"true\"]", "background:var(--card);color:var(--text);font-weight:600;box-shadow:0 1px 2px rgba(0,0,0,.12)"],
   /* bersagli >= 44 */
   [".link,.btn,.search,.blocco-h,.icon-btn,.row", "min-height:44px"],
-  [".btn,.search", "border-radius:12px"],
-  [".search", "border-radius:10px"],
+  [".btn,.search", "border-radius:var(--r-ctl)"],
+  [".search", "border-radius:var(--r-ctl)"],
   [".blocco-h", "padding:4px 16px;font-size:calc(17px * var(--ts,1))"],
   [".link", "padding:0 16px"],
   /* stati vuoti ed errore */
-  [".msg", "padding:28px 16px;font-size:calc(15px * var(--ts,1));line-height:21px"],
-  [".msg.err", "background:var(--danger-bg);border-radius:12px;font-weight:500"],
-  [".avviso", "padding:12px 16px;gap:12px"],
+  [".msg", "padding:var(--sp-6) var(--sp-4);font-size:calc(15px * var(--ts,1));line-height:21px"],
+  [".msg.err", "background:var(--danger-bg);border-radius:var(--r-card);font-weight:500"],
+  [".avviso", "padding:var(--sp-3) var(--sp-4);gap:12px"],
 ];
 
 const un = (a, sel) => sel.split(",").map((s) => (s.startsWith(":scope") ? a + s.slice(6) : a + " " + s)).join(",");

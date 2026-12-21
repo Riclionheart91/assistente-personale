@@ -4,12 +4,12 @@
 
 export const CSS = `
 .br-box{display:flex;flex-direction:column;gap:10px}
-.br-live{border-radius:18px;background:var(--card);padding:12px;display:flex;flex-direction:column;gap:8px}
+.br-live{border-radius:var(--r-card);background:var(--card);padding:var(--sp-4);display:flex;flex-direction:column;gap:8px}
 .br-top{display:flex;align-items:center;gap:8px}
-.br-dot{width:10px;height:10px;border-radius:50%;background:#1f7a4d;flex:none}.br-dot.off{background:var(--sub,#888)}
+.br-dot{width:10px;height:10px;border-radius:50%;background:var(--ok-fg);flex:none}.br-dot.off{background:var(--sub,#888)}
 .br-url{flex:1;min-width:0;font-weight:650;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.br-thumb{width:100%;border-radius:12px;background:var(--field);aspect-ratio:4/3;object-fit:cover;object-position:top}
-.br-avv{border-radius:12px;padding:8px 10px;background:rgba(214,158,46,.18);font-size:calc(13px * var(--ts,1))}
+.br-thumb{width:100%;border-radius:var(--r-ctl);background:var(--field);aspect-ratio:4/3;object-fit:cover;object-position:top}
+.br-avv{border-radius:var(--r-ctl);padding:8px 10px;background:var(--warn-bg);color:var(--warn-fg);font-size:calc(13px * var(--ts,1))}
 .br-nota{font-size:calc(12px * var(--ts,1));color:var(--sub)}
 .br-campo{display:flex;flex-direction:column;gap:8px}
 `;

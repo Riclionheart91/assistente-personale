@@ -7,8 +7,8 @@
 export const CSS = `
 .au-sec{display:flex;flex-direction:column;gap:6px;margin:0 0 18px}
 .au-sec>.eyebrow{font-size:calc(13px * var(--ts,1));font-weight:400;letter-spacing:0;padding:0 16px;color:var(--sub);text-transform:none}
-.au-lista{border-radius:12px;background:var(--bg);overflow:hidden}
-.au-card{display:flex;flex-direction:column;gap:8px;padding:12px 16px;background:var(--bg);border-bottom:1px solid var(--sep)}
+.au-lista{border-radius:var(--r-card);background:var(--bg);overflow:hidden}
+.au-card{display:flex;flex-direction:column;gap:8px;padding:var(--sp-3) var(--sp-4);background:transparent;border-bottom:1px solid var(--sep)}
 .au-card:last-child{border-bottom:none}
 .au-riga{display:flex;align-items:center;gap:12px;min-height:44px}
 .au-voce{display:flex;align-items:center;gap:12px;flex:1;min-width:0;min-height:44px;padding:0;border:none;background:none;color:var(--text);text-align:left}
@@ -20,15 +20,15 @@ export const CSS = `
 .au-btns{display:flex;flex-wrap:wrap;gap:8px}
 .au-btns .btn{min-height:44px;flex:1 1 130px}
 .au-piede{padding:0 16px;font-size:calc(13px * var(--ts,1));line-height:18px;color:var(--sub)}
-.au-vuoto{padding:14px 16px;font-size:calc(15px * var(--ts,1));color:var(--sub);background:var(--bg);border-radius:12px}
-.au-testo{width:100%;min-height:64px;box-sizing:border-box;font-size:max(16px,calc(17px * var(--ts,1)));color:var(--text);background:var(--field);border:none;border-radius:10px;padding:10px 12px;resize:vertical}
-.au-campo{box-sizing:border-box;min-height:44px;font-size:max(16px,calc(17px * var(--ts,1)));color:var(--text);background:var(--field);border:none;border-radius:10px;padding:0 12px}
+.au-vuoto{padding:var(--sp-5) var(--sp-4);text-align:center;font-size:calc(15px * var(--ts,1));color:var(--sub);background:var(--bg);border-radius:var(--r-card)}
+.au-testo{width:100%;min-height:64px;box-sizing:border-box;font-size:max(16px,calc(17px * var(--ts,1)));color:var(--text);background:var(--field);border:none;border-radius:var(--r-ctl);padding:10px 12px;resize:vertical}
+.au-campo{box-sizing:border-box;min-height:44px;font-size:max(16px,calc(17px * var(--ts,1)));color:var(--text);background:var(--field);border:none;border-radius:var(--r-ctl);padding:0 12px}
 .au-par{display:flex;flex-direction:column;gap:6px}
 .au-ctl{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 .au-ctl .btn{min-height:44px;min-width:44px}
 .au-val{min-width:64px;text-align:center;font-size:max(16px,calc(17px * var(--ts,1)));font-weight:600;color:var(--text)}
 .au-range{flex:1 1 140px;min-height:44px;accent-color:var(--accent)}
-.au-avviso{padding:10px 12px;border-radius:10px;background:var(--field);color:var(--text);font-size:calc(14px * var(--ts,1));line-height:19px}
+.au-avviso{padding:10px 12px;border-radius:var(--r-ctl);background:var(--field);color:var(--text);font-size:calc(14px * var(--ts,1));line-height:19px}
 .au-diff{display:flex;flex-wrap:wrap;gap:6px;align-items:baseline;font-size:calc(15px * var(--ts,1));color:var(--text)}
 .au-diff .p{color:var(--sub)}
 .au-testa{display:flex;flex-direction:column;gap:4px;padding:0 0 8px;border-bottom:1px solid var(--sep);margin:0 0 12px}
@@ -38,7 +38,7 @@ export const CSS = `
 .au-nome{display:flex;align-items:center;gap:10px;min-height:44px}
 .au-nome .m{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
 .au-nome .au-h{font-size:max(20px,calc(22px * var(--ts,1)));font-weight:700;color:var(--text);overflow-wrap:anywhere}
-.au-chiedi{display:flex;align-items:center;gap:8px;width:100%;min-height:44px;box-sizing:border-box;padding:0 14px;border:none;border-radius:12px;background:var(--field);color:var(--sub);font-size:max(15px,calc(16px * var(--ts,1)));text-align:left}
+.au-chiedi{display:flex;align-items:center;gap:8px;width:100%;min-height:44px;box-sizing:border-box;padding:0 14px;border:none;border-radius:var(--r-ctl);background:var(--field);color:var(--sub);font-size:max(15px,calc(16px * var(--ts,1)));text-align:left}
 .au-fondo{height:28px;flex:none}
 .au-sw{position:relative;display:inline-flex}
 .au-sw .sw{position:relative}

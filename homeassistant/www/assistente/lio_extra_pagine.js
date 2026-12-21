@@ -6,20 +6,20 @@
 
 export const CSS = `
 .pg-sec{display:flex;flex-direction:column;gap:8px;margin:0 0 20px}
-.pg-lista{border-radius:22px;background:var(--card);overflow:hidden;overflow:clip;isolation:isolate}
+.pg-lista{border-radius:var(--r-card);background:var(--card);overflow:hidden;overflow:clip;isolation:isolate}
 .pg-card{display:flex;flex-direction:column;gap:8px;padding:12px 16px;background:var(--card);border-bottom:1px solid var(--sep)}
 .pg-card:last-child{border-bottom:none}
 .pg-t{font-size:max(15px,calc(16px * var(--ts,1)));line-height:21px;font-weight:600;color:var(--text);overflow-wrap:anywhere}
 .pg-s{font-size:calc(13px * var(--ts,1));line-height:18px;color:var(--sub);overflow-wrap:anywhere}
 .pg-btns{display:flex;flex-wrap:wrap;gap:8px}
 .pg-btns .btn{min-height:44px;flex:1 1 110px}
-.pg-campo{width:100%;min-height:44px;box-sizing:border-box;font-size:max(16px,calc(17px * var(--ts,1)));color:var(--text);background:var(--field);border:none;border-radius:10px;padding:10px 12px}
-.pg-testo{white-space:pre-wrap;overflow-wrap:anywhere;font-size:calc(13px * var(--ts,1));line-height:18px;color:var(--text);background:var(--field);border-radius:10px;padding:10px 12px;max-height:40vh;overflow:auto}
-.pg-vuoto{padding:14px 16px;font-size:calc(14px * var(--ts,1));color:var(--sub);background:var(--card);border-radius:22px}
+.pg-campo{width:100%;min-height:44px;box-sizing:border-box;font-size:max(16px,calc(17px * var(--ts,1)));color:var(--text);background:var(--field);border:none;border-radius:var(--r-ctl);padding:10px 12px}
+.pg-testo{white-space:pre-wrap;overflow-wrap:anywhere;font-size:calc(13px * var(--ts,1));line-height:18px;color:var(--text);background:var(--field);border-radius:var(--r-ctl);padding:10px 12px;max-height:40vh;overflow:auto}
+.pg-vuoto{padding:var(--sp-5) var(--sp-4);text-align:center;font-size:calc(14px * var(--ts,1));color:var(--sub);background:var(--card);border-radius:var(--r-card)}
 .pg-piede{padding:0 16px;font-size:calc(12px * var(--ts,1));line-height:16px;color:var(--sub)}
 .pg-riga{display:flex;align-items:center;gap:12px;min-height:44px}
 .pg-riga input[type=checkbox]{width:24px;height:24px;flex:none;accent-color:var(--accent)}
-.pg-link{font-size:calc(14px * var(--ts,1));word-break:break-all;background:var(--field);border-radius:10px;padding:10px 12px;user-select:all}
+.pg-link{font-size:calc(14px * var(--ts,1));word-break:break-all;background:var(--field);border-radius:var(--r-ctl);padding:10px 12px;user-select:all}
 `;
 
 export const FONTI = { libreria: "File di Lio", pratica: "Pratica", spese: "Spese del mese", acquisti: "Lista acquisti", casa: "Riepilogo casa", testo: "Testo libero" };

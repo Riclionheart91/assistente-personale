@@ -17,7 +17,7 @@ const CTR = await import("./lio_extra_contratti.js" + (new URL(import.meta.url).
 
 export const CSS = (ACQ ? ACQ.CSS : "") + (OSV ? OSV.CSS : "") + (ESP ? ESP.CSS : "") + (BRW ? BRW.CSS : "") + (CTR ? CTR.CSS : "") + `
 .ag-sec{display:flex;flex-direction:column;gap:8px;margin:0 0 20px}
-.ag-lista{border-radius:22px;background:var(--card);overflow:hidden;overflow:clip;isolation:isolate}
+.ag-lista{border-radius:var(--r-card);background:var(--card);overflow:hidden;overflow:clip;isolation:isolate}
 .ag-card{display:flex;flex-direction:column;gap:8px;padding:12px 16px;background:var(--card);border-bottom:1px solid var(--sep)}
 .ag-card:last-child{border-bottom:none}
 .ag-t{font-size:max(15px,calc(16px * var(--ts,1)));line-height:21px;font-weight:600;color:var(--text);overflow-wrap:anywhere}
@@ -26,21 +26,21 @@ export const CSS = (ACQ ? ACQ.CSS : "") + (OSV ? OSV.CSS : "") + (ESP ? ESP.CSS 
 .ag-riga>.m{flex:1;min-width:0}
 .ag-btns{display:flex;flex-wrap:wrap;gap:8px}
 .ag-btns .btn{min-height:44px;flex:1 1 110px}
-.ag-tabs{display:flex;gap:6px;padding:4px;border-radius:14px;background:var(--field)}
-.ag-tabs button{flex:1;min-height:40px;border:none;border-radius:10px;background:none;color:var(--sub);font:inherit;cursor:pointer}
+.ag-tabs{display:flex;gap:6px;padding:4px;border-radius:var(--r-pill);background:var(--field)}
+.ag-tabs button{flex:1;min-height:40px;border:none;border-radius:var(--r-pill);background:none;color:var(--sub);font:inherit;cursor:pointer}
 .ag-tabs button[aria-selected="true"]{background:var(--card);color:var(--text);font-weight:600}
-.ag-campo{width:100%;min-height:44px;box-sizing:border-box;font-size:max(16px,calc(17px * var(--ts,1)));color:var(--text);background:var(--field);border:none;border-radius:10px;padding:10px 12px;font-family:inherit}
+.ag-campo{width:100%;min-height:44px;box-sizing:border-box;font-size:max(16px,calc(17px * var(--ts,1)));color:var(--text);background:var(--field);border:none;border-radius:var(--r-ctl);padding:10px 12px;font-family:inherit}
 .ag-barra{height:6px;border-radius:3px;background:var(--field);overflow:hidden}
 .ag-barra>i{display:block;height:100%;border-radius:3px;background:var(--accent)}
 .ag-testo{white-space:pre-wrap;overflow-wrap:anywhere;font-size:calc(14px * var(--ts,1));line-height:20px;color:var(--text)}
-.ag-grafico{color:var(--text);background:var(--field);border-radius:10px;padding:8px}
+.ag-grafico{color:var(--text);background:var(--field);border-radius:var(--r-ctl);padding:8px}
 .ag-grafico svg{width:100%;height:auto;display:block}
 .ag-tab{width:100%;border-collapse:collapse;font-size:calc(13px * var(--ts,1))}
 .ag-tab td{padding:4px 0;border-bottom:1px solid var(--sep);overflow-wrap:anywhere}
 .ag-tab td:last-child{text-align:right;white-space:nowrap}
-.ag-vuoto{padding:14px 16px;font-size:calc(14px * var(--ts,1));color:var(--sub);background:var(--card);border-radius:22px}
+.ag-vuoto{padding:var(--sp-5) var(--sp-4);text-align:center;font-size:calc(14px * var(--ts,1));color:var(--sub);background:var(--card);border-radius:var(--r-card)}
 .ag-piede{padding:0 16px;font-size:calc(12px * var(--ts,1));line-height:16px;color:var(--sub)}
-.ag-chip{display:inline-flex;align-items:center;min-height:36px;padding:0 12px;border-radius:18px;background:var(--field);color:var(--text);border:none;font:inherit;cursor:pointer}
+.ag-chip{display:inline-flex;align-items:center;min-height:36px;padding:0 12px;border-radius:var(--r-pill);background:var(--field);color:var(--text);border:none;font:inherit;cursor:pointer}
 .ag-chip[aria-pressed="true"]{background:var(--accent);color:var(--on-accent)}
 .ag-voce{display:flex;align-items:center;gap:10px;width:100%;min-height:44px;text-align:left;background:none;border:none;font:inherit;color:var(--text);padding:6px 0;cursor:pointer;border-bottom:1px solid var(--sep)}
 .ag-voce .m{flex:1;min-width:0;overflow-wrap:anywhere}

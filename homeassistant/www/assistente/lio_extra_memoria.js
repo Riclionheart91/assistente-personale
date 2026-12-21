@@ -6,18 +6,18 @@ export const CSS = `
 .mm{display:flex;flex-direction:column;gap:12px;margin:0 0 20px}
 .mm-intro{font-size:calc(14px * var(--ts,1));color:var(--sub);line-height:20px}
 .mm-cerca,.mm-nuovo{display:flex;gap:8px;flex-wrap:wrap}
-.mm input,.mm select{flex:1 1 160px;min-width:0;min-height:44px;box-sizing:border-box;font-size:max(16px,calc(17px * var(--ts,1)));color:var(--text);background:var(--card);border:none;border-radius:22px;padding:10px 16px;font-family:inherit}
-.mm-cat{border-radius:22px;background:var(--card);overflow:hidden}
+.mm input,.mm select{flex:1 1 160px;min-width:0;min-height:44px;box-sizing:border-box;font-size:max(16px,calc(17px * var(--ts,1)));color:var(--text);background:var(--card);border:none;border-radius:var(--r-pill);padding:10px 16px;font-family:inherit}
+.mm-cat{border-radius:var(--r-card);background:var(--card);overflow:hidden}
 .mm-cat>button{width:100%;min-height:48px;display:flex;justify-content:space-between;align-items:center;padding:0 16px;border:none;background:none;color:var(--text);font:inherit;font-weight:600;cursor:pointer}
 .mm-voce{display:flex;align-items:center;gap:8px;padding:8px 8px 8px 16px;border-top:1px solid var(--sep)}
 .mm-voce .t{flex:1;min-width:0;overflow-wrap:anywhere;font-size:max(15px,calc(16px * var(--ts,1)))}
 .mm-voce small{display:block;color:var(--sub)}
-.mm-voce button,.mm-az button{min-height:44px;min-width:44px;border:none;border-radius:22px;background:none;color:var(--accent);font:inherit;cursor:pointer}
+.mm-voce button,.mm-az button{min-height:44px;min-width:44px;border:none;border-radius:var(--r-pill);background:none;color:var(--accent);font:inherit;cursor:pointer}
 .mm-voce button.pericolo{color:var(--danger,#d33)}
-.mm-box{border-radius:18px;background:var(--card);padding:12px 14px;display:flex;flex-direction:column;gap:8px}
+.mm-box{border-radius:var(--r-ctl);background:var(--card);padding:12px 14px;display:flex;flex-direction:column;gap:8px}
 .mm-box.avviso{background:var(--warn-bg);color:var(--warn-fg)}
 .mm-az{display:flex;flex-wrap:wrap;gap:8px}
-.mm-vuoto{padding:14px 16px;border-radius:22px;background:var(--card);color:var(--sub);font-size:calc(14px * var(--ts,1))}
+.mm-vuoto{padding:var(--sp-5) var(--sp-4);text-align:center;border-radius:var(--r-card);background:var(--card);color:var(--sub);font-size:calc(14px * var(--ts,1))}
 `;
 
 /* ---------- parti pure (provate da tests/memoria_ui.mjs) ---------- */

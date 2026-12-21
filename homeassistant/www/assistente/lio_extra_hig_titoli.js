@@ -8,7 +8,7 @@ export const CSS = `
   border-bottom:.5px solid var(--sep);opacity:0;transform:translateY(-6px);transition:opacity .18s ease,transform .18s ease}
 .hig-bar.on>div{opacity:1;transform:none}
 .hig-bar span{font-size:17px;font-weight:600;color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.hig-menu{position:fixed;z-index:60;min-width:200px;max-width:260px;background:var(--card);color:var(--text);border-radius:14px;
+.hig-menu{position:fixed;z-index:60;min-width:200px;max-width:260px;background:var(--card);color:var(--text);border-radius:var(--r-ctl);
   box-shadow:0 8px 30px rgba(0,0,0,.28);border:.5px solid var(--sep);overflow:hidden;padding:4px 0}
 .hig-menu button{display:block;width:100%;min-height:44px;padding:0 16px;text-align:left;background:none;border:0;border-bottom:.5px solid var(--sep);
   font:inherit;font-size:17px;color:var(--text);cursor:pointer}

@@ -3,12 +3,12 @@
    Nessun campo per carte o password. Se questo modulo manca, l'Assistente funziona lo stesso. */
 
 export const CSS = `
-.os-seg{display:flex;gap:4px;padding:3px;border-radius:14px;background:var(--field);margin:0 0 10px}
-.os-seg button{flex:1;border:none;border-radius:11px;min-height:34px;background:transparent;color:var(--sub);font-weight:650}
+.os-seg{display:flex;gap:4px;padding:3px;border-radius:var(--r-pill);background:var(--field);margin:0 0 10px}
+.os-seg button{flex:1;border:none;border-radius:var(--r-pill);min-height:34px;background:transparent;color:var(--sub);font-weight:650}
 .os-seg button[aria-selected="true"]{background:var(--card);color:var(--text);box-shadow:0 1px 4px rgba(0,0,0,.25)}
 .os-riga{display:flex;gap:8px;align-items:center}.os-riga input,.os-riga select{flex:1;min-width:0}
-.os-stato{display:inline-block;font-size:12px;font-weight:700;border-radius:10px;padding:2px 8px;background:var(--chip);color:var(--chip-fg)}
-.os-stato.on{background:#1f7a4d;color:#fff}.os-stato.off{background:#8a6100;color:#fff}
+.os-stato{display:inline-block;font-size:12px;font-weight:700;border-radius:var(--r-pill);padding:2px 8px;background:var(--chip);color:var(--chip-fg)}
+.os-stato.on{background:var(--ok-bg);color:var(--ok-fg)}.os-stato.off{background:var(--warn-bg);color:var(--warn-fg)}
 .os-nota{font-size:calc(12px * var(--ts,1));color:var(--sub)}
 `;
 

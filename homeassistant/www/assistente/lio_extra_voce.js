@@ -81,7 +81,7 @@ export const CSS = `
 .vz{position:absolute;inset:0;z-index:12;display:flex;flex-direction:column;align-items:center;background:var(--bg);color:var(--text);padding:calc(env(safe-area-inset-top,0px) + 14px) 18px calc(env(safe-area-inset-bottom,0px) + 18px)}
 .vz .top{width:100%;display:flex;align-items:center;justify-content:space-between;gap:8px}
 .vz .nome{font-weight:700;font-size:calc(17px * var(--ts,1))}
-.vz .lavoro{min-height:30px;border-radius:16px;padding:4px 12px;background:var(--chip);color:var(--chip-fg);font-size:calc(13px * var(--ts,1));font-weight:600}
+.vz .lavoro{min-height:30px;border-radius:var(--r-pill);padding:4px 12px;background:var(--chip);color:var(--chip-fg);font-size:calc(13px * var(--ts,1));font-weight:600}
 .vz .scena{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;width:100%;min-height:0}
 .vz .orb{width:150px;height:150px;border-radius:50%;border:none;padding:0;cursor:pointer;background:radial-gradient(circle at 35% 30%,color-mix(in srgb,var(--accent) 55%,#fff),var(--accent) 60%,color-mix(in srgb,var(--accent) 60%,#000));box-shadow:0 0 0 calc(10px + var(--lv,0) * 60px) color-mix(in srgb,var(--accent) 22%,transparent);transition:box-shadow .12s,transform .3s}
 .vz[data-s=attesa] .orb{animation:vz-resp 3s ease-in-out infinite}
@@ -94,14 +94,14 @@ export const CSS = `
 .vz .stato{font-size:calc(20px * var(--ts,1));font-weight:650;text-align:center}
 .vz .sub{color:var(--sub);font-size:calc(14px * var(--ts,1));text-align:center;min-height:20px}
 .vz .trascr{width:100%;max-height:30vh;overflow:auto;display:flex;flex-direction:column;gap:6px}
-.vz .trascr div{border-radius:14px;padding:8px 12px;max-width:88%;font-size:calc(15px * var(--ts,1));line-height:1.35}
+.vz .trascr div{border-radius:var(--r-ctl);padding:8px 12px;max-width:88%;font-size:calc(15px * var(--ts,1));line-height:1.35}
 .vz .trascr .u{align-self:flex-end;background:var(--chip);color:var(--chip-fg)}.vz .trascr .l{align-self:flex-start;background:var(--card)}
-.vz .conf{width:100%;background:var(--card);border-radius:18px;padding:12px;display:flex;flex-direction:column;gap:8px}
+.vz .conf{width:100%;background:var(--card);border-radius:var(--r-card);padding:12px;display:flex;flex-direction:column;gap:8px}
 .vz .conf .r{display:flex;gap:8px}.vz .conf button{flex:1}
 .vz .barra{display:flex;gap:14px;align-items:center;justify-content:center;padding-top:10px}
-.vz .bt{min-width:56px;height:56px;border-radius:28px;border:none;background:var(--chip);color:var(--chip-fg);font-weight:700;padding:0 16px;font-size:calc(15px * var(--ts,1))}
+.vz .bt{min-width:56px;height:56px;border-radius:var(--r-pill);border:none;background:var(--chip);color:var(--chip-fg);font-weight:700;padding:0 16px;font-size:calc(15px * var(--ts,1))}
 .vz .bt.fine{background:#d64545;color:#fff}.vz .bt[aria-pressed=true]{background:var(--accent);color:var(--on-accent,#fff)}
-.vz .imp{position:absolute;left:0;right:0;bottom:0;background:var(--card);border-radius:22px 22px 0 0;padding:16px 18px calc(env(safe-area-inset-bottom,0px) + 16px);display:flex;flex-direction:column;gap:12px;z-index:13;box-shadow:0 -8px 30px rgba(0,0,0,.35)}
+.vz .imp{position:absolute;left:0;right:0;bottom:0;background:var(--card);border-radius:var(--r-sheet) var(--r-sheet) 0 0;padding:16px 18px calc(env(safe-area-inset-bottom,0px) + 16px);display:flex;flex-direction:column;gap:12px;z-index:13;box-shadow:0 -8px 30px rgba(0,0,0,.35)}
 .vz .imp label{display:flex;align-items:center;justify-content:space-between;gap:10px}.vz .imp select,.vz .imp input[type=range]{max-width:55%;background:var(--field);color:var(--text);border:none;border-radius:10px;padding:8px}
 .vz .imp input[type=checkbox]{width:24px;height:24px;accent-color:var(--accent)}
 `;

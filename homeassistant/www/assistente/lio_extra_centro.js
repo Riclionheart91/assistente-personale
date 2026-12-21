@@ -5,8 +5,8 @@
 export const CSS = `
 .ct-sec{display:flex;flex-direction:column;gap:6px;margin:0 0 18px}
 .ct-sec>.eyebrow{font-size:calc(13px * var(--ts,1));font-weight:400;letter-spacing:0;padding:0 16px;color:var(--sub);text-transform:none}
-.ct-lista{border-radius:12px;background:var(--bg);overflow:hidden}
-.ct-card{display:flex;flex-direction:column;gap:6px;padding:12px 16px;background:var(--bg);border-bottom:1px solid var(--sep)}
+.ct-lista{border-radius:var(--r-card);background:var(--bg);overflow:hidden}
+.ct-card{display:flex;flex-direction:column;gap:6px;padding:var(--sp-4);background:transparent;border-bottom:1px solid var(--sep)}
 .ct-card:last-child{border-bottom:none}
 .ct-t{font-size:max(15px,calc(17px * var(--ts,1)));font-weight:600;color:var(--text);overflow-wrap:anywhere}
 .ct-s{font-size:calc(14px * var(--ts,1));line-height:19px;color:var(--sub);overflow-wrap:anywhere}
@@ -17,13 +17,13 @@ export const CSS = `
 .ct-btns{display:flex;flex-wrap:wrap;gap:8px}
 .ct-btns .btn{min-height:44px;flex:1 1 130px}
 .ct-piede{padding:0 16px;font-size:calc(13px * var(--ts,1));line-height:18px;color:var(--sub)}
-.ct-vuoto{padding:14px 16px;font-size:calc(15px * var(--ts,1));color:var(--sub);background:var(--bg);border-radius:12px}
-.ct-num{width:92px;min-height:44px;text-align:right;box-sizing:border-box;font-size:max(16px,calc(17px * var(--ts,1)));color:var(--text);background:var(--field);border:none;border-radius:10px;padding:0 12px}
-.ct-testo{width:100%;min-height:44px;box-sizing:border-box;font-size:max(16px,calc(17px * var(--ts,1)));color:var(--text);background:var(--field);border:none;border-radius:10px;padding:0 12px}
+.ct-vuoto{padding:var(--sp-5) var(--sp-4);text-align:center;font-size:calc(15px * var(--ts,1));color:var(--sub);background:var(--bg);border-radius:var(--r-card)}
+.ct-num{width:92px;min-height:44px;text-align:right;box-sizing:border-box;font-size:max(16px,calc(17px * var(--ts,1)));color:var(--text);background:var(--field);border:none;border-radius:var(--r-ctl);padding:0 12px}
+.ct-testo{width:100%;min-height:44px;box-sizing:border-box;font-size:max(16px,calc(17px * var(--ts,1)));color:var(--text);background:var(--field);border:none;border-radius:var(--r-ctl);padding:0 12px}
 .ct-barra{height:8px;border-radius:4px;background:var(--field);overflow:hidden}
 .ct-barra>i{display:block;height:100%;border-radius:4px;background:var(--accent)}
 .ct-barra.alta>i{background:var(--warn-fg)}
-.ct-voce{display:flex;align-items:center;gap:12px;width:100%;min-height:44px;padding:8px 16px;border:none;border-bottom:1px solid var(--sep);background:var(--bg);color:var(--text);text-align:left;box-sizing:border-box}
+.ct-voce{display:flex;align-items:center;gap:12px;width:100%;min-height:44px;padding:8px 16px;border:none;border-bottom:1px solid var(--sep);background:transparent;color:var(--text);text-align:left;box-sizing:border-box}
 .ct-voce:last-child{border-bottom:none}
 .ct-voce .m{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
 .ct-voce .chev{color:var(--sub);opacity:.7}

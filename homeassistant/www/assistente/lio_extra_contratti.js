@@ -5,17 +5,17 @@
 
 export const CSS = `
 .ct-sec{display:flex;flex-direction:column;gap:8px;margin:0 0 20px}
-.ct-card{display:flex;flex-direction:column;gap:8px;padding:12px 16px;border-radius:18px;background:var(--card)}
+.ct-card{display:flex;flex-direction:column;gap:8px;padding:var(--sp-4);border-radius:var(--r-card);background:var(--card)}
 .ct-pt{display:flex;flex-direction:column;gap:6px;padding:10px 0;border-top:1px solid var(--sep)}
 .ct-pt:first-child{border-top:none}
-.ct-r{flex:none;font-size:12px;font-weight:700;border-radius:10px;padding:2px 8px;background:var(--chip);color:var(--chip-fg)}
-.ct-r.alto{background:#a3261f;color:#fff}.ct-r.medio{background:#8a6100;color:#fff}.ct-r.basso{background:#1f7a4d;color:#fff}
+.ct-r{flex:none;font-size:12px;font-weight:700;border-radius:var(--r-pill);padding:2px 8px;background:var(--chip);color:var(--chip-fg)}
+.ct-r.alto{background:var(--danger-bg);color:var(--danger-fg)}.ct-r.medio{background:var(--warn-bg);color:var(--warn-fg)}.ct-r.basso{background:var(--ok-bg);color:var(--ok-fg)}
 .ct-riga{display:flex;align-items:center;gap:8px}.ct-riga>.m{flex:1;min-width:0;font-weight:650;overflow-wrap:anywhere}
 .ct-n{font-size:calc(13px * var(--ts,1));color:var(--sub);overflow-wrap:anywhere}
-.ct-cit{font-size:calc(13px * var(--ts,1));border-radius:10px;padding:8px 10px;background:var(--field);overflow-wrap:anywhere;white-space:pre-wrap}
-.ct-avv{border-radius:12px;padding:8px 10px;background:rgba(214,158,46,.18);font-size:calc(13px * var(--ts,1))}
+.ct-cit{font-size:calc(13px * var(--ts,1));border-radius:var(--r-ctl);padding:8px 10px;background:var(--field);overflow-wrap:anywhere;white-space:pre-wrap}
+.ct-avv{border-radius:var(--r-ctl);padding:8px 10px;background:var(--warn-bg);color:var(--warn-fg);font-size:calc(13px * var(--ts,1))}
 .ct-btns{display:flex;flex-wrap:wrap;gap:8px}.ct-btns .btn{min-height:44px;flex:1 1 130px}
-.ct-campo{width:100%;min-height:44px;box-sizing:border-box;font-size:max(16px,calc(17px * var(--ts,1)));color:var(--text);background:var(--field);border:none;border-radius:12px;padding:8px 12px}
+.ct-campo{width:100%;min-height:44px;box-sizing:border-box;font-size:max(16px,calc(17px * var(--ts,1)));color:var(--text);background:var(--field);border:none;border-radius:var(--r-ctl);padding:8px 12px}
 textarea.ct-campo{min-height:110px;resize:vertical}
 `;
 

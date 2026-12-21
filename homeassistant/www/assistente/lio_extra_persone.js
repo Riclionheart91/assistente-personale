@@ -3,13 +3,13 @@
 
 export const CSS = `
 .pe-lista{display:flex;flex-direction:column;gap:10px;padding:4px 0}
-.pe-card{display:flex;flex-direction:column;gap:8px;padding:12px 14px;border-radius:12px;background:var(--bg)}
+.pe-card{display:flex;flex-direction:column;gap:8px;padding:var(--sp-4);border-radius:var(--r-card);background:var(--bg)}
 .pe-t{font-size:max(16px,calc(17px * var(--ts,1)));font-weight:650;color:var(--text);overflow-wrap:anywhere}
 .pe-s{font-size:calc(14px * var(--ts,1));line-height:19px;color:var(--sub);overflow-wrap:anywhere}
 .pe-btns{display:flex;flex-wrap:wrap;gap:8px}.pe-btns .btn{min-height:44px;flex:1 1 130px}
-.pe-campo{box-sizing:border-box;width:100%;min-height:44px;font-size:max(16px,calc(17px * var(--ts,1)));color:var(--text);background:var(--field);border:none;border-radius:10px;padding:0 12px}
-.pe-codice{font:600 calc(20px * var(--ts,1))/28px ui-monospace,Menlo,monospace;letter-spacing:1px;text-align:center;padding:14px 8px;border-radius:12px;background:var(--field);color:var(--text);user-select:all;-webkit-user-select:all;overflow-wrap:anywhere}
-.pe-avviso{padding:10px 12px;border-radius:10px;background:var(--field);color:var(--text);font-size:calc(14px * var(--ts,1));line-height:19px}
+.pe-campo{box-sizing:border-box;width:100%;min-height:44px;font-size:max(16px,calc(17px * var(--ts,1)));color:var(--text);background:var(--field);border:none;border-radius:var(--r-ctl);padding:0 12px}
+.pe-codice{font:600 calc(20px * var(--ts,1))/28px ui-monospace,Menlo,monospace;letter-spacing:1px;text-align:center;padding:14px 8px;border-radius:var(--r-ctl);background:var(--field);color:var(--text);user-select:all;-webkit-user-select:all;overflow-wrap:anywhere}
+.pe-avviso{padding:10px 12px;border-radius:var(--r-ctl);background:var(--field);color:var(--text);font-size:calc(14px * var(--ts,1));line-height:19px}
 .pe-riga{display:flex;align-items:center;gap:12px;min-height:44px}.pe-riga .m{flex:1;min-width:0}
 `;
 

@@ -3,8 +3,8 @@
 export const CSS = `
 .pe-box{display:flex;flex-direction:column;gap:10px}
 .pe-box label{display:flex;flex-direction:column;gap:4px;font-size:calc(13px * var(--ts,1));color:var(--sub)}
-.pe-box input,.pe-box select{min-height:44px;box-sizing:border-box;font-size:max(16px,calc(17px * var(--ts,1)));color:var(--text);background:var(--bg);border:none;border-radius:12px;padding:0 12px}
-.pe-an{border-radius:14px;background:var(--bg);padding:10px 12px;font-size:calc(14px * var(--ts,1));line-height:20px;color:var(--text);overflow-wrap:anywhere}
+.pe-box input,.pe-box select{min-height:44px;box-sizing:border-box;font-size:max(16px,calc(17px * var(--ts,1)));color:var(--text);background:var(--field);border:none;border-radius:var(--r-ctl);padding:0 12px}
+.pe-an{border-radius:var(--r-ctl);background:var(--field);padding:10px 12px;font-size:calc(14px * var(--ts,1));line-height:20px;color:var(--text);overflow-wrap:anywhere}
 .pe-az{display:flex;flex-wrap:wrap;gap:8px}.pe-az .btn{min-height:44px}
 `;
 

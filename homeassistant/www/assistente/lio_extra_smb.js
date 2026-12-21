@@ -8,7 +8,7 @@
 
 export const CSS = `
 .sm-sec{display:flex;flex-direction:column;gap:8px;margin:0 0 20px}
-.sm-lista{border-radius:22px;background:var(--card);overflow:hidden;overflow:clip;isolation:isolate}
+.sm-lista{border-radius:var(--r-card);background:var(--card);overflow:hidden;overflow:clip;isolation:isolate}
 .sm-card{display:flex;flex-direction:column;gap:8px;padding:12px 16px;background:var(--card);border-bottom:1px solid var(--sep)}
 .sm-card:last-child{border-bottom:none}
 .sm-t{font-size:max(15px,calc(16px * var(--ts,1)));line-height:21px;font-weight:600;color:var(--text);overflow-wrap:anywhere}
@@ -20,12 +20,12 @@ export const CSS = `
 .sm-barra{height:6px;border-radius:3px;background:var(--field);overflow:hidden}
 .sm-barra>i{display:block;height:100%;border-radius:3px;background:var(--accent)}
 .sm-barra.bassa>i{background:var(--warn-fg)}
-.sm-vuoto{padding:14px 16px;font-size:calc(14px * var(--ts,1));color:var(--sub);background:var(--card);border-radius:22px}
+.sm-vuoto{padding:var(--sp-5) var(--sp-4);text-align:center;font-size:calc(14px * var(--ts,1));color:var(--sub);background:var(--card);border-radius:var(--r-card)}
 .sm-piede{padding:0 16px;font-size:calc(12px * var(--ts,1));line-height:16px;color:var(--sub)}
-.sm-campo{width:100%;min-height:44px;box-sizing:border-box;font-size:max(16px,calc(17px * var(--ts,1)));color:var(--text);background:var(--field);border:none;border-radius:10px;padding:10px 12px}
+.sm-campo{width:100%;min-height:44px;box-sizing:border-box;font-size:max(16px,calc(17px * var(--ts,1)));color:var(--text);background:var(--field);border:none;border-radius:var(--r-ctl);padding:10px 12px}
 .sm-voce{display:flex;align-items:center;gap:10px;width:100%;min-height:44px;text-align:left;background:none;border:none;font:inherit;color:var(--text);padding:6px 0;cursor:pointer;border-bottom:1px solid var(--sep)}
 .sm-voce .m{flex:1;min-width:0;overflow-wrap:anywhere}
-.sm-testo{white-space:pre-wrap;overflow-wrap:anywhere;font-size:calc(13px * var(--ts,1));line-height:18px;color:var(--text);background:var(--field);border-radius:10px;padding:10px 12px;max-height:50vh;overflow-y:auto}
+.sm-testo{white-space:pre-wrap;overflow-wrap:anywhere;font-size:calc(13px * var(--ts,1));line-height:18px;color:var(--text);background:var(--field);border-radius:var(--r-ctl);padding:10px 12px;max-height:50vh;overflow-y:auto}
 .sm-sw{position:relative}
 .sm-sw::before{content:"";position:absolute;inset:-7px -5px}
 `;

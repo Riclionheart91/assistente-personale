@@ -3,8 +3,8 @@
 
 export const CSS = `
 .id-box{display:flex;flex-direction:column;gap:10px;margin:0 0 20px}
-.id-scheda{display:flex;gap:12px;padding:14px 16px;border-radius:22px;background:var(--card)}
-.id-em{flex:none;width:36px;height:36px;display:flex;align-items:center;justify-content:center;font-size:22px;border-radius:18px;background:var(--tint-bg)}
+.id-scheda{display:flex;gap:12px;padding:var(--sp-4);border-radius:var(--r-card);background:var(--card)}
+.id-em{flex:none;width:36px;height:36px;display:flex;align-items:center;justify-content:center;font-size:22px;border-radius:var(--r-pill);background:var(--tint-bg)}
 .id-c{flex:1;min-width:0;display:flex;flex-direction:column;gap:6px}
 .id-t{font-size:max(15px,calc(16px * var(--ts,1)));line-height:21px;font-weight:600;color:var(--text);overflow-wrap:anywhere}
 .id-m{font-size:calc(14px * var(--ts,1));line-height:20px;color:var(--sub);overflow-wrap:anywhere}
