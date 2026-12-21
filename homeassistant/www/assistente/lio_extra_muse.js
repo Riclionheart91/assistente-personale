@@ -69,17 +69,18 @@ export const CSS = `
 .ch-bar i{display:block;height:100%;background:var(--accent);border-radius:3px}
 /* barra in basso: 5 voci */
 .tabbar .tab svg{display:block}
-.mu-inbarra{margin-left:auto;font-size:calc(11px * var(--ts,1));font-weight:650;color:var(--accent);padding-right:var(--sp-2,8px)}
+.mu-nm{display:flex;flex-direction:column;gap:2px;min-width:0;flex:1;overflow-wrap:normal;word-break:normal}
+.mu-inbarra{font-size:calc(12px * var(--ts,1));font-weight:600;color:var(--accent);line-height:14px}
 /* menu sezioni */
 .mu-lista{display:flex;flex-direction:column;gap:var(--sp-2,8px)}
-.mu-voce{display:flex;align-items:center;gap:var(--sp-3,12px);background:var(--bg);border-radius:var(--r-ctl,16px);padding:0 var(--sp-2,8px) 0 0;min-height:56px}
-.mu-voce>.mu-apri{flex:1;min-width:0;display:flex;align-items:center;gap:var(--sp-3,12px);min-height:56px;padding:0 var(--sp-4,16px);background:none;border:none;color:var(--text);text-align:left;font-size:calc(17px * var(--ts,1));font-weight:600;border-radius:var(--r-ctl,16px)}
+.mu-voce{display:flex;align-items:center;gap:var(--sp-1,4px);background:var(--bg);border-radius:var(--r-ctl,16px);padding:0 var(--sp-2,8px) 0 0;min-height:56px}
+.mu-voce>.mu-apri{flex:1;min-width:0;display:flex;align-items:center;gap:var(--sp-3,12px);min-height:56px;padding:0 var(--sp-3,12px);background:none;border:none;color:var(--text);text-align:left;font-size:calc(16px * var(--ts,1));font-weight:600;overflow-wrap:normal;word-break:normal;border-radius:var(--r-ctl,16px)}
 .mu-voce .mu-ic{flex:none;width:36px;height:36px;border-radius:50%;background:var(--tint-bg);color:var(--tint-fg);display:flex;align-items:center;justify-content:center}
 .mu-voce .mu-ic svg{display:block}
 .mu-voce>.mu-sg{flex:none;width:44px;height:44px;border:none;border-radius:50%;background:var(--card);color:var(--text);font-size:20px;line-height:1;display:flex;align-items:center;justify-content:center}
 .mu-voce>.mu-sg[disabled]{opacity:.3}
 .mu-voce.nascosta{opacity:.55}
-.mu-voce .sw{margin:0 var(--sp-2,8px)}
+.mu-voce .sw{margin:0 var(--sp-1,4px);flex:none}
 .mu-voce .sw::before{content:"";position:absolute;inset:-8px -4px}
 .mu-voce[data-mov="1"]{box-shadow:0 0 0 2px var(--accent)}
 .mu-tit{margin:var(--sp-3,12px) 4px 0;font-size:calc(12px * var(--ts,1));font-weight:650;letter-spacing:.08em;text-transform:uppercase;color:var(--sub)}
@@ -439,7 +440,7 @@ export function montaOrdine(p, h, box, opz) {
       const gi = h("button", { class: "mu-sg", type: "button", "aria-label": "Sposta " + s.nome + " gi\u00f9", onclick: () => { elenco = sposta(elenco, s.id, 1); salva(); } }, "\u2193");
       if (i === 0) su.disabled = true;
       if (i === elenco.length - 1) gi.disabled = true;
-      lista.appendChild(h("div", { class: "mu-voce" + (s.nascosta ? " nascosta" : ""), role: "listitem" }, h("div", { class: "mu-apri", style: "cursor:default" }, ic, h("span", { text: s.nome }), s.barra && !s.nascosta ? h("span", { class: "mu-inbarra", text: "In barra" }) : null), sw, su, gi));
+      lista.appendChild(h("div", { class: "mu-voce" + (s.nascosta ? " nascosta" : ""), role: "listitem" }, h("div", { class: "mu-apri", style: "cursor:default" }, ic, h("span", { class: "mu-nm" }, h("span", { text: s.nome }), s.barra && !s.nascosta ? h("span", { class: "mu-inbarra", text: "In barra" }) : null)), sw, su, gi));
     });
   }
   disegna();
