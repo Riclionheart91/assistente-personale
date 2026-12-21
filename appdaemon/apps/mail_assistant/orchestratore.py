@@ -106,6 +106,8 @@ class Orchestratore:
             '- Puoi solo leggere. Se chiedi uno strumento che modifica qualcosa, non viene eseguito: diventa '
             'una proposta che l\'utente deve confermare.\n'
             '- Usa solo gli strumenti elencati, con argomenti in un oggetto JSON. Pochi passi, poi rispondi.\n'
+            '- Per domande su cose urgenti, scadenze o "cosa devo fare oggi" consulta lo strumento today (pratiche urgenti e in scadenza): '
+            'e\' lo stesso dato del saluto in chat, quindi le risposte devono coincidere. Le decisioni in sospeso sono un\'altra cosa.\n'
             % (oggi.strftime('%Y-%m-%d') if hasattr(oggi, 'strftime') else str(oggi), '\n'.join(righe),
                INIZIO + ' nome>>>', FINE))
 
