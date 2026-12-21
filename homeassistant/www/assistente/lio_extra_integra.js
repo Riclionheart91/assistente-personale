@@ -42,7 +42,9 @@ export function integra(p, W) {
     if (m.installa) prova(() => m.installa(p, W));
   }).catch(() => {});
   /* il layout condiviso va per ultimo: si carica quando gli altri hanno messo il loro stile */
-  Promise.all(["lio_extra_hig_soldi_oggi.js", "lio_extra_hig_impostazioni.js", "lio_extra_hig_titoli.js"].map(carica)).then(() => carica("lio_extra_layout.js"));
+  Promise.all(["lio_extra_hig_soldi_oggi.js", "lio_extra_hig_impostazioni.js", "lio_extra_hig_titoli.js"].map(carica)).then(() => carica("lio_extra_layout.js"))
+    /* grafica "Muse": va dopo il layout; stile inserito una volta sola (il pannello lo riusa), se manca o fallisce Lio funziona lo stesso */
+    .then(() => import("./lio_extra_muse.js" + sfx)).then((m) => { if (m && m.CSS && !p._cssMuse) { p._cssMuse = true; const st = document.createElement("style"); st.textContent = m.CSS; p.shadowRoot.appendChild(st); } }).catch(() => {});
   if (AGG) prova(() => {
     AGG.applicaDimensioneTesto(p, AGG.leggiDimensioneTesto(W.localStorage), () => p._scalaTesto());
     p._agg = AGG.creaAggiornatore({ doc: document, host: p.shadowRoot, url: new URL("versione.json", import.meta.url).href, versioneCorrente: versioneCaricata(),
@@ -89,6 +91,7 @@ export function caricaSalute() { return carica("lio_extra_salute.js"); }
 export function caricaFeed() { return carica("lio_extra_feed.js"); }
 export function caricaMemoria() { return carica("lio_extra_memoria.js"); }
 export function caricaThread() { return carica("lio_extra_thread.js"); }
+export function caricaMuse() { return carica("lio_extra_muse.js"); }
 export function caricaChat() { return carica("lio_extra_chat.js"); }
 export function caricaVoce() { return carica("lio_extra_voce.js"); }
 export function caricaObiettivi() { return carica("lio_extra_obiettivi.js"); }

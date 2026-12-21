@@ -110,7 +110,8 @@ export function installa(p, h, o) {
   const aggiornaInvio = () => {
     const stop = modoInvio(!!attivo, !String(o.campo.value || "").trim()) === "stop";
     o.invia.classList.toggle("stop", stop);
-    if (stop) { o.invia.disabled = false; o.invia.setAttribute("aria-label", "Ferma il lavoro in corso"); }
+    /* tocca solo cio' che cambia: ogni setAttribute (anche uguale) sveglia l'osservatore qui sotto e si andrebbe in giro all'infinito */
+    if (stop) { if (o.invia.disabled) o.invia.disabled = false; if (o.invia.getAttribute("aria-label") !== "Ferma il lavoro in corso") o.invia.setAttribute("aria-label", "Ferma il lavoro in corso"); }
   };
   o.invia.addEventListener("click", (ev) => {
     if (!o.invia.classList.contains("stop")) return;

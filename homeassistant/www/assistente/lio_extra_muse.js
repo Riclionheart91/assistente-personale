@@ -1,0 +1,431 @@
+/* Lio - grafica "morbida" (scuro caldo, bordi molto arrotondati, spazi ariosi). Solo linguaggio di design generico: nessun marchio, logo o testo di altre app.
+   Contiene: rifiniture della chat (avatar al centro con riga di stato, ingranaggio a sinistra, menu a destra, campo a pillola con "+", microfono e invio),
+   il Menu delle sezioni (riordinabili) e l'hub Integrazioni.
+   Modulo facoltativo: ogni pezzo e' in try/catch, se qualcosa manca il pannello funziona lo stesso. Nessun segreto passa da qui: si leggono solo nomi e stati. */
+
+const SFX = (() => { try { return new URL(import.meta.url).search || ""; } catch (e) { return ""; } })();
+const prova = (f) => { try { return f(); } catch (e) { return undefined; } };
+const NS = "http://www.w3.org/2000/svg";
+
+/* ---- stile ------------------------------------------------------------ */
+export const CSS = `
+/* chat: intestazione */
+.sheet.chatsheet.muse{border-radius:var(--r-sheet,28px) var(--r-sheet,28px) 0 0;background:var(--bg)}
+.sheet.chatsheet.muse .grab{background:var(--tabsep)}
+.sheet.chatsheet.muse .ch-h{display:grid;grid-template-columns:52px minmax(0,1fr) 52px;grid-template-areas:"gear av menu" ". tit ." ". stato ." "tools tools fine";
+  align-items:center;row-gap:2px;padding:4px 12px 10px;border-bottom:none}
+.sheet.chatsheet.muse .ch-h>.mu-gear{grid-area:gear;justify-self:start}
+.sheet.chatsheet.muse .ch-h>.mu-menu{grid-area:menu;justify-self:end}
+.sheet.chatsheet.muse .ch-h>.mu-av{grid-area:av;justify-self:center;width:68px;height:68px;border-radius:50%;object-fit:cover;background:var(--card);
+  box-shadow:0 0 0 3px var(--bg),0 0 0 5px var(--accent)}
+.sheet.chatsheet.muse .ch-h>h2{grid-area:tit;text-align:center;font-size:calc(17px * var(--ts,1));font-weight:700;margin-top:6px}
+.sheet.chatsheet.muse .ch-h>.mu-stato{grid-area:stato;text-align:center;font-size:calc(13px * var(--ts,1));color:var(--sub);min-height:18px;display:flex;align-items:center;justify-content:center;gap:6px}
+.sheet.chatsheet.muse .ch-h>.mu-stato[hidden]{display:none}
+.sheet.chatsheet.muse .ch-h>.mu-stato i{width:8px;height:8px;border-radius:50%;background:var(--accent);animation:muP 1.4s ease-in-out infinite}
+@keyframes muP{50%{opacity:.25}}
+@media (prefers-reduced-motion: reduce){.sheet.chatsheet.muse .ch-h>.mu-stato i{animation:none}}
+.sheet.chatsheet.muse .ch-h>div:not(.mu-stato){grid-area:tools;justify-self:start;display:flex;gap:6px}
+.sheet.chatsheet.muse .ch-h>.link{grid-area:fine;justify-self:end;min-width:44px;min-height:44px}
+.sheet.chatsheet.muse .ch-h .icon-btn{width:44px;height:44px;background:var(--card);color:var(--sub);border-radius:var(--r-pill,22px)}
+.sheet.chatsheet.muse .ch-h .icon-btn.mu-gear,.sheet.chatsheet.muse .ch-h .icon-btn.mu-menu{color:var(--text)}
+/* chat: messaggi e campo a pillola */
+.sheet.chatsheet.muse .bubbles{gap:6px;padding:var(--sp-3,12px) var(--sp-4,16px)}
+.sheet.chatsheet.muse .b{border-radius:var(--r-bolla,22px);padding:11px 16px;font-size:calc(16px * var(--ts,1));line-height:22px}
+.sheet.chatsheet.muse .b.ai{background:var(--card)}
+.sheet.chatsheet.muse .b.last::before,.sheet.chatsheet.muse .b.last::after{display:none}
+.sheet.chatsheet.muse .sugg{background:transparent;padding:var(--sp-2,8px) var(--sp-4,16px)}
+.sheet.chatsheet.muse .sugg .pill{background:var(--card);border-radius:var(--r-pill,999px);min-height:40px;padding:0 16px}
+.sheet.chatsheet.muse .composer{background:transparent;padding:var(--sp-2,8px) var(--sp-3,12px) calc(var(--sp-3,12px) + env(safe-area-inset-bottom,0px))}
+.sheet.chatsheet.muse .pillfield{background:var(--card);border:1px solid var(--sep);border-radius:var(--r-pill,999px);padding:4px 6px 4px 6px;gap:2px;align-items:center;min-height:56px}
+.sheet.chatsheet.muse .pillfield .field{padding:8px 4px;min-height:40px}
+.sheet.chatsheet.muse .pillfield .icon-btn{box-shadow:none;border:none;width:44px;height:44px;min-width:44px;min-height:44px;background:transparent;color:var(--sub);border-radius:50%;font-size:26px;line-height:1;flex:none}
+.sheet.chatsheet.muse .pillfield .icon-btn[aria-pressed="true"]{background:var(--danger-fg);color:#fff}
+.sheet.chatsheet.muse .pillfield .send{width:44px;height:44px;min-height:44px;border-radius:50%;background:var(--accent);color:var(--on-accent,#fff)}
+.sheet.chatsheet.muse .pillfield .send[disabled]{background:var(--chip);color:var(--sub)}
+.sheet.chatsheet.muse .ch-pill{border-radius:var(--r-pill,999px)}
+/* spaziature piu' ariose */
+.page{gap:var(--sp-4,16px)}
+/* menu sezioni */
+.mu-lista{display:flex;flex-direction:column;gap:var(--sp-2,8px)}
+.mu-voce{display:flex;align-items:center;gap:var(--sp-3,12px);background:var(--bg);border-radius:var(--r-ctl,16px);padding:0 var(--sp-2,8px) 0 0;min-height:56px}
+.mu-voce>.mu-apri{flex:1;min-width:0;display:flex;align-items:center;gap:var(--sp-3,12px);min-height:56px;padding:0 var(--sp-4,16px);background:none;border:none;color:var(--text);text-align:left;font-size:calc(17px * var(--ts,1));font-weight:600;border-radius:var(--r-ctl,16px)}
+.mu-voce .mu-ic{flex:none;width:36px;height:36px;border-radius:50%;background:var(--tint-bg);color:var(--tint-fg);display:flex;align-items:center;justify-content:center}
+.mu-voce .mu-ic svg{display:block}
+.mu-voce>.mu-sg{flex:none;width:44px;height:44px;border:none;border-radius:50%;background:var(--card);color:var(--text);font-size:20px;line-height:1;display:flex;align-items:center;justify-content:center}
+.mu-voce>.mu-sg[disabled]{opacity:.3}
+.mu-voce.nascosta{opacity:.55}
+.mu-voce .sw{margin:0 var(--sp-2,8px)}
+.mu-voce .sw::before{content:"";position:absolute;inset:-8px -4px}
+.mu-voce[data-mov="1"]{box-shadow:0 0 0 2px var(--accent)}
+.mu-tit{margin:var(--sp-3,12px) 4px 0;font-size:calc(12px * var(--ts,1));font-weight:650;letter-spacing:.08em;text-transform:uppercase;color:var(--sub)}
+.mu-nota{margin:0;padding:0 4px;font-size:calc(13px * var(--ts,1));line-height:18px;color:var(--sub)}
+.mu-azioni{display:flex;gap:var(--sp-2,8px);flex-wrap:wrap}
+/* hub integrazioni */
+.mu-hub{display:flex;flex-direction:column;gap:var(--sp-4,16px)}
+.mu-cerca{width:100%;min-height:48px;border:1px solid var(--sep);border-radius:var(--r-pill,999px);background:var(--card);color:var(--text);padding:0 var(--sp-5,20px);font-size:max(16px,1em)}
+.mu-filtri{display:flex;flex-wrap:wrap;gap:var(--sp-2,8px)}
+.mu-filtri button{flex:none;min-height:44px;padding:0 var(--sp-4,16px);border:none;border-radius:var(--r-pill,999px);background:var(--chip);color:var(--chip-fg);font-weight:600;font-size:calc(14px * var(--ts,1))}
+.mu-filtri button[aria-pressed="true"]{background:var(--accent);color:var(--on-accent,#fff)}
+.mu-cat{display:flex;flex-direction:column;gap:var(--sp-2,8px)}
+.mu-griglia{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:var(--sp-3,12px)}
+.mu-tessera{display:flex;flex-direction:column;align-items:flex-start;gap:var(--sp-2,8px);text-align:left;min-height:116px;padding:var(--sp-4,16px);border:none;border-radius:var(--r-card,24px);background:var(--card);color:var(--text)}
+.mu-tessera .mu-ic{width:44px;height:44px;border-radius:var(--r-ctl,16px);background:var(--tint-bg);color:var(--tint-fg);display:flex;align-items:center;justify-content:center}
+.mu-tessera .mu-n{font-size:calc(16px * var(--ts,1));font-weight:650;line-height:20px;overflow-wrap:anywhere}
+.mu-tessera .mu-i{font-size:calc(12.5px * var(--ts,1));color:var(--sub);line-height:16px}
+.mu-stato-b{display:inline-block;font-size:calc(12px * var(--ts,1));font-weight:650;border-radius:var(--r-pill,999px);padding:4px 10px;background:var(--chip);color:var(--chip-fg)}
+.mu-stato-b.collegato{background:var(--ok-bg);color:var(--ok-fg)}
+.mu-stato-b.ricollegare{background:var(--warn-bg);color:var(--warn-fg)}
+.mu-stato-b.configurare{background:var(--chip);color:var(--sub)}
+.mu-vuoto{padding:var(--sp-5,24px) var(--sp-4,16px);text-align:center;color:var(--sub);background:var(--card);border-radius:var(--r-card,24px)}
+.mu-agg{align-self:flex-start;min-height:44px;border:none;background:none;color:var(--accent);font-weight:600;padding:0 4px}
+`;
+
+/* ---- icone nostre (tracciati semplici, 24x24) ------------------------- */
+export const ICONE = {
+  posta: ["M3 6h18v12H3z", "M3 7l9 6 9-6"],
+  calendario: ["M5 4h14a2 2 0 012 2v14a2 2 0 01-2 2H5a2 2 0 01-2-2V6a2 2 0 012-2z", "M16 2v4M8 2v4M3 10h18"],
+  nuvola: ["M18 10a6 6 0 00-11.7-1.5A4.5 4.5 0 007 18h11a4 4 0 000-8z"],
+  disco: ["M4 7h16v10H4z", "M4 12h16", "M8 15h.01"],
+  casa: ["M3 11l9-8 9 8", "M5 10v10h14V10", "M10 20v-6h4v6"],
+  strumenti: ["M14.7 6.3a4 4 0 005 5L12 19a2.1 2.1 0 01-3-3z", "M9 5l2 2M5 9l2 2"],
+  globo: ["M12 3a9 9 0 100 18 9 9 0 000-18z", "M3 12h18", "M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18"],
+  portafoglio: ["M3 7a2 2 0 012-2h13a1 1 0 011 1v2", "M3 7v11a2 2 0 002 2h14a1 1 0 001-1v-3", "M21 10h-5a2 2 0 000 4h5z"],
+  scatola: ["M21 8l-9-5-9 5v8l9 5 9-5z", "M3 8l9 5 9-5", "M12 13v8"],
+  chat: ["M21 12a8 8 0 01-11.6 7.1L4 20l1-4.6A8 8 0 1121 12z"],
+  feed: ["M4 5h16M4 10h16M4 15h10M4 20h6"],
+  idee: ["M12 2a7 7 0 00-4 12.7V17h8v-2.3A7 7 0 0012 2z", "M9 21h6"],
+  obiettivi: ["M12 3a9 9 0 100 18 9 9 0 000-18z", "M12 8a4 4 0 100 8 4 4 0 000-8z", "M12 12h.01"],
+  libreria: ["M3 7a2 2 0 012-2h4l2 2h8a2 2 0 012 2v8a2 2 0 01-2 2H5a2 2 0 01-2-2z"],
+  integrazioni: ["M10 13a5 5 0 007 0l3-3a5 5 0 00-7-7l-1 1", "M14 11a5 5 0 00-7 0l-3 3a5 5 0 007 7l1-1"],
+  ingranaggio: ["M12 9a3 3 0 100 6 3 3 0 000-6z", "M19.4 15a1.7 1.7 0 00.3 1.8l.1.1a2 2 0 11-2.8 2.8l-.1-.1a1.7 1.7 0 00-1.8-.3 1.7 1.7 0 00-1 1.5V21a2 2 0 11-4 0v-.1a1.7 1.7 0 00-1.1-1.5 1.7 1.7 0 00-1.8.3l-.1.1a2 2 0 11-2.8-2.8l.1-.1a1.7 1.7 0 00.3-1.8 1.7 1.7 0 00-1.5-1H3a2 2 0 110-4h.1a1.7 1.7 0 001.5-1.1 1.7 1.7 0 00-.3-1.8l-.1-.1a2 2 0 112.8-2.8l.1.1a1.7 1.7 0 001.8.3H9a1.7 1.7 0 001-1.5V3a2 2 0 114 0v.1a1.7 1.7 0 001 1.5 1.7 1.7 0 001.8-.3l.1-.1a2 2 0 112.8 2.8l-.1.1a1.7 1.7 0 00-.3 1.8V9a1.7 1.7 0 001.5 1H21a2 2 0 110 4h-.1a1.7 1.7 0 00-1.5 1z"],
+  menu: ["M4 7h16", "M4 12h16", "M4 17h16"],
+};
+export function svg(nome, dim) {
+  const s = document.createElementNS(NS, "svg");
+  s.setAttribute("aria-hidden", "true");
+  s.setAttribute("width", String(dim || 22)); s.setAttribute("height", String(dim || 22));
+  s.setAttribute("viewBox", "0 0 24 24"); s.setAttribute("fill", "none"); s.setAttribute("stroke", "currentColor");
+  s.setAttribute("stroke-width", "1.8"); s.setAttribute("stroke-linecap", "round"); s.setAttribute("stroke-linejoin", "round");
+  for (const d of ICONE[nome] || []) { const p = document.createElementNS(NS, "path"); p.setAttribute("d", d); s.appendChild(p); }
+  return s;
+}
+
+/* ---- sezioni del menu: ordine e visibilita' (localStorage, sempre con try/catch) ---- */
+export const SEZIONI = [
+  { id: "chat", nome: "Chat", ico: "chat" },
+  { id: "feed", nome: "Feed", ico: "feed" },
+  { id: "idee", nome: "Idee", ico: "idee" },
+  { id: "obiettivi", nome: "Obiettivi", ico: "obiettivi" },
+  { id: "libreria", nome: "Libreria", ico: "libreria" },
+  { id: "integrazioni", nome: "Integrazioni", ico: "integrazioni" },
+];
+export const CHIAVE_MENU = "lio_menu_sezioni";
+const SEMPRE = ["chat"];   // la chat non si nasconde: il menu non resta mai vuoto
+
+/* Da {ordine:[id], nascoste:[id]} (anche sporco) all'elenco completo e valido. Pura. */
+export function sezioniOrdinate(salvato) {
+  const s = salvato && typeof salvato === "object" ? salvato : {};
+  const ids = SEZIONI.map((x) => x.id);
+  const ordine = (Array.isArray(s.ordine) ? s.ordine : []).filter((id, i, a) => ids.includes(id) && a.indexOf(id) === i);
+  for (const id of ids) if (!ordine.includes(id)) ordine.push(id);
+  const nasc = (Array.isArray(s.nascoste) ? s.nascoste : []).filter((id) => ids.includes(id) && !SEMPRE.includes(id));
+  return ordine.map((id) => Object.assign({}, SEZIONI.find((x) => x.id === id), { nascosta: nasc.includes(id) }));
+}
+export function leggiMenu(st) {
+  let raw = null;
+  try { raw = JSON.parse((st || globalThis.localStorage).getItem(CHIAVE_MENU) || "null"); } catch (e) { raw = null; }
+  return sezioniOrdinate(raw);
+}
+export function salvaMenu(elenco, st) {
+  try {
+    (st || globalThis.localStorage).setItem(CHIAVE_MENU, JSON.stringify({ ordine: elenco.map((x) => x.id), nascoste: elenco.filter((x) => x.nascosta).map((x) => x.id) }));
+    return true;
+  } catch (e) { return false; }
+}
+/* Sposta di una posizione (dir -1 su, +1 giu'). Ritorna un nuovo elenco. Pura. */
+export function sposta(elenco, id, dir) {
+  const a = elenco.slice(), i = a.findIndex((x) => x.id === id), j = i + dir;
+  if (i < 0 || j < 0 || j >= a.length) return a;
+  const t = a[i]; a[i] = a[j]; a[j] = t;
+  return a;
+}
+
+/* ---- integrazioni: stato normalizzato, voci, filtro (pure) ------------- */
+export const STATI = { collegato: "Collegato", ricollegare: "Da ricollegare", configurare: "Da configurare" };
+export function statoNorm(raw) {
+  const t = String(raw === undefined || raw === null ? "" : raw).toLowerCase().replace(/_/g, " ").trim();
+  if (/^(ok|collegato|collegata|attivo|attiva|connesso|connessa|raggiungibile)$/.test(t)) return "collegato";
+  if (/ricollegare|scadut|non raggiungibile|errore|manca |solo lettura|da verificare/.test(t)) return "ricollegare";
+  return "configurare";
+}
+export const CATEGORIE = [["posta", "Posta"], ["calendario", "Calendario"], ["cloud", "Cloud"], ["casa", "Casa"], ["strumenti", "Strumenti MCP"], ["browser", "Browser isolato"], ["soldi", "Wallet e inventario"]];
+const testo = (v, max) => String(v === undefined || v === null ? "" : v).replace(/[\u0000-\u001f]/g, " ").slice(0, max || 60);
+
+/* d = { servizi:[{nome,stato}], cloud:[{id,nome,stato}], mcp:[{nome,stato}]|null, browser:{configurato,acceso}|null, casa:{vuota}|null, smb:{configurato,raggiungibile}|null }
+   Ogni voce: { id, cat, ico, nome, stato, info, apri:{tipo,...} }. Non legge ne' ritorna altro che nomi e stati. */
+export function costruisciVoci(d) {
+  d = d || {};
+  const out = [];
+  const serv = Array.isArray(d.servizi) ? d.servizi : [];
+  const trova = (re) => serv.find((x) => re.test(String((x && x.nome) || "")));
+  const o = trova(/^outlook$/i);
+  out.push({ id: "outlook", cat: "posta", ico: "posta", nome: "Outlook", stato: statoNorm(o ? o.stato : "da_collegare"), info: "Posta e calendario di lavoro", apri: { tipo: "imp", sez: "collegamenti" } });
+  const ic = trova(/icloud/i);
+  out.push({ id: "icloud_cal", cat: "calendario", ico: "calendario", nome: "iCloud calendario", stato: statoNorm(ic ? ic.stato : "da_collegare"), info: "Eventi e promemoria", apri: { tipo: "imp", sez: "collegamenti" } });
+  for (const c of Array.isArray(d.cloud) ? d.cloud : []) {
+    const id = testo(c && c.id, 30);
+    if (!id) continue;
+    const ico = /^(google|onedrive)$/.test(id) ? "nuvola" : "disco";
+    out.push({ id: "cloud_" + id, cat: "cloud", ico, nome: testo(c.nome || id, 40), stato: statoNorm(c.stato), info: "", apri: { tipo: "cloud" } });
+  }
+  if (d.smb) out.push({ id: "smb", cat: "cloud", ico: "disco", nome: "Archivio in rete", stato: statoNorm(d.smb.configurato ? (d.smb.raggiungibile ? "ok" : "non raggiungibile") : "da_configurare"), info: "Cartella condivisa, in sola lettura", apri: { tipo: "smb" } });
+  if (d.casa) out.push({ id: "casa", cat: "casa", ico: "casa", nome: "Home Assistant", stato: d.casa.vuota ? "configurare" : "collegato", info: "Dispositivi e regole della casa", apri: { tipo: "imp", sez: "casa" } });
+  if (d.mcp) {
+    const att = d.mcp.filter((s) => /^attivo$/i.test(String(s.stato))).length;
+    out.push({ id: "mcp", cat: "strumenti", ico: "strumenti", nome: "Strumenti MCP", stato: att ? "collegato" : (d.mcp.length ? "ricollegare" : "configurare"), info: d.mcp.length ? d.mcp.length + (d.mcp.length === 1 ? " server" : " server") : "Nessun server", apri: { tipo: "mcp" } });
+  }
+  if (d.browser) out.push({ id: "browser", cat: "browser", ico: "globo", nome: "Browser isolato", stato: d.browser.configurato && d.browser.acceso ? "collegato" : "configurare", info: "Legge le pagine per te, senza i tuoi account", apri: { tipo: "browser" } });
+  const w = trova(/^wallet$/i); if (w) out.push({ id: "wallet", cat: "soldi", ico: "portafoglio", nome: "Wallet", stato: statoNorm(w.stato), info: "Conti e spese", apri: { tipo: "imp", sez: "collegamenti" } });
+  const iv = trova(/^inventario$/i); if (iv) out.push({ id: "inventario", cat: "soldi", ico: "scatola", nome: "Inventario", stato: statoNorm(iv.stato), info: "Cosa manca in casa", apri: { tipo: "imp", sez: "collegamenti" } });
+  return out;
+}
+/* f = { q: testo, stato: "" | collegato | ricollegare | configurare } */
+export function filtra(voci, f) {
+  const q = String((f && f.q) || "").trim().toLowerCase();
+  const st = (f && f.stato) || "";
+  return (voci || []).filter((v) => (!st || v.stato === st) && (!q || (v.nome + " " + v.info + " " + (CATEGORIE.find((c) => c[0] === v.cat) || ["", ""])[1]).toLowerCase().includes(q)));
+}
+export const ariaTessera = (v) => v.nome + ", " + STATI[v.stato] + ". Tocca per aprire.";
+
+/* ---- chat -------------------------------------------------------------- */
+export function urlAvatar() { return prova(() => new URL("icon-180.png", import.meta.url).href) || "icon-180.png"; }
+
+/* o: { foglio, campo, invia, mic, piu, chiudi, icon } — elementi gia' creati dal pannello. Ritorna { ferma() }. */
+export function decoraChat(p, h, o) {
+  const ch = o.foglio.querySelector ? o.foglio.querySelector(".ch-h") : null;
+  if (!ch || String(o.foglio.className || "").includes("muse")) return { ferma() {} };
+  o.foglio.className = o.foglio.className + " muse";
+  const doc = document;
+  /* ingranaggio (sinistra) e menu (destra) */
+  const gear = h("button", { class: "icon-btn mu-gear", type: "button", "aria-label": "Impostazioni", onclick: () => { prova(o.chiudi); p._apriImpostazioni(); } });
+  gear.appendChild(svg("ingranaggio", 22));
+  const menu = h("button", { class: "icon-btn mu-menu", type: "button", "aria-label": "Menu delle sezioni", onclick: () => { prova(o.chiudi); p._apriMenu(); } });
+  menu.appendChild(svg("menu", 22));
+  const av = doc.createElement("img");
+  av.className = "mu-av"; av.setAttribute("alt", "Lio"); av.setAttribute("src", urlAvatar()); av.setAttribute("width", "68"); av.setAttribute("height", "68");
+  const stato = h("div", { class: "mu-stato", role: "status", "aria-live": "polite", hidden: "" });
+  ch.insertBefore(gear, ch.firstChild);
+  ch.appendChild(menu); ch.appendChild(av); ch.appendChild(stato);
+
+  /* riga di stato: segue la pillola del lavoro (stesso dato, nessuna chiamata in piu'); senza lavoro attivo sparisce */
+  let oss = null, fermo = false;
+  const aggiorna = (pill) => {
+    const nascosta = !pill || pill.hasAttribute("hidden");
+    if (nascosta) { stato.setAttribute("hidden", ""); stato.textContent = ""; return; }
+    const t = String(pill.textContent || "");
+    const frase = /aspetto il tuo ok/i.test(t) ? "Lio aspetta il tuo ok" : "Lio sta lavorando\u2026";
+    stato.textContent = ""; stato.appendChild(h("i", { "aria-hidden": "true" })); stato.appendChild(doc.createTextNode(frase));
+    stato.removeAttribute("hidden");
+  };
+  const collega = () => {
+    const pill = o.foglio.querySelector(".ch-pill");
+    if (!pill || typeof MutationObserver !== "function") return !!pill;
+    aggiorna(pill);
+    oss = new MutationObserver(() => { if (!fermo) aggiorna(pill); });
+    oss.observe(pill, { attributes: true, attributeFilter: ["hidden"], childList: true, subtree: true, characterData: true });
+    return true;
+  };
+  let tentativi = 0;
+  const attendi = () => { if (fermo || collega() || ++tentativi > 20) return; setTimeout(attendi, 400); };   // la pillola la crea il modulo della chat, un attimo dopo
+  attendi();
+
+  /* "+", microfono e invio dentro il campo a pillola */
+  const pf = o.foglio.querySelector(".pillfield");
+  if (pf && o.campo) {
+    if (o.piu) pf.insertBefore(o.piu, pf.firstChild);
+    if (o.mic) pf.insertBefore(o.mic, o.invia || null);
+  }
+  return { ferma() { fermo = true; if (oss) oss.disconnect(); } };
+}
+
+/* ---- menu sezioni ------------------------------------------------------ */
+const NOMI = {};
+SEZIONI.forEach((s) => { NOMI[s.id] = s; });
+
+function rigaSezione(p, h, s, opz) {
+  const ic = h("span", { class: "mu-ic", "aria-hidden": "true" }); ic.appendChild(svg(s.ico, 20));
+  const voce = h("div", { class: "mu-voce" + (s.nascosta ? " nascosta" : "") });
+  const apri = h("button", { class: "mu-apri", type: "button", "aria-label": "Apri " + s.nome, onclick: opz.apri }, ic, h("span", { text: s.nome }));
+  voce.appendChild(apri);
+  return { voce, apri };
+}
+
+/* Foglio "Menu": sezioni nell'ordine scelto (pressione lunga o pulsante "Riordina" per spostarle) e, sotto, le chat laterali. */
+export function apriMenu(p, h, opz) {
+  const st = (opz && opz.storage) || prova(() => localStorage);
+  p._foglio("Menu", (corpo, chiudi) => {
+    let elenco = leggiMenu(st);
+    let riordina = false;
+    const lista = h("div", { class: "mu-lista", role: "list", "aria-label": "Sezioni" });
+    const azioni = h("div", { class: "mu-azioni" });
+    const chatBox = h("div", { class: "mu-lista" });
+    const tit = h("div", { class: "mu-tit", text: "Le tue chat" });
+    tit.hidden = true;
+    corpo.appendChild(lista); corpo.appendChild(azioni); corpo.appendChild(tit); corpo.appendChild(chatBox);
+    const ordinaBtn = h("button", { class: "btn plain", type: "button", "aria-pressed": "false" }, "Riordina");
+    const impBtn = h("button", { class: "btn plain", type: "button", onclick: () => { chiudi(); p._impApri("menu"); } }, "Visibilit\u00e0 e impostazioni");
+    azioni.appendChild(ordinaBtn); azioni.appendChild(impBtn);
+    const disegna = () => {
+      while (lista.firstChild) lista.removeChild(lista.firstChild);
+      const visibili = elenco.filter((s) => !s.nascosta);
+      visibili.forEach((s, i) => {
+        const { voce, apri } = rigaSezione(p, h, s, { apri: () => { if (riordina) return; chiudi(); p._vaiSezione(s.id); } });
+        voce.setAttribute("role", "listitem");
+        if (riordina) {
+          const su = h("button", { class: "mu-sg", type: "button", "aria-label": "Sposta " + s.nome + " su", onclick: () => muovi(s.id, -1) }, "\u2191");
+          const gi = h("button", { class: "mu-sg", type: "button", "aria-label": "Sposta " + s.nome + " gi\u00f9", onclick: () => muovi(s.id, 1) }, "\u2193");
+          if (i === 0) su.disabled = true;
+          if (i === visibili.length - 1) gi.disabled = true;
+          voce.appendChild(su); voce.appendChild(gi);
+        } else {
+          /* pressione lunga = entra nel riordino */
+          let t = null;
+          const via = () => { t = setTimeout(() => { t = null; riordina = true; ordinaBtn.setAttribute("aria-pressed", "true"); ordinaBtn.textContent = "Fatto"; disegna(); }, 550); };
+          const stop = () => { if (t) { clearTimeout(t); t = null; } };
+          apri.addEventListener("pointerdown", via); apri.addEventListener("pointerup", stop); apri.addEventListener("pointerleave", stop); apri.addEventListener("pointercancel", stop);
+        }
+        lista.appendChild(voce);
+      });
+    };
+    const muovi = (id, dir) => {
+      /* si sposta fra le sezioni visibili: l'ordine delle nascoste non cambia */
+      const vis = elenco.filter((s) => !s.nascosta).map((s) => s.id);
+      const i = vis.indexOf(id), j = i + dir;
+      if (i < 0 || j < 0 || j >= vis.length) return;
+      const altro = vis[j];
+      const a = elenco.slice(), x = a.findIndex((s) => s.id === id), y = a.findIndex((s) => s.id === altro);
+      const t = a[x]; a[x] = a[y]; a[y] = t;
+      elenco = a;
+      if (!salvaMenu(elenco, st)) prova(() => p._toast("Non riesco a ricordare l'ordine su questo telefono."));
+      disegna();
+    };
+    ordinaBtn.addEventListener("click", () => {
+      riordina = !riordina;
+      ordinaBtn.setAttribute("aria-pressed", riordina ? "true" : "false");
+      ordinaBtn.textContent = riordina ? "Fatto" : "Riordina";
+      disegna();
+    });
+    disegna();
+    /* chat laterali (se il modulo delle chat risponde) */
+    prova(() => p.call("thread_elenco").then((r) => {
+      const chats = ((r && r.chat) || []).filter((c) => c && c.id && c.id !== "main").slice(0, 10);
+      if (!chats.length) return;
+      tit.hidden = false;
+      for (const c of chats) {
+        const ic = h("span", { class: "mu-ic", "aria-hidden": "true" }); ic.appendChild(svg("chat", 18));
+        chatBox.appendChild(h("div", { class: "mu-voce" }, h("button", { class: "mu-apri", type: "button", "aria-label": "Apri la chat " + testo(c.titolo || "senza titolo", 60),
+          onclick: () => { chiudi(); p._cambiaChat(c.id); } }, ic, h("span", { text: testo(c.titolo || "Chat", 60) }))));
+      }
+    }, () => {}));
+  });
+}
+
+/* Impostazioni > Menu e sezioni: ordine con su/giu', visibilita' con interruttori, ripristino. */
+export function montaOrdine(p, h, box, opz) {
+  const st = (opz && opz.storage) || prova(() => localStorage);
+  let elenco = leggiMenu(st);
+  const lista = h("div", { class: "mu-lista", role: "list", "aria-label": "Sezioni del menu" });
+  box.appendChild(lista);
+  box.appendChild(h("p", { class: "mu-nota", text: "Scegli quali sezioni vedere nel menu e in che ordine. La barra in basso resta com'\u00e8. Le scelte restano su questo telefono." }));
+  const salva = () => { if (!salvaMenu(elenco, st)) prova(() => p._toast("Non riesco a ricordare le scelte su questo telefono.")); disegna(); };
+  function disegna() {
+    while (lista.firstChild) lista.removeChild(lista.firstChild);
+    elenco.forEach((s, i) => {
+      const ic = h("span", { class: "mu-ic", "aria-hidden": "true" }); ic.appendChild(svg(s.ico, 20));
+      const fisso = SEMPRE.includes(s.id);
+      const sw = h("button", { class: "sw", type: "button", role: "switch", "aria-label": "Mostra " + s.nome + " nel menu", "aria-checked": s.nascosta ? "false" : "true", disabled: fisso ? "" : null });
+      sw.addEventListener("click", () => { if (fisso) return; s.nascosta = !s.nascosta; salva(); });
+      const su = h("button", { class: "mu-sg", type: "button", "aria-label": "Sposta " + s.nome + " su", onclick: () => { elenco = sposta(elenco, s.id, -1); salva(); } }, "\u2191");
+      const gi = h("button", { class: "mu-sg", type: "button", "aria-label": "Sposta " + s.nome + " gi\u00f9", onclick: () => { elenco = sposta(elenco, s.id, 1); salva(); } }, "\u2193");
+      if (i === 0) su.disabled = true;
+      if (i === elenco.length - 1) gi.disabled = true;
+      lista.appendChild(h("div", { class: "mu-voce" + (s.nascosta ? " nascosta" : ""), role: "listitem" }, h("div", { class: "mu-apri", style: "cursor:default" }, ic, h("span", { text: s.nome })), sw, su, gi));
+    });
+  }
+  disegna();
+  box.appendChild(h("div", { class: "mu-azioni" }, h("button", { class: "btn plain", type: "button", onclick: () => { elenco = sezioniOrdinate(null); salva(); } }, "Ripristina l'ordine iniziale")));
+}
+
+/* ---- hub integrazioni -------------------------------------------------- */
+async function leggi(p, cmd, args) { try { return await p.call(cmd, args || {}); } catch (e) { return null; } }
+
+/* Apre il foglio gia' esistente dell'integrazione: nessuna logica di collegamento qui. */
+function apriVoce(p, h, v, opz) {
+  const css = (M) => { if (M && M.CSS && p.shadowRoot) { const k = "_cssMu_" + v.apri.tipo; if (!p[k]) { p[k] = true; const s = document.createElement("style"); s.textContent = M.CSS; p.shadowRoot.appendChild(s); } } };
+  const no = () => prova(() => p._toast("Questa parte non \u00e8 disponibile adesso."));
+  const X = opz && opz.extra;
+  const a = v.apri;
+  if (a.tipo === "imp") { p._impVai(a.sez); return; }
+  if (a.tipo === "cloud" && X && X.caricaCloud) { X.caricaCloud().then((M) => { if (!M || !M.apriCloud) return no(); css(M); M.apriCloud(p, h); }, no); return; }
+  if (a.tipo === "smb" && X && X.caricaSmb) { X.caricaSmb().then((M) => { if (!M || !M.montaSmb) return no(); css(M); p._foglio("Archivio in rete", (cp) => M.montaSmb(p, h, cp)); }, no); return; }
+  if (a.tipo === "mcp" && X && X.caricaMcp) { X.caricaMcp().then((M) => { if (!M || !M.montaMcp) return no(); css(M); p._foglio("Strumenti MCP", (cp) => M.montaMcp(p, h, cp)); }, no); return; }
+  if (a.tipo === "browser") {
+    const stili = X && X.caricaAgente ? X.caricaAgente().then((A) => css(A), () => {}) : Promise.resolve();
+    stili.then(() => import("./lio_extra_browser.js" + SFX)).then((M) => { css(M); p._foglio("Browser isolato", (cp) => M.moduloBrowser(p, h, cp, { dire: (t) => prova(() => p._toast(t)) })); }, no);
+    return;
+  }
+  no();
+}
+
+export function montaIntegrazioni(p, h, box, opz) {
+  const X = opz && opz.extra;
+  const radice = h("div", { class: "mu-hub" });
+  box.appendChild(radice);
+  const cerca = h("input", { class: "mu-cerca", type: "search", "aria-label": "Cerca un'integrazione", placeholder: "Cerca (posta, cloud, casa\u2026)", autocomplete: "off" });
+  const filtri = h("div", { class: "mu-filtri", role: "group", "aria-label": "Filtra per stato" });
+  const corpo = h("div", { class: "mu-hub" });
+  radice.appendChild(cerca); radice.appendChild(filtri); radice.appendChild(corpo);
+  radice.appendChild(h("p", { class: "mu-nota", text: "Qui vedi solo lo stato. Password e codici si inseriscono soltanto nelle schermate di collegamento." }));
+  let voci = [], stato = "";
+  const tiene = (id, nome) => {
+    const b = h("button", { type: "button", "aria-pressed": stato === id ? "true" : "false", onclick: () => { stato = id; disegna(); } }, nome);
+    return b;
+  };
+  function disegna() {
+    while (filtri.firstChild) filtri.removeChild(filtri.firstChild);
+    [["", "Tutte"], ["collegato", "Collegate"], ["ricollegare", "Da ricollegare"], ["configurare", "Da configurare"]].forEach(([id, n]) => filtri.appendChild(tiene(id, n)));
+    while (corpo.firstChild) corpo.removeChild(corpo.firstChild);
+    const vis = filtra(voci, { q: cerca.value, stato });
+    if (!vis.length) { corpo.appendChild(h("div", { class: "mu-vuoto", role: "status", text: voci.length ? "Nessuna integrazione corrisponde." : "Controllo\u2026" })); return; }
+    for (const [cat, nomeCat] of CATEGORIE) {
+      const dentro = vis.filter((v) => v.cat === cat);
+      if (!dentro.length) continue;
+      const g = h("div", { class: "mu-griglia", role: "list" });
+      for (const v of dentro) {
+        const ic = h("span", { class: "mu-ic", "aria-hidden": "true" }); ic.appendChild(svg(v.ico, 24));
+        g.appendChild(h("button", { class: "mu-tessera", type: "button", role: "listitem", "aria-label": ariaTessera(v), onclick: () => apriVoce(p, h, v, opz) },
+          ic, h("span", { class: "mu-n", text: v.nome }), h("span", { class: "mu-stato-b " + v.stato, text: STATI[v.stato] }), v.info ? h("span", { class: "mu-i", text: v.info }) : null));
+      }
+      corpo.appendChild(h("section", { class: "mu-cat", "aria-label": nomeCat }, h("div", { class: "mu-tit", text: nomeCat }), g));
+    }
+  }
+  cerca.addEventListener("input", disegna);
+  const agg = h("button", { class: "mu-agg", type: "button", onclick: () => carica() }, "Aggiorna lo stato");
+  radice.appendChild(agg);
+  async function carica() {
+    const [servizi, cloud, mcp, br, casa, smb] = await Promise.all([leggi(p, "servizio_stato"), leggi(p, "cloud_collega_stato"), leggi(p, "mcp_server_elenco"),
+      leggi(p, "browser_stato"), leggi(p, "lio_casa_rapido"), leggi(p, "archivio_smb_stato")]);
+    voci = costruisciVoci({
+      servizi: Array.isArray(servizi) ? servizi : [],
+      cloud: cloud && Array.isArray(cloud.provider) ? cloud.provider : [],
+      mcp: mcp && Array.isArray(mcp.server) ? mcp.server : null,
+      browser: br && typeof br === "object" ? br : null,
+      casa: casa && typeof casa === "object" ? casa : null,
+      smb: smb && typeof smb === "object" && smb.configurato ? smb : null,
+    });
+    disegna();
+  }
+  disegna();
+  carica();
+  return { filtra: () => filtra(voci, { q: cerca.value, stato }) };
+}

@@ -209,21 +209,23 @@ function conX(campo, dopo) {
 }
 
 /* ---- Stili ------------------------------------------------------------ */
-const VERSIONE_APP = "2026-12-02 08:45 \u00B7 grafico";
+const VERSIONE_APP = "2026-12-21 \u00B7 muse";
 const CSS = `
 :host{display:block;height:100vh;height:100dvh;overflow:hidden;
-  --bg:#F2F2F7;--card:#FFFFFF;--text:#000000;--sub:#6C6C70;--accent:#0F6E64;--sep:#D1D1D6;--on-accent:#FFFFFF;--tile-fg:#0B1211;
+  --r-card:24px;--r-ctl:16px;--r-sheet:28px;--r-bolla:22px;--r-pill:999px;
+  --sp-1:4px;--sp-2:8px;--sp-3:12px;--sp-4:16px;--sp-5:24px;--sp-6:32px;
+  --bg:#F5F6F5;--card:#FFFFFF;--text:#101312;--sub:#66706E;--accent:#0F6E64;--sep:#DFE3E1;--on-accent:#FFFFFF;--tile-fg:#0B1211;
   --tint-bg:#E1F0ED;--tint-fg:#0B5750;--warn-bg:#FBEBD5;--warn-fg:#8A4A06;
   --danger-bg:#FBE9E7;--danger-fg:#A52A1E;--ok-bg:#E3F3E7;--ok-fg:#1B6B34;
   --bme:#0F6E64;--bai:#FFFFFF;
-  --chip:#E9E9EB;--chip-fg:#1C1C1E;--field:#E3E3E8;--overlay:rgba(0,0,0,.4);--tabbar:rgba(249,249,249,.94);--tabsep:#C6C6C8;
+  --chip:#ECEFEE;--chip-fg:#1A1F1E;--field:#E8EBEA;--overlay:rgba(0,0,0,.4);--tabbar:rgba(250,251,250,.94);--tabsep:#D3D8D6;
   font-family:-apple-system,"SF Pro Text","SF Pro",system-ui,Inter,sans-serif;color:var(--text);-webkit-font-smoothing:antialiased}
 @media (prefers-color-scheme: dark){:host{
-  --bg:#000000;--card:#1C1C1E;--text:#FFFFFF;--sub:#8E8E93;--accent:#4FB8A8;--sep:#38383A;--on-accent:#06201C;
+  --bg:#0E0F0F;--card:#1A1C1C;--text:#F2F4F3;--sub:#9AA3A1;--accent:#4FB8A8;--sep:#2A2D2D;--on-accent:#06201C;
   --tint-bg:#14332E;--tint-fg:#8ADCCD;--warn-bg:#3A2A12;--warn-fg:#FFB866;
   --danger-bg:#3B1F1C;--danger-fg:#FF8A7D;--ok-bg:#16301F;--ok-fg:#7BD99A;
-  --bme:#0F6E64;--bai:#2C2C2E;
-  --chip:#2C2C2E;--chip-fg:#F2F2F7;--field:#2C2C2E;--overlay:rgba(0,0,0,.6);--tabbar:rgba(29,29,31,.94);--tabsep:#38383A}}
+  --bme:#0F6E64;--bai:#222525;
+  --chip:#242727;--chip-fg:#F2F4F3;--field:#242727;--overlay:rgba(0,0,0,.6);--tabbar:rgba(22,24,24,.94);--tabsep:#323636}}
 @media (max-width:870px){:host{position:fixed;inset:0;height:auto}}
 *{box-sizing:border-box}
 button,input,textarea{font-family:inherit;font-size:inherit;color:inherit}
@@ -241,17 +243,17 @@ button{cursor:pointer}
 .eyebrow{font-size:calc(12px * var(--ts,1));font-weight:600;letter-spacing:.04em;color:var(--sub);text-transform:uppercase}
 h1{margin:0;font-size:calc(34px * var(--ts,1));line-height:40px;font-weight:800;letter-spacing:-.025em}
 h2{margin:0;font-size:calc(17px * var(--ts,1));font-weight:700}
-.icon-btn{width:44px;height:44px;border:none;background:var(--card);color:var(--accent);border-radius:22px;
+.icon-btn{width:44px;height:44px;border:none;background:var(--card);color:var(--accent);border-radius:var(--r-pill,22px);
   display:flex;align-items:center;justify-content:center;flex:none;padding:0}
 .back{display:flex;align-items:center;gap:2px;min-height:44px;border:none;background:none;color:var(--accent);
   font-size:calc(16px * var(--ts,1));padding:0 4px 0 0;align-self:flex-start}
-.card{background:var(--card);border-radius:22px;padding:16px 18px;display:flex;flex-direction:column;gap:8px}
+.card{background:var(--card);border-radius:var(--r-card,22px);padding:var(--sp-4,16px) var(--sp-5,18px);display:flex;flex-direction:column;gap:8px}
 .card .lbl{font-size:calc(12px * var(--ts,1));font-weight:650;letter-spacing:.06em;text-transform:uppercase;color:var(--accent)}
 .card p{margin:0;font-size:calc(14px * var(--ts,1));line-height:20px;white-space:pre-wrap;overflow-wrap:anywhere}
 .sec{display:flex;flex-direction:column;gap:8px}
 .sec-h{display:flex;justify-content:space-between;align-items:baseline;padding:0 4px}
 .link{border:none;background:none;color:var(--accent);font-size:calc(14px * var(--ts,1));min-height:44px;padding:0 4px}
-.list{background:var(--card);border-radius:22px;display:flex;flex-direction:column;overflow:hidden;overflow:clip;isolation:isolate}
+.list{background:var(--card);border-radius:var(--r-card,22px);display:flex;flex-direction:column;overflow:hidden;overflow:clip;isolation:isolate}
 @supports (overflow:clip){.list{overflow:clip}}
 .row{min-width:0;max-width:100%;box-sizing:border-box;display:flex;align-items:center;gap:12px;padding:10px 14px;min-height:48px;border:none;border-bottom:1px solid var(--sep);
   background:transparent;text-align:left;width:100%}
@@ -293,7 +295,7 @@ h2{margin:0;font-size:calc(17px * var(--ts,1));font-weight:700}
 .avviso .m{flex:1;min-width:0}.avviso b{display:block;font-weight:600}
 .avviso .btn{min-height:44px;flex:none}
 .sintesi{margin:0;font-size:calc(20px * var(--ts,1));line-height:26px;font-weight:600}
-.adesso{background:var(--card);border-radius:22px;padding:20px;display:flex;flex-direction:column;gap:6px}
+.adesso{background:var(--card);border-radius:var(--r-card,22px);padding:var(--sp-5,20px);display:flex;flex-direction:column;gap:6px}
 .adesso .eb{font-size:calc(12px * var(--ts,1));font-weight:650;letter-spacing:.06em;text-transform:uppercase;color:var(--accent)}
 .adesso .sub{margin:0;font-size:calc(14px * var(--ts,1));line-height:20px;color:var(--sub)}
 .conta{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
@@ -325,7 +327,7 @@ h2.sez{padding:0 4px;margin:4px 0 0}
 .blocco-h[aria-expanded="false"] .chev{transform:rotate(-90deg)}
 .blocco-c{display:flex;flex-direction:column;gap:10px}
 .blocco-c[hidden],.blocco[hidden]{display:none}
-.drow{display:flex;align-items:center;gap:10px;background:var(--card);border-radius:18px;padding:10px 12px}
+.drow{display:flex;align-items:center;gap:10px;background:var(--card);border-radius:var(--r-ctl,18px);padding:10px 12px}
 .drow .dm{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px;background:none;border:none;color:inherit;text-align:left;padding:0;min-height:44px;justify-content:center}
 .drow .dm .tt{white-space:normal;word-break:break-word}
 .drow .up{font-size:calc(11px * var(--ts,1));font-weight:700;letter-spacing:.04em;text-transform:uppercase;opacity:.65}
@@ -478,7 +480,7 @@ a.btn{display:inline-flex;align-items:center;justify-content:center;text-decorat
 }
 .chat .log{flex:1;min-height:0;overflow-y:auto;overflow-x:hidden}
 .bubbles{max-width:720px;margin:0 auto;padding:8px 14px;display:flex;flex-direction:column;gap:2px}
-.b{position:relative;max-width:76%;padding:7px 12px;border-radius:18px;font-size:calc(15px * var(--ts,1));line-height:20px;white-space:pre-wrap;overflow-wrap:anywhere}
+.b{position:relative;max-width:80%;padding:10px 14px;border-radius:var(--r-bolla,18px);font-size:calc(15px * var(--ts,1));line-height:20px;white-space:pre-wrap;overflow-wrap:anywhere}
 .b.first{margin-top:8px}
 .b.me{align-self:flex-end;background:var(--bme);color:#fff}
 .b.ai{align-self:flex-start;background:var(--bai);color:var(--text)}
@@ -496,7 +498,7 @@ a.btn{display:inline-flex;align-items:center;justify-content:center;text-decorat
 .composer{flex:none;max-width:720px;width:100%;margin:0 auto;display:flex;align-items:flex-end;gap:8px;padding:6px 12px calc(8px + env(safe-area-inset-bottom,0px));background:var(--card)}
 .composer .icon-btn{width:36px;height:36px;min-width:36px;min-height:36px;background:var(--chip);color:var(--sub)}
 .composer .icon-btn[aria-pressed="true"]{background:var(--danger-fg);color:#fff}
-.pillfield{flex:1;min-width:0;display:flex;align-items:flex-end;gap:6px;border:1px solid var(--tabsep);border-radius:19px;padding:3px 4px 3px 13px;background:var(--card)}
+.pillfield{flex:1;min-width:0;display:flex;align-items:flex-end;gap:6px;border:1px solid var(--tabsep);border-radius:var(--r-pill,19px);padding:3px 4px 3px 16px;background:var(--card)}
 .pillfield .field{flex:1;min-width:0;min-height:30px;max-height:96px;padding:5px 0;border-radius:0;background:transparent;font-size:max(16px,calc(16px * var(--ts,1)));line-height:20px;resize:none}
 .pillfield .send{width:30px;height:30px;min-height:30px;padding:0;border:none;border-radius:15px;background:var(--bme);color:#fff;flex:none;display:flex;align-items:center;justify-content:center}
 .pillfield .send[disabled]{background:var(--chip);color:var(--sub);opacity:1}
@@ -516,7 +518,7 @@ a.btn{display:inline-flex;align-items:center;justify-content:center;text-decorat
 .sw[aria-checked="true"]::after{left:22px}
 .sw[disabled]{opacity:.5}
 .modal{position:absolute;inset:0;background:var(--overlay);display:flex;align-items:flex-end;justify-content:center;z-index:10}
-.sheet{background:var(--card);width:100%;max-width:520px;border-radius:20px 20px 0 0;padding:20px 16px calc(16px + env(safe-area-inset-bottom,0px));
+.sheet{background:var(--card);width:100%;max-width:520px;border-radius:var(--r-sheet,20px) var(--r-sheet,20px) 0 0;padding:20px 16px calc(16px + env(safe-area-inset-bottom,0px));
   display:flex;flex-direction:column;gap:12px;max-height:88%;box-sizing:border-box}
 .sheet .list.scroll{overflow-y:auto;flex:1 1 auto;min-height:0;-webkit-overflow-scrolling:touch;overscroll-behavior:contain;touch-action:pan-y}
 .sheet .list.scroll .tt{word-break:break-word}
@@ -1268,7 +1270,8 @@ class AssistentePanel extends HTMLElement {
     // unico ingresso della chat: da li' si scrive, si parla (microfono) e con "+" si fotografa un documento o si appunta
     const chat = conImpostazioni && !this._senzaChat ? h("button", { class: "icon-btn", "aria-label": "Chiedi a Lio: scrivi o parla", onclick: () => this._apriChiedi() }, icon("chat", 22)) : null;
     // intestazione standard: titolo a sinistra, al massimo due azioni a destra (schermate principali: chat e impostazioni; sottoschermate: una sola azione di testo)
-    const bottoni = [extra, chat, imp].filter(Boolean);
+    const menu = conImpostazioni && !this._soloTab ? h("button", { class: "icon-btn", "aria-label": "Menu delle sezioni", onclick: () => this._apriMenu() }, icon("lista", 22)) : null;
+    const bottoni = [extra, chat, menu, imp].filter(Boolean);
     const h1 = h("h1", { text: titolo });
     this._ultimoH1 = h1;
     return h("header", { class: "head" },
@@ -4458,6 +4461,7 @@ class AssistentePanel extends HTMLElement {
       if (C.CSS && !this._cssChat) { this._cssChat = true; const st = document.createElement("style"); st.textContent = C.CSS; this.shadowRoot.appendChild(st); }
       this._chatExtra = C.installa(this, h, { foglio, campo, invia, mic, chiudi, apriVoce: () => this._apriVoce(mic), apriAssistente: () => { chiudi(); this._apriAssistente(); } });
     }, () => {});
+    this._museCarica().then((M) => { if (M && vivo && M.decoraChat) { try { M.decoraChat(this, h, { foglio, campo, invia, mic, piu, chiudi, icon }); } catch (e) { /* la chat funziona lo stesso */ } } });
     if (this._voceOk === undefined) this.call("voce_stato").then((st) => { this._voceOk = !!(st && st.disponibile); }, () => { this._voceOk = false; });
     if (ascolta) {
       let schermo = false;
@@ -4475,6 +4479,56 @@ class AssistentePanel extends HTMLElement {
     try { ok = localStorage.getItem("assistente_voce_ok2") === "1"; } catch (e) { ok = false; }
     if (!ok) { try { sessionStorage.setItem("lio_voce_schermo", "1"); } catch (e) { /* ok */ } mic.click(); return; }
     V.apri(this, h, { bus: this._voceBus, call: (c, a) => this.call(c, a), toast: (t) => this._toast(t) });
+  }
+
+  /* Grafica Muse-like: modulo a parte (lio_extra_muse.js). Se non c'e' o fallisce, il pannello resta com'e'. */
+  _museCarica() {
+    if (!(EXTRA && EXTRA.caricaMuse)) return Promise.resolve(null);
+    return EXTRA.caricaMuse().then((M) => {
+      if (M && M.CSS && !this._cssMuse) { this._cssMuse = true; const st = document.createElement("style"); st.textContent = M.CSS; this.shadowRoot.appendChild(st); }
+      return M || null;
+    }, () => null);
+  }
+  _museSezione(sez, b) {
+    const box = h("div", { class: "sec" });
+    b.appendChild(box);
+    this._museCarica().then((M) => {
+      try {
+        if (!M) throw new Error("no");
+        if (sez === "menu") M.montaOrdine(this, h, box); else M.montaIntegrazioni(this, h, box, { icon, extra: EXTRA });
+      } catch (e) { box.appendChild(this._msg("Questa schermata non e' disponibile adesso.", true)); }
+    });
+  }
+  _apriMenu() {
+    this._museCarica().then((M) => {
+      try { if (!M) throw new Error("no"); M.apriMenu(this, h, { icon, extra: EXTRA }); }
+      catch (e) { this._toast("Il menu non e' disponibile adesso."); }
+    });
+  }
+  /* Apre una sezione del menu (id: chat, feed, idee, obiettivi, libreria, integrazioni). */
+  _vaiSezione(id) {
+    this._showSettings = false; this._showRegistro = false; this._detailId = null;
+    if (id === "chat") { this._apriChiedi(); return; }
+    if (id === "feed") { this._postaModo = "feed"; this._postaElenco = false; this._go("posta"); return; }
+    if (id === "integrazioni") { this._impApri("integrazioni"); return; }
+    if (id === "libreria") { this._apriAssistente(); return; }
+    if (id === "obiettivi") {
+      if (!(EXTRA && EXTRA.caricaObiettivi)) { this._toast("Gli obiettivi non sono disponibili."); return; }
+      EXTRA.caricaObiettivi().then((M) => {
+        if (!M) { this._toast("Gli obiettivi non sono disponibili."); return; }
+        if (M.CSS && !this._cssObiettivi) { this._cssObiettivi = true; const st = document.createElement("style"); st.textContent = M.CSS; this.shadowRoot.appendChild(st); }
+        this._obiettiviApri(null, M);
+      }, () => this._toast("Gli obiettivi non sono disponibili."));
+      return;
+    }
+    if (id === "idee") {
+      if (!(EXTRA && EXTRA.caricaIdee)) { this._toast("Le idee non sono disponibili."); return; }
+      EXTRA.caricaIdee().then((M) => {
+        if (!M) { this._toast("Le idee non sono disponibili."); return; }
+        if (M.CSS && !this._cssIdee) { this._cssIdee = true; const st = document.createElement("style"); st.textContent = M.CSS; this.shadowRoot.appendChild(st); }
+        this._foglio("Idee", (corpo) => { M.monta(this, h, corpo); });
+      }, () => this._toast("Le idee non sono disponibili."));
+    }
   }
 
   /* Elenco delle chat e dei lavori: cambiare chat non perde niente, ogni chat ha i suoi messaggi. */
@@ -4600,7 +4654,7 @@ class AssistentePanel extends HTMLElement {
     const box = h("div", { class: "page" });
     this._content.appendChild(box);
     const sez = this._impSez || null;
-    const titoli = { posta: "Posta", notifiche: "Notifiche", privacy: "Privacy e IA", soldi: "Soldi", impara: "Memoria", appunti: "Memoria", copie: "Copie e cloud", assistente: "Assistente", cloud: "Copie e cloud", casa: "Casa", collegamenti: "Collegamenti" };
+    const titoli = { posta: "Posta", notifiche: "Notifiche", privacy: "Privacy e IA", soldi: "Soldi", impara: "Memoria", appunti: "Memoria", copie: "Copie e cloud", assistente: "Assistente", cloud: "Copie e cloud", casa: "Casa", collegamenti: "Collegamenti", integrazioni: "Integrazioni", menu: "Menu e sezioni" };
     if (sez) box.appendChild(h("button", { class: "back", "aria-label": "Torna alle impostazioni", onclick: () => this._impVai(null) }, icon("indietro", 22), "Impostazioni"));
     else box.appendChild(h("button", { class: "back", "aria-label": "Torna indietro", onclick: () => { this._showSettings = false; this._go(this._tab); } }, icon("indietro", 22), "Indietro"));
     box.appendChild(h("header", { class: "head" }, h("div", { class: "t" }, h("h1", { class: sez ? "" : "big-t", text: sez ? (titoli[sez] || "Impostazioni") : "Impostazioni" }))));
@@ -5202,6 +5256,7 @@ class AssistentePanel extends HTMLElement {
       { const gen0 = this._gen; LETTURA.then((L) => (L ? L.elencoProposte((c, a) => this.call(c, a)) : null)).then((r) => { if (r && gen0 === this._gen && r.voci.length) rLio._v.textContent = String(r.voci.length); }, () => {}); }
       gruppo("Lio", rLio,
         this._impRiga("lista", "#77776F", "Registro: cosa ha fatto Lio", "", () => { this._showRegistro = true; this._go(this._tab); }),
+        this._impRiga("lista", "#4F8F85", "Menu e sezioni", "", () => this._impVai("menu")),
         this._impRiga("impara", "#7A4E8C", "Memoria", "", () => this._impVai("appunti")),
         this._impRiga("notifiche", "#A52A1E", "Notifiche", "", () => this._impVai("notifiche")),
         this._impRiga("privacy", "#4B5F7A", "Privacy e IA", "", () => this._impVai("privacy")));
@@ -5209,6 +5264,7 @@ class AssistentePanel extends HTMLElement {
       const rSoldi = this._impRiga("wallet", "#B45309", "Soldi", String(s.soglia_risparmio === undefined ? 30 : s.soglia_risparmio).replace(".", ",") + " \u20AC", () => this._impVai("soldi"));
       this.call("wallet_regole").then((d) => { const n = ((d || {}).salvadanai || []).length; if (n) rSoldi._v.textContent = n + (n === 1 ? " salvadanaio" : " salvadanai"); }, () => {});
       gruppo("Account",
+        this._impRiga("collega", "#2B7A9B", "Integrazioni", "", () => this._impVai("integrazioni")),
         this._impRiga("collega", "#0F6E64", "Collegamenti", !elenco.length ? "" : (daControllare ? daControllare + " da controllare" : "Tutto ok"), () => this._impVai("collegamenti")),
         this._impRiga("posta", "#0F6E64", "Posta", "", () => this._impVai("posta")),
         rSoldi,
@@ -5248,6 +5304,10 @@ class AssistentePanel extends HTMLElement {
       } catch (e) { /* ok */ }
       const gen = this._gen;
       this.call("mega_stato").then((d) => { if (gen === this._gen && d) rc._v.textContent = d.n ? d.n + (d.n === 1 ? " copia" : " copie") : "Nessuna"; }, () => {});
+      return;
+    }
+    if (sez === "integrazioni" || sez === "menu") {
+      this._museSezione(sez, b);
       return;
     }
     if (sez === "posta") {
