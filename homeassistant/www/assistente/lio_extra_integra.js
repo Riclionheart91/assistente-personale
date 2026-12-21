@@ -61,7 +61,7 @@ export function integra(p, W) {
   });
 }
 function installaGesti(p, W) {
-  GESTI.installaBarra(p._tabbar, { voci: ["oggi", "posta", "wallet", "casa"], nav: W.navigator,
+  GESTI.installaBarra(p._tabbar, { voci: () => (p._idBarra ? p._idBarra() : ["chat", "feed", "idee", "obiettivi", "libreria"]), nav: W.navigator,
     attivo: () => GESTI.leggiGesti(W.localStorage).scorrevole,
     anteprima: (id) => { p._prevTab = p._prevTab || p._tab; p._showSettings = false; p._detailId = null; if (id === "posta") p._postaElenco = false; p._go(id); },
     conferma: () => { p._prevTab = null; },

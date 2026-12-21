@@ -356,7 +356,7 @@ export async function montaPush(contenitore, call, W = globalThis) {
 }
 
 /* ---- tocco su una notifica: apre la schermata giusta ---- */
-const VAI_TAB = ["oggi", "posta", "agenda", "wallet", "casa"];
+const VAI_TAB = ["oggi", "posta", "agenda", "wallet", "casa", "chat", "feed", "idee", "obiettivi", "libreria"];   // anche se non sono (piu') in barra, _go le apre
 export function vaiA(p, vai) {
   if (!p || typeof p._go !== "function") return false;
   if (vai === "centro" && p._apriCentro) { p._showSettings = false; p._detailId = null; p._apriCentro("proposte"); return true; }

@@ -78,6 +78,10 @@ function caricaCentro(el) {
 let LET = null;
 const LETTURA = import("./lio_extra_lettura.js" + SFX).then((m) => { LET = m; return m; }).catch(() => null);
 const EXTRA = await import("./lio_extra_integra.js" + (typeof import.meta !== "undefined" ? new URL(import.meta.url).search : "")).catch(() => null);
+/* Barra in basso e menu: ordine e visibilita' delle sezioni (modulo facoltativo: senza, la barra ha le 5 voci di base). */
+const MUSE = await import("./lio_extra_muse.js" + (typeof import.meta !== "undefined" ? new URL(import.meta.url).search : "")).catch(() => null);
+const BARRA_BASE = [["chat", "Chat", "chat"], ["feed", "Feed", "feed"], ["idee", "Idee", "idee"], ["obiettivi", "Obiettivi", "obiettivi"], ["libreria", "Libreria", "libreria"]];
+const TAB_APRIBILI = ["chat", "feed", "idee", "obiettivi", "libreria", "oggi", "posta", "agenda", "wallet", "casa"];
 const ICONS = {
   oggi: ["M12 8a4 4 0 100 8 4 4 0 000-8z", "M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"],
   posta: ["M22 12h-6l-2 3h-4l-2-3H2", "M5.5 5.1L2 12v6a2 2 0 002 2h16a2 2 0 002-2v-6l-3.5-6.9A2 2 0 0016.8 4H7.2a2 2 0 00-1.7 1.1z"],
@@ -209,7 +213,7 @@ function conX(campo, dopo) {
 }
 
 /* ---- Stili ------------------------------------------------------------ */
-const VERSIONE_APP = "2026-12-21 \u00B7 muse";
+const VERSIONE_APP = "2026-12-21 \u00B7 navigazione";
 const CSS = `
 :host{display:block;height:100vh;height:100dvh;overflow:hidden;
   --r-card:24px;--r-ctl:16px;--r-sheet:28px;--r-bolla:22px;--r-pill:999px;
@@ -440,6 +444,10 @@ a.btn{display:inline-flex;align-items:center;justify-content:center;text-decorat
 .ev .m{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px;overflow-wrap:anywhere}
 .scroll>.chat,.sheet.chatsheet>.chat{flex:1 1 auto;min-height:0;display:flex;flex-direction:column;overflow:hidden}
 .sheet.chatsheet{height:88%;max-width:640px;padding:8px 0 0;gap:0;overflow:hidden}
+.app>.scroll.chatmode{padding:0 0 calc(var(--fondo-barra,113px) - 28px);overflow:hidden}   /* la barra e' una pillola sopra i contenuti: il campo di scrittura le sta sopra */
+@media (min-width:900px){.app>.scroll.chatmode{padding-bottom:0}}
+:host([data-kb]) .app>.scroll.chatmode{padding-bottom:0}
+.scroll>.sheet.chatsheet.chatpage{flex:1 1 auto;min-height:0;height:auto;max-height:none;width:100%;max-width:720px;margin:0 auto;padding:0;border-radius:0;display:flex;flex-direction:column;overflow:hidden}
 .sheet.chatsheet .grab{width:40px;height:5px;border-radius:3px;background:var(--tabsep);margin:0 auto 6px}
 .sheet.chatsheet .ch-h{display:grid;grid-template-columns:96px 1fr 96px;align-items:center;padding:0 12px 6px;border-bottom:1px solid var(--sep)}
 .sheet.chatsheet .ch-h h2{font-size:calc(15px * var(--ts,1));text-align:center}
@@ -648,7 +656,7 @@ class AssistentePanel extends HTMLElement {
     super();
     this._hass = null;
     this._narrow = false;
-    this._tab = "oggi";
+    this._tab = "chat";   // prima schermata: la chat a tutto schermo
     this._filtro = "vedere";
     this._q = "";
     this._detailId = null;
@@ -714,6 +722,11 @@ class AssistentePanel extends HTMLElement {
       }
       const gap = Math.max(0, Math.min(240, Math.round(r.bottom - visibile)));
       this.style.setProperty("--gap", gap + "px");
+      // tastiera aperta sulla chat: la barra sparisce e la pagina segue l'altezza davvero visibile, cosi' il campo resta sopra la tastiera
+      const kb = !!(vv && this._tab === "chat" && !this._largo && window.innerHeight - vv.height > 120);
+      this.toggleAttribute("data-kb", kb);
+      if (this._app && this._app.style) this._app.style.height = kb ? Math.round(vv.height) + "px" : "";
+      if (kb && window.scrollTo) window.scrollTo(0, 0);
     } catch (e) { /* niente */ }
   }
 
@@ -1166,29 +1179,48 @@ class AssistentePanel extends HTMLElement {
   }
   _viewPostaLargo() { this._viewSplit("posta"); }
 
+  /* Voci della barra in basso: [id, nome, icona]. La persona con codice (partner) ha le sue; altrimenti seguono l'ordine scelto in "Menu e sezioni" (max 5). */
+  _voceBarra() {
+    if (this._vociTab) return this._vociTab.map((v) => [v[0], v[1], v[2] || v[0]]);
+    try { if (MUSE && MUSE.vociBarra && MUSE.leggiMenu) return MUSE.vociBarra(MUSE.leggiMenu()); } catch (e) { /* barra di base */ }
+    return BARRA_BASE;
+  }
+  _idBarra() { return this._voceBarra().map((v) => v[0]).filter((id) => id !== "impostazioni"); }
   _drawTabs() {
     clear(this._tabbar);
-    const voci = this._vociTab || [["oggi", "Oggi"], ["posta", "Posta"], ["wallet", "Soldi"], ["casa", "Casa"]];   // _vociTab: solo la persona con codice (partner)
+    const voci = this._voceBarra();
     this._tabbar.style.gridTemplateColumns = "repeat(" + voci.length + ",minmax(0,1fr))";
-    for (const [id, nome] of voci) {
+    for (const [id, nome, ico] of voci) {
       if (id === "impostazioni") {
         this._tabbar.appendChild(h("button", { class: "tab", "aria-label": nome, "aria-current": this._showSettings ? "page" : null,
           onclick: () => { this._showRegistro = false; this._detailId = null; this._showSettings = true; this._impSez = null; this._go(this._tab); } }, icon("impostazioni"), nome));
         continue;
       }
       const attivo = !this._showSettings && !this._detailId && this._tab === id;
-      const n = id === "oggi" ? Number(this._nProposte || 0) : 0;
+      const n = id === "chat" && !this._soloTab ? Number(this._nProposte || 0) : 0;   // proposte di Lio ancora da guardare
       const aria = n ? nome + ", " + n + (n === 1 ? " proposta aperta" : " proposte aperte") : nome;
+      let ic = null;
+      try { ic = MUSE && MUSE.svg && (ICONS[ico] ? null : MUSE.svg(ico, 24)); } catch (e) { ic = null; }
       this._tabbar.appendChild(h("button", {
-        class: "tab", "aria-label": aria, "aria-current": attivo ? "page" : null,
+        class: "tab", "data-tab": id, "aria-label": aria, "aria-current": attivo ? "page" : null,
         onclick: () => { this._showSettings = false; this._detailId = null; if (id === "posta") this._postaElenco = false; this._go(id); },
-      }, icon(id), nome, n ? h("span", { class: "tab-badge", "aria-hidden": "true", text: n > 9 ? "9+" : String(n) }) : null));
+      }, ic || icon(ICONS[ico] ? ico : id), nome, n ? h("span", { class: "tab-badge", "aria-hidden": "true", text: n > 9 ? "9+" : String(n) }) : null));
     }
   }
 
+  /* Chiude le schermate "vive" (chat, libreria) prima di disegnare altro: niente ascolto o aggiornamenti dietro le quinte. */
+  _smontaPagina() {
+    const c = this._chiudiChat; this._chiudiChat = null;
+    if (c) { try { c(); } catch (e) { /* gia' chiusa */ } }
+    const f = this._agFermaPag; this._agFermaPag = null;
+    if (f) { try { f(); } catch (e) { /* gia' ferma */ } }
+    if (this._content && this._content.classList) this._content.classList.toggle("chatmode", false);
+    try { this.toggleAttribute("data-kb", false); if (this._app && this._app.style) this._app.style.height = ""; } catch (e) { /* ok */ }
+  }
+
   _go(tab) {
-    if (tab === "chat") { this._apriChiedi(); return; }
-    if (this._soloTab) tab = this._soloTab;   // persona con codice: una sola schermata (Casa)
+    if (this._soloTab) tab = this._soloTab;
+    this._smontaPagina();   // persona con codice: una sola schermata (Casa)
     const morbido = !!(this._morbido && tab === this._tab);
     const scroll0 = morbido ? this._content.scrollTop : 0;
     this._tab = tab;
@@ -1205,12 +1237,74 @@ class AssistentePanel extends HTMLElement {
     if (this._detailId !== null) this._installaSwipe();
     if (typeof this._detailId === "string" && this._detailId.startsWith("m:")) return this._viewMail(this._detailId.slice(2));
     if (this._detailId !== null) return this._viewDettaglio(this._detailId);
-    if (tab === "oggi") this._viewOggi();
+    if (tab === "chat") { const o = this._chatOpz; this._chatOpz = null; this._chatCostruisci(o, true); }
+    else if (tab === "feed") this._viewFeed();
+    else if (tab === "idee") this._viewIdee();
+    else if (tab === "obiettivi") this._viewObiettivi();
+    else if (tab === "libreria") this._viewLibreria();
+    else if (tab === "oggi") this._viewOggi();
     else if (tab === "posta") this._viewPosta();
     else if (tab === "agenda") this._viewAgenda();
     else if (tab === "casa") this._viewCasa();
     else if (tab === "wallet") this._viewWallet();
     else this._viewOggi();
+  }
+
+  /* Feed: la posta in forma di flusso (stessa schermata di prima, ora una voce della barra). */
+  _montaFeed(fb) {
+    if (!(EXTRA && EXTRA.caricaFeed)) { fb.appendChild(this._msg("Il feed non è disponibile.", true)); return; }
+    EXTRA.caricaFeed().then((M) => {
+      if (!M) { fb.appendChild(this._msg("Il feed non è disponibile.", true)); return; }
+      if (!this._cssFeed) { this._cssFeed = true; const st = document.createElement("style"); st.textContent = M.CSS; this.shadowRoot.appendChild(st); }
+      const agente = EXTRA.caricaAgente ? EXTRA.caricaAgente() : Promise.resolve(null);
+      agente.then((A) => { if (A && A.CSS && !this._cssAgente) { this._cssAgente = true; const st = document.createElement("style"); st.textContent = A.CSS; this.shadowRoot.appendChild(st); } }, () => {}).then(() => M.monta(this, h, fb));
+    }, () => fb.appendChild(this._msg("Il feed non è disponibile.", true)));
+  }
+  /* Pagina di una voce della barra: titolo con le azioni di sempre e un corpo che riempie il modulo. */
+  _paginaVoce(classe, titolo) {
+    const box = h("div", { class: "page " + classe });
+    this._content.appendChild(box);
+    box.appendChild(this._head(null, titolo, true));
+    const corpo = h("div", { class: "sec" });
+    box.appendChild(corpo);
+    return corpo;
+  }
+  _viewFeed() {
+    const corpo = this._paginaVoce("pag-feed", "Feed");
+    this._montaFeed(corpo);
+  }
+  _viewIdee() {
+    const corpo = this._paginaVoce("pag-idee", "Idee");
+    if (!(EXTRA && EXTRA.caricaIdee)) { corpo.appendChild(this._msg("Le idee non sono disponibili.", true)); return; }
+    const box = h("section", { class: "id-box", "aria-label": "Idee" });
+    corpo.appendChild(box);
+    EXTRA.caricaIdee().then((M) => {
+      if (!M) { corpo.appendChild(this._msg("Le idee non sono disponibili.", true)); return; }
+      if (M.CSS && !this._cssIdee) { this._cssIdee = true; const st = document.createElement("style"); st.textContent = M.CSS; this.shadowRoot.appendChild(st); }
+      M.monta(this, h, box);
+      corpo.appendChild(h("div", { class: "note", text: "Le idee nascono da posta, scadenze e casa. Se oggi non ce ne sono, questa pagina resta vuota." }));
+    }, () => corpo.appendChild(this._msg("Le idee non sono disponibili.", true)));
+  }
+  _viewObiettivi() {
+    const corpo = this._paginaVoce("pag-obiettivi", "Obiettivi");
+    if (!(EXTRA && EXTRA.caricaObiettivi)) { corpo.appendChild(this._msg("Gli obiettivi non sono disponibili.", true)); return; }
+    EXTRA.caricaObiettivi().then((M) => {
+      if (!M) { corpo.appendChild(this._msg("Gli obiettivi non sono disponibili.", true)); return; }
+      if (M.CSS && !this._cssObiettivi) { this._cssObiettivi = true; const st = document.createElement("style"); st.textContent = M.CSS; this.shadowRoot.appendChild(st); }
+      M.monta(this, h, corpo, { apri: null, dire: (m) => this._toast(m) });
+    }, () => corpo.appendChild(this._msg("Gli obiettivi non sono disponibili.", true)));
+  }
+  _viewLibreria() {
+    const corpo = this._paginaVoce("pag-libreria", "Libreria");
+    if (!(EXTRA && EXTRA.caricaAgente)) { corpo.appendChild(this._msg("La libreria non è disponibile.", true)); return; }
+    const gen = this._gen;
+    EXTRA.caricaAgente().then((M) => {
+      if (!M || typeof M.montaAssistente !== "function") { corpo.appendChild(this._msg("La libreria non è disponibile.", true)); return; }
+      if (M.CSS && !this._cssAgente) { this._cssAgente = true; const st = document.createElement("style"); st.textContent = M.CSS; this.shadowRoot.appendChild(st); }
+      const r = M.montaAssistente(this, h, corpo);
+      if (gen !== this._gen) { try { if (r && r.ferma) r.ferma(); } catch (e) { /* ok */ } return; }
+      this._agFermaPag = r && r.ferma;
+    }, () => corpo.appendChild(this._msg("La libreria non è disponibile.", true)));
   }
 
   _apriDettaglio(id, lista) {
@@ -2032,12 +2126,7 @@ class AssistentePanel extends HTMLElement {
       if (modo === "feed") {
         const fb = h("div", { class: "sec" });
         box.appendChild(fb);
-        EXTRA.caricaFeed().then((M) => {
-          if (!M) { fb.appendChild(this._msg("Il feed non è disponibile.", true)); return; }
-          if (!this._cssFeed) { this._cssFeed = true; const st = document.createElement("style"); st.textContent = M.CSS; this.shadowRoot.appendChild(st); }
-          const agente = EXTRA.caricaAgente ? EXTRA.caricaAgente() : Promise.resolve(null);
-          agente.then((A) => { if (A && A.CSS && !this._cssAgente) { this._cssAgente = true; const st = document.createElement("style"); st.textContent = A.CSS; this.shadowRoot.appendChild(st); } }, () => {}).then(() => M.monta(this, h, fb));
-        }, () => fb.appendChild(this._msg("Il feed non è disponibile.", true)));
+        this._montaFeed(fb);
         return;
       }
     }
@@ -4100,16 +4189,29 @@ class AssistentePanel extends HTMLElement {
   }
 
   /* -- Chat ------------------------------------------------------------- */
+  /* Chat con Lio. Senza contesto e' la prima schermata (tab "Chat", a tutto schermo); con una mail resta un foglio sopra la mail. */
   _apriChiedi(ctx) {
+    if (ctx && ctx.key) { this._chatCostruisci(ctx, false); return; }
+    this._chatOpz = ctx || null;
+    this._showSettings = false; this._showRegistro = false; this._detailId = null;
+    this._go("chat");
+  }
+  _chatCostruisci(ctx, pagina) {
     const precompila = ctx && ctx.precompila ? String(ctx.precompila) : "";
     const ascolta = !!(ctx && ctx.ascolta);
     ctx = ctx && ctx.key ? ctx : null;
     this._voceOk = undefined;  // ogni volta che apro la chat controllo se Whisper \u00E8 acceso
-    const chiudi = () => { vivo = false; fermaConversazione(); fermaVoce(); clear(this._overlay); };
+    const smonta = () => { vivo = false; fermaConversazione(); fermaVoce(); };
+    // pagina: la chat resta dov'e', "chiudi" toglie solo i fogli sopra; foglio (mail): chiude tutto
+    const chiudi = pagina ? () => clear(this._overlay) : () => { smonta(); clear(this._overlay); };
     let vivo = true;
+    if (pagina) this._chiudiChat = smonta;
     const scrivendo = () => (this._pendT[this._tid] || 0) > 0;
     const log = h("div", { class: "log", role: "log", "aria-live": "polite" });
     const bolle = h("div", { class: "bubbles" });
+    // prima schermata: saluto di Lio come prima bolla + schede Idee/Obiettivi (nodi fissi, riusati a ogni ridisegno)
+    const saluto = pagina ? h("div", { class: "b ai first last mu-saluto" }) : null;
+    const hub = pagina ? h("div", { class: "ch-hub", role: "group", "aria-label": "Idee e obiettivi" }) : null;
     log.appendChild(bolle);
     const campo = h("textarea", { class: "field", rows: "1", placeholder: ctx ? "Chiedi qualcosa su questa mail" : "Scrivi a Lio", "aria-label": "Messaggio per Lio", enterkeyhint: "send", autocapitalize: "sentences" });
     if (precompila) campo.value = precompila;
@@ -4126,7 +4228,8 @@ class AssistentePanel extends HTMLElement {
     const disegna = () => {
       if (!vivo) return;
       clear(bolle);
-      if (!this._chat.length) bolle.appendChild(this._msg("Sono Lio. Chiedimi cosa hai in sospeso, chi ti ha scritto o di ricordarti qualcosa. Prima di scrivere o inviare chiedo sempre conferma."));
+      if (pagina) { bolle.appendChild(saluto); bolle.appendChild(hub); }
+      else if (!this._chat.length) bolle.appendChild(this._msg("Sono Lio. Chiedimi cosa hai in sospeso, chi ti ha scritto o di ricordarti qualcosa. Prima di scrivere o inviare chiedo sempre conferma."));
       const msgs = this._chat;
       msgs.forEach((m, i) => {
         const ioMsg = m.da === "io";
@@ -4445,15 +4548,40 @@ class AssistentePanel extends HTMLElement {
     const titolo = h("h2", { text: this._tid === "main" ? "Lio" : (this._titoliChat && this._titoliChat[this._tid]) || "Chat" });
     const elencoBtn = ctx ? h("span") : h("button", { class: "icon-btn", "aria-label": "Le tue chat e i lavori in corso", onclick: () => this._apriElencoChat() }, icon("chat", 20));
     const rif = ctx ? h("div", { class: "kv", role: "note", text: "Sulla mail: " + (ctx.oggetto || "(senza oggetto)") }) : null;
-    const foglio = h("div", { class: "sheet chatsheet", role: "dialog", "aria-modal": "true", "aria-label": "Chiedi all'assistente" },
-      h("div", { class: "grab", "aria-hidden": "true" }),
-      h("div", { class: "ch-h" }, h("div", { style: "display:flex" }, elencoBtn, voce), titolo, h("button", { class: "link", "aria-label": "Chiudi", onclick: chiudi }, "Fine")),
+    const foglio = h("div", { class: "sheet chatsheet" + (pagina ? " chatpage" : ""), role: pagina ? "region" : "dialog", "aria-modal": pagina ? null : "true", "aria-label": pagina ? "Chat con Lio" : "Chiedi all'assistente" },
+      pagina ? null : h("div", { class: "grab", "aria-hidden": "true" }),
+      h("div", { class: "ch-h" }, h("div", { style: "display:flex" }, elencoBtn, voce), titolo, pagina ? null : h("button", { class: "link", "aria-label": "Chiudi", onclick: chiudi }, "Fine")),
       h("div", { class: "chat" }, rif, log, sugg, ragiona, h("div", { class: "composer" }, piu, mic, h("div", { class: "pillfield" }, campo, invia))));
     campo.addEventListener("input", () => statoInvia());
-    clear(this._overlay);
-    this._overlay.appendChild(h("div", { class: "modal", onclick: (ev) => { if (ev.target === ev.currentTarget) chiudi(); } }, foglio));
+    if (pagina) {
+      this._tab = "chat";
+      this._drawTabs();
+      clear(this._content);
+      this._content.scrollTop = 0;
+      this._content.classList.toggle("chatmode", true);
+      this._content.appendChild(foglio);
+    } else {
+      clear(this._overlay);
+      this._overlay.appendChild(h("div", { class: "modal", onclick: (ev) => { if (ev.target === ev.currentTarget) chiudi(); } }, foglio));
+    }
     disegna();
     segnaposto = campo.placeholder;
+    if (pagina) {
+      const base = () => this._persSaluto(salutoOra(), null);
+      const frase = (b, t) => { try { return MUSE && MUSE.fraseSaluto ? MUSE.fraseSaluto(b, t) : b + "."; } catch (e) { return b + "."; } };
+      saluto.textContent = frase(base(), undefined);
+      this.call("home").then((r) => {
+        if (!vivo) return;
+        const t = (r && r.today) || {};
+        saluto.textContent = frase(this._persSaluto(salutoOra(), t.nome), t);
+      }, () => {});
+      this._museCarica().then((M) => { if (M && vivo && M.montaHubChat) { try { M.montaHubChat(this, h, hub); } catch (e) { hub.hidden = true; } } else if (vivo) hub.hidden = true; });
+      if (!this._soloTab) LETTURA.then((L) => (L ? L.elencoProposte((c, a) => this.call(c, a)) : null)).then((r) => {
+        if (!r || !vivo) return;
+        const n = r.voci.length;
+        if (this._nProposte !== n) { this._nProposte = n; this._drawTabs(); }
+      }).catch(() => {});
+    }
     // stato del lavoro, carte da scegliere, Invia/Ferma, chiamata a voce, acquisti: modulo a parte, se manca la chat resta com'e'
     if (EXTRA && EXTRA.caricaVoce && !this._VOCE) EXTRA.caricaVoce().then((V) => { if (V) this._VOCE = V; }, () => {});
     if (EXTRA && EXTRA.caricaChat) EXTRA.caricaChat().then((C) => {
@@ -4505,30 +4633,11 @@ class AssistentePanel extends HTMLElement {
       catch (e) { this._toast("Il menu non e' disponibile adesso."); }
     });
   }
-  /* Apre una sezione del menu (id: chat, feed, idee, obiettivi, libreria, integrazioni). */
+  /* Apre una sezione del menu: le schermate della barra e Oggi/Posta/Soldi/Casa con _go, le Integrazioni dalle impostazioni. */
   _vaiSezione(id) {
     this._showSettings = false; this._showRegistro = false; this._detailId = null;
-    if (id === "chat") { this._apriChiedi(); return; }
-    if (id === "feed") { this._postaModo = "feed"; this._postaElenco = false; this._go("posta"); return; }
+    if (TAB_APRIBILI.includes(id)) { if (id === "posta") this._postaElenco = false; this._go(id); return; }
     if (id === "integrazioni") { this._impApri("integrazioni"); return; }
-    if (id === "libreria") { this._apriAssistente(); return; }
-    if (id === "obiettivi") {
-      if (!(EXTRA && EXTRA.caricaObiettivi)) { this._toast("Gli obiettivi non sono disponibili."); return; }
-      EXTRA.caricaObiettivi().then((M) => {
-        if (!M) { this._toast("Gli obiettivi non sono disponibili."); return; }
-        if (M.CSS && !this._cssObiettivi) { this._cssObiettivi = true; const st = document.createElement("style"); st.textContent = M.CSS; this.shadowRoot.appendChild(st); }
-        this._obiettiviApri(null, M);
-      }, () => this._toast("Gli obiettivi non sono disponibili."));
-      return;
-    }
-    if (id === "idee") {
-      if (!(EXTRA && EXTRA.caricaIdee)) { this._toast("Le idee non sono disponibili."); return; }
-      EXTRA.caricaIdee().then((M) => {
-        if (!M) { this._toast("Le idee non sono disponibili."); return; }
-        if (M.CSS && !this._cssIdee) { this._cssIdee = true; const st = document.createElement("style"); st.textContent = M.CSS; this.shadowRoot.appendChild(st); }
-        this._foglio("Idee", (corpo) => { M.monta(this, h, corpo); });
-      }, () => this._toast("Le idee non sono disponibili."));
-    }
   }
 
   /* Elenco delle chat e dei lavori: cambiare chat non perde niente, ogni chat ha i suoi messaggi. */

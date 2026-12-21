@@ -5,9 +5,10 @@ import { pathToFileURL } from "node:url";
 const M = await import(pathToFileURL(path.resolve("homeassistant/www/assistente/lio_extra_muse.js")).href);
 
 // ordine e visibilita': dati sporchi non rompono nulla, la chat non si nasconde
-assert.deepEqual(M.sezioniOrdinate(null).map((s) => s.id), ["chat", "feed", "idee", "obiettivi", "libreria", "integrazioni"]);
+const TUTTE = ["chat", "feed", "idee", "obiettivi", "libreria", "oggi", "posta", "wallet", "casa", "integrazioni"];
+assert.deepEqual(M.sezioniOrdinate(null).map((s) => s.id), TUTTE);
 let e = M.sezioniOrdinate({ ordine: ["idee", "x", "idee", "chat"], nascoste: ["chat", "feed", "zzz"] });
-assert.deepEqual(e.map((s) => s.id), ["idee", "chat", "feed", "obiettivi", "libreria", "integrazioni"]);
+assert.deepEqual(e.map((s) => s.id), ["idee", "chat", "feed", "obiettivi", "libreria", "oggi", "posta", "wallet", "casa", "integrazioni"]);
 assert.equal(e.find((s) => s.id === "chat").nascosta, false);
 assert.equal(e.find((s) => s.id === "feed").nascosta, true);
 assert.deepEqual(M.sposta(e, "chat", -1).map((s) => s.id).slice(0, 2), ["chat", "idee"]);
@@ -15,12 +16,12 @@ assert.deepEqual(M.sposta(e, "idee", -1).map((s) => s.id), e.map((s) => s.id)); 
 
 // localStorage rotto: nessuna eccezione
 const rotto = { getItem() { throw new Error("no"); }, setItem() { throw new Error("no"); } };
-assert.equal(M.leggiMenu(rotto).length, 6);
+assert.equal(M.leggiMenu(rotto).length, 10);
 assert.equal(M.salvaMenu(e, rotto), false);
 const mem = {}; const ok = { getItem: (k) => mem[k] || null, setItem: (k, v) => { mem[k] = v; } };
 assert.equal(M.salvaMenu(e, ok), true);
 assert.deepEqual(M.leggiMenu(ok).map((s) => s.id), e.map((s) => s.id));
-assert.equal(M.leggiMenu({ getItem: () => "{rotto", setItem() {} }).length, 6);
+assert.equal(M.leggiMenu({ getItem: () => "{rotto", setItem() {} }).length, 10);
 
 // stati
 assert.equal(M.statoNorm("ok"), "collegato");

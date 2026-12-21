@@ -45,6 +45,31 @@ export const CSS = `
 .sheet.chatsheet.muse .ch-pill{border-radius:var(--r-pill,999px)}
 /* spaziature piu' ariose */
 .page{gap:var(--sp-4,16px)}
+
+/* chat a tutto schermo (prima schermata): non e' piu' un foglio, sta al posto della pagina */
+.scroll>.sheet.chatsheet.chatpage{flex:1 1 auto;min-height:0;height:auto;max-height:none;width:100%;max-width:720px;margin:0 auto;padding:0;border-radius:0;box-shadow:none;background:var(--bg);overflow:hidden;display:flex;flex-direction:column}
+.sheet.chatsheet.chatpage.muse .ch-h{padding-top:calc(var(--sp-2,8px) + 2px);grid-template-columns:96px minmax(0,1fr) 96px;grid-template-areas:"gear av menu" "tools tit fine" ". stato ."}
+.sheet.chatsheet.chatpage.muse .ch-h>h2{margin-top:0}
+.sheet.chatsheet.chatpage.muse .chat{background:transparent}
+.sheet.chatsheet.chatpage.muse .composer{padding-bottom:var(--sp-2,8px)}
+.sheet.chatsheet.chatpage.muse .ct-ragiona{border-top:none;background:transparent;min-height:40px;padding:0 var(--sp-5,20px);font-size:calc(13px * var(--ts,1));color:var(--sub)}
+.sheet.chatsheet.chatpage.muse .ct-ragiona .ss{display:none}
+:host([data-kb]) .tabbar,:host([data-kb]) .sheet.chatsheet.chatpage .ct-ragiona{display:none}
+:host([data-kb]) .sheet.chatsheet.chatpage .ch-hub{display:none}
+:host([data-kb]) .sheet.chatsheet.chatpage.muse .ch-h{grid-template-areas:"gear av menu" "tools stato fine";row-gap:0}
+:host([data-kb]) .sheet.chatsheet.chatpage.muse .ch-h>h2{display:none}
+:host([data-kb]) .sheet.chatsheet.chatpage.muse .ch-h>.mu-av{width:44px;height:44px}
+/* schede Idee / Obiettivi nella chat */
+.ch-hub{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:var(--sp-3,12px);margin:var(--sp-2,8px) 0}
+.ch-sc{display:flex;flex-direction:column;align-items:flex-start;justify-content:flex-start;gap:6px;text-align:left;min-height:96px;min-width:0;padding:14px 16px;border:none;border-radius:var(--r-card,24px);background:var(--card);color:var(--text);font:inherit}
+.ch-sct{display:flex;align-items:center;gap:6px;font-size:calc(12px * var(--ts,1));font-weight:650;letter-spacing:.06em;text-transform:uppercase;color:var(--sub)}
+.ch-scr{font-size:calc(15px * var(--ts,1));line-height:20px;font-weight:600;overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+.ch-scr.vuoto{font-weight:500;color:var(--sub)}
+.ch-bar{align-self:stretch;height:6px;border-radius:3px;background:var(--chip);overflow:hidden;margin-top:auto}
+.ch-bar i{display:block;height:100%;background:var(--accent);border-radius:3px}
+/* barra in basso: 5 voci */
+.tabbar .tab svg{display:block}
+.mu-inbarra{margin-left:auto;font-size:calc(11px * var(--ts,1));font-weight:650;color:var(--accent);padding-right:var(--sp-2,8px)}
 /* menu sezioni */
 .mu-lista{display:flex;flex-direction:column;gap:var(--sp-2,8px)}
 .mu-voce{display:flex;align-items:center;gap:var(--sp-3,12px);background:var(--bg);border-radius:var(--r-ctl,16px);padding:0 var(--sp-2,8px) 0 0;min-height:56px}
@@ -99,6 +124,7 @@ export const ICONE = {
   integrazioni: ["M10 13a5 5 0 007 0l3-3a5 5 0 00-7-7l-1 1", "M14 11a5 5 0 00-7 0l-3 3a5 5 0 007 7l1-1"],
   ingranaggio: ["M12 9a3 3 0 100 6 3 3 0 000-6z", "M19.4 15a1.7 1.7 0 00.3 1.8l.1.1a2 2 0 11-2.8 2.8l-.1-.1a1.7 1.7 0 00-1.8-.3 1.7 1.7 0 00-1 1.5V21a2 2 0 11-4 0v-.1a1.7 1.7 0 00-1.1-1.5 1.7 1.7 0 00-1.8.3l-.1.1a2 2 0 11-2.8-2.8l.1-.1a1.7 1.7 0 00.3-1.8 1.7 1.7 0 00-1.5-1H3a2 2 0 110-4h.1a1.7 1.7 0 001.5-1.1 1.7 1.7 0 00-.3-1.8l-.1-.1a2 2 0 112.8-2.8l.1.1a1.7 1.7 0 001.8.3H9a1.7 1.7 0 001-1.5V3a2 2 0 114 0v.1a1.7 1.7 0 001 1.5 1.7 1.7 0 001.8-.3l.1-.1a2 2 0 112.8 2.8l-.1.1a1.7 1.7 0 00-.3 1.8V9a1.7 1.7 0 001.5 1H21a2 2 0 110 4h-.1a1.7 1.7 0 00-1.5 1z"],
   menu: ["M4 7h16", "M4 12h16", "M4 17h16"],
+  oggi: ["M12 8a4 4 0 100 8 4 4 0 000-8z", "M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"],
 };
 export function svg(nome, dim) {
   const s = document.createElementNS(NS, "svg");
@@ -111,14 +137,22 @@ export function svg(nome, dim) {
 }
 
 /* ---- sezioni del menu: ordine e visibilita' (localStorage, sempre con try/catch) ---- */
+/* barra:true = voce che puo' stare nella barra in basso (max 5, nell'ordine scelto qui). Le altre si aprono dal Menu. */
 export const SEZIONI = [
-  { id: "chat", nome: "Chat", ico: "chat" },
-  { id: "feed", nome: "Feed", ico: "feed" },
-  { id: "idee", nome: "Idee", ico: "idee" },
-  { id: "obiettivi", nome: "Obiettivi", ico: "obiettivi" },
-  { id: "libreria", nome: "Libreria", ico: "libreria" },
+  { id: "chat", nome: "Chat", ico: "chat", barra: true },
+  { id: "feed", nome: "Feed", ico: "feed", barra: true },
+  { id: "idee", nome: "Idee", ico: "idee", barra: true },
+  { id: "obiettivi", nome: "Obiettivi", ico: "obiettivi", barra: true },
+  { id: "libreria", nome: "Libreria", ico: "libreria", barra: true },
+  { id: "oggi", nome: "Oggi", ico: "oggi" },
+  { id: "posta", nome: "Posta", ico: "posta" },
+  { id: "wallet", nome: "Soldi", ico: "portafoglio" },
+  { id: "casa", nome: "Casa", ico: "casa" },
   { id: "integrazioni", nome: "Integrazioni", ico: "integrazioni" },
 ];
+/* Schermate che il pannello sa aprire con _go(): barra + schermate raggiungibili da menu, notifiche e collegamenti. */
+export const TAB_VALIDI = ["chat", "feed", "idee", "obiettivi", "libreria", "oggi", "posta", "agenda", "wallet", "casa"];
+export const MAX_BARRA = 5;
 export const CHIAVE_MENU = "lio_menu_sezioni";
 const SEMPRE = ["chat"];   // la chat non si nasconde: il menu non resta mai vuoto
 
@@ -148,6 +182,33 @@ export function sposta(elenco, id, dir) {
   if (i < 0 || j < 0 || j >= a.length) return a;
   const t = a[i]; a[i] = a[j]; a[j] = t;
   return a;
+}
+
+/* Voci della barra in basso: le sezioni "da barra" visibili, nell'ordine scelto (max 5). Chat c'e' sempre. Pura. */
+export function vociBarra(elenco) {
+  const v = (elenco || sezioniOrdinate(null)).filter((x) => x.barra && !x.nascosta).slice(0, MAX_BARRA);
+  if (!v.some((x) => x.id === "chat")) v.unshift(SEZIONI[0]);
+  return v.slice(0, MAX_BARRA).map((x) => [x.id, x.nome, x.ico]);
+}
+/* Saluto di Lio nella chat: base ("Buongiorno, Riccardo") + una frase sulle scadenze, se i dati ci sono. Pura. */
+export function fraseSaluto(base, t) {
+  const b = String(base || "Ciao").trim();
+  const sc = t && Array.isArray(t.scadenze) ? t.scadenze.length : 0;
+  const ur = t && Array.isArray(t.urgenti) ? t.urgenti.length : 0;
+  let f;
+  if (t === undefined || t === null) f = "Come posso aiutarti?";
+  else if (sc) f = "Oggi hai " + (sc === 1 ? "una scadenza" : sc + " scadenze") + (ur ? " e " + (ur === 1 ? "una cosa urgente" : ur + " cose urgenti") : "") + ". Da dove partiamo?";
+  else if (ur) f = "Hai " + (ur === 1 ? "una cosa urgente" : ur + " cose urgenti") + ". Da dove partiamo?";
+  else f = "Oggi non hai scadenze in vista. Cosa facciamo?";
+  return b + ". " + f;
+}
+/* Riga della scheda Idee / Obiettivi nella chat. Pure. */
+export function rigaIdea(r) { const i = r && Array.isArray(r.idee) ? r.idee[0] : null; return i && i.titolo ? testo(i.titolo, 80) : ""; }
+export function rigaObiettivo(r) {
+  const o = r && Array.isArray(r.voci) ? r.voci[0] : null;
+  if (!o || !o.titolo) return null;
+  const pct = o.pct_passi === null || o.pct_passi === undefined || isNaN(Number(o.pct_passi)) ? null : Math.max(0, Math.min(100, Math.round(Number(o.pct_passi))));
+  return { testo: testo(o.titolo, 80), pct };
 }
 
 /* ---- integrazioni: stato normalizzato, voci, filtro (pure) ------------- */
@@ -248,6 +309,32 @@ export function decoraChat(p, h, o) {
   return { ferma() { fermo = true; if (oss) oss.disconnect(); } };
 }
 
+
+/* Due schede affiancate sotto il saluto: Idee (la prima idea) e Obiettivi (il primo, con avanzamento). Il tocco apre la sezione.
+   Legge solo gli elenchi che gia' esistono; se un modulo non risponde la scheda resta con una riga neutra. */
+export function montaHubChat(p, h, box) {
+  const scheda = (id, nome, ico, vai) => {
+    const riga = h("div", { class: "ch-scr vuoto", text: "\u2026" });
+    const b = h("button", { class: "ch-sc", type: "button", "data-sez": id, "aria-label": nome + ": apri", onclick: vai }, h("div", { class: "ch-sct" }, svg(ico, 16), h("span", { text: nome })), riga);
+    box.appendChild(b);
+    return { b, riga };
+  };
+  const idee = scheda("idee", "Idee", "idee", () => p._go("idee"));
+  const obi = scheda("obiettivi", "Obiettivi", "obiettivi", () => p._go("obiettivi"));
+  const imposta = (sc, nome, t, vuoto) => {
+    sc.riga.textContent = t || vuoto;
+    sc.riga.className = "ch-scr" + (t ? "" : " vuoto");
+    sc.b.setAttribute("aria-label", nome + (t ? ": " + t + ". " : ". ") + "Apri");
+  };
+  prova(() => p.call("idee_elenco", {}).then((r) => imposta(idee, "Idee", rigaIdea(r), "Nessun suggerimento per ora"), () => imposta(idee, "Idee", "", "Apri le idee")));
+  prova(() => p.call("obiettivi_piano", { max: 1 }).then((r) => {
+    const o = rigaObiettivo(r);
+    imposta(obi, "Obiettivi", o ? o.testo + (o.pct !== null ? " \u00b7 " + o.pct + "%" : "") : "", "Segui un obiettivo");
+    if (o && o.pct !== null) obi.b.appendChild(h("div", { class: "ch-bar", role: "progressbar", "aria-label": "Avanzamento", "aria-valuemin": "0", "aria-valuemax": "100", "aria-valuenow": String(o.pct) }, h("i", { style: "width:" + o.pct + "%" })));
+  }, () => imposta(obi, "Obiettivi", "", "Apri gli obiettivi")));
+  return { idee, obi };
+}
+
 /* ---- menu sezioni ------------------------------------------------------ */
 const NOMI = {};
 SEZIONI.forEach((s) => { NOMI[s.id] = s; });
@@ -278,7 +365,9 @@ export function apriMenu(p, h, opz) {
     const disegna = () => {
       while (lista.firstChild) lista.removeChild(lista.firstChild);
       const visibili = elenco.filter((s) => !s.nascosta);
+      let altre = false;
       visibili.forEach((s, i) => {
+        if (!s.barra && !altre) { altre = true; lista.appendChild(h("div", { class: "mu-tit", role: "presentation", text: "Altre schermate" })); }
         const { voce, apri } = rigaSezione(p, h, s, { apri: () => { if (riordina) return; chiudi(); p._vaiSezione(s.id); } });
         voce.setAttribute("role", "listitem");
         if (riordina) {
@@ -307,6 +396,7 @@ export function apriMenu(p, h, opz) {
       const t = a[x]; a[x] = a[y]; a[y] = t;
       elenco = a;
       if (!salvaMenu(elenco, st)) prova(() => p._toast("Non riesco a ricordare l'ordine su questo telefono."));
+      prova(() => p._drawTabs());
       disegna();
     };
     ordinaBtn.addEventListener("click", () => {
@@ -336,8 +426,8 @@ export function montaOrdine(p, h, box, opz) {
   let elenco = leggiMenu(st);
   const lista = h("div", { class: "mu-lista", role: "list", "aria-label": "Sezioni del menu" });
   box.appendChild(lista);
-  box.appendChild(h("p", { class: "mu-nota", text: "Scegli quali sezioni vedere nel menu e in che ordine. La barra in basso resta com'\u00e8. Le scelte restano su questo telefono." }));
-  const salva = () => { if (!salvaMenu(elenco, st)) prova(() => p._toast("Non riesco a ricordare le scelte su questo telefono.")); disegna(); };
+  box.appendChild(h("p", { class: "mu-nota", text: "Scegli quali sezioni vedere nel menu e in che ordine. La barra in basso mostra, nell'ordine scelto qui, fino a cinque fra Chat, Feed, Idee, Obiettivi e Libreria; le altre sezioni si aprono dal menu. Le scelte restano su questo telefono." }));
+  const salva = () => { if (!salvaMenu(elenco, st)) prova(() => p._toast("Non riesco a ricordare le scelte su questo telefono.")); prova(() => p._drawTabs()); disegna(); };
   function disegna() {
     while (lista.firstChild) lista.removeChild(lista.firstChild);
     elenco.forEach((s, i) => {
@@ -349,7 +439,7 @@ export function montaOrdine(p, h, box, opz) {
       const gi = h("button", { class: "mu-sg", type: "button", "aria-label": "Sposta " + s.nome + " gi\u00f9", onclick: () => { elenco = sposta(elenco, s.id, 1); salva(); } }, "\u2193");
       if (i === 0) su.disabled = true;
       if (i === elenco.length - 1) gi.disabled = true;
-      lista.appendChild(h("div", { class: "mu-voce" + (s.nascosta ? " nascosta" : ""), role: "listitem" }, h("div", { class: "mu-apri", style: "cursor:default" }, ic, h("span", { text: s.nome })), sw, su, gi));
+      lista.appendChild(h("div", { class: "mu-voce" + (s.nascosta ? " nascosta" : ""), role: "listitem" }, h("div", { class: "mu-apri", style: "cursor:default" }, ic, h("span", { text: s.nome }), s.barra && !s.nascosta ? h("span", { class: "mu-inbarra", text: "In barra" }) : null), sw, su, gi));
     });
   }
   disegna();

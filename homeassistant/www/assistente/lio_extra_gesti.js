@@ -31,9 +31,10 @@ export function installaBarra(barra, opz) {
   const SOGLIA = 8;
   let giu = null, trascina = false, corrente = null, blocca = false;
   const voceDa = (x) => {
-    const r = barra.getBoundingClientRect(), n = opz.voci.length;
+    const voci = typeof opz.voci === "function" ? opz.voci() : opz.voci;   // la barra puo' cambiare (ordine scelto nel menu)
+    const r = barra.getBoundingClientRect(), n = voci.length;
     const i = Math.max(0, Math.min(n - 1, Math.floor(((x - r.left) / Math.max(1, r.width)) * n)));
-    return opz.voci[i];
+    return voci[i];
   };
   barra.addEventListener("pointerdown", (e) => {
     if (opz.attivo && !opz.attivo()) return;
@@ -110,7 +111,7 @@ export function sezioneGesti(h, st) {
     h("select", { onchange: (e) => scriviGesti(st, { [tab]: e.target.value }) },
       AZIONI[tab].map(([v, n]) => h("option", { value: v, selected: p[tab] === v ? "" : null, text: n }))));
   return h("div", { class: "list" },
-    casella("Barra scorrevole: trascina il dito tra Oggi, Posta, Soldi e Casa", "scorrevole"),
+    casella("Barra scorrevole: trascina il dito tra le voci della barra in basso", "scorrevole"),
     casella("Swipe a sinistra sulle righe", "swipe"),
     scelta("Swipe in Posta", "posta"), scelta("Swipe in Soldi", "wallet"));
 }

@@ -48,7 +48,7 @@ function nuovo({ rispondi = true, timeout } = {}) {
       return { response: {} };
     },
   };
-  const el = new El(); el.hass = hass;
+  const el = new El(); el._tab = "oggi"; el.hass = hass;   // la prima schermata e' la chat: questi test partono da Oggi
   return { el, sent, hass };
 }
 const card = { id: 1, titolo: "Bolletta", mittente: "Ente", ricevuta: "2026-11-10", scadenza: "2026-12-07", priorita: "alta" };
