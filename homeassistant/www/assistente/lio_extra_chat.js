@@ -3,6 +3,7 @@
    Se questo modulo manca o fallisce, la chat funziona lo stesso. */
 
 const OSV = await import("./lio_extra_osservatori.js" + (new URL(import.meta.url).search || "")).catch(() => null);
+const RIC = await import("./lio_extra_richiami.js" + (new URL(import.meta.url).search || "")).catch(() => null);
 const SPE = await import("./lio_extra_spesa.js" + (new URL(import.meta.url).search || "")).catch(() => null);
 const STA = await import("./lio_extra_stato.js" + (new URL(import.meta.url).search || "")).catch(() => null);
 const STC = await import("./lio_extra_stato_core.js" + (new URL(import.meta.url).search || "")).catch(() => null);
@@ -170,6 +171,7 @@ export function installa(p, h, o) {
       while (slot.firstChild) slot.removeChild(slot.firstChild);
       if (SPE && SPE.rilevaSpesa(frase)) { schedaSpesa(); return; }
       if (SPE && spesaInCorso && SPE.rilevaCorrezione(frase)) { schedaCorrezione(frase); return; }
+      if (!prodotto && RIC && RIC.proponiRichiamo(p, h, slot, o.campo.value, dire)) return;   // «avvisami se il prezzo... / dimmi quando arriva il pacco»
       if (!prodotto && OSV) { OSV.proponiOsserva(p, h, slot, o.campo.value, dire); return; }   // «avvisami quando...»: anteprima e conferma
       if (rilevaObiettivo(frase)) { schedaObiettivo(frase); return; }
       if (!prodotto || prodotto === proposto) return;
