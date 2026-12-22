@@ -29,6 +29,9 @@ CATALOGO = [
     {'id': 'soldi_bollette_senza_movimento', 'nome': 'Bollette pagate senza movimento', 'area': 'soldi', 'attivo': True,
      'descrizione': 'Una bolletta segnata come pagata, ma in Wallet non c\'e\' l\'uscita corrispondente.',
      'soglie': [('giorni', 'Giorni dopo la scadenza', 5, 1, 30, 'giorni')]},
+    {'id': 'soldi_bollette_pagate_wallet', 'nome': 'Bollette gia\' pagate in Wallet', 'area': 'soldi', 'attivo': True,
+     'descrizione': 'Una bolletta risulta da pagare, ma in Wallet c\'e\' gia\' un\'uscita dello stesso importo: ti propongo di segnarla pagata.',
+     'soglie': []},
     {'id': 'soldi_scadenze', 'nome': 'Scadenze di pagamento', 'area': 'soldi', 'attivo': True,
      'descrizione': 'Bollette e pagamenti in scadenza non ancora pagati. Solo un promemoria: non paga mai.',
      'soglie': [('giorni', 'Avvisami entro', 5, 1, 30, 'giorni')]},
@@ -114,5 +117,6 @@ def rilievi(app, adesso, attivi):
         soglia_singola_perc=s['percentuale_singola']))
     prova('soldi_bollette_senza_movimento', lambda s: MS.bollette_senza_movimento(
         bollette_locali(app), movs(), oggi, giorni_attesa=int(s['giorni'])))
+    prova('soldi_bollette_pagate_wallet', lambda s: MS.bollette_pagate_in_wallet(bollette_locali(app), movs(), oggi))
     prova('soldi_scadenze', lambda s: MS.scadenze_imminenti(_ass(app)._pagamenti_prossimi(), oggi, giorni=int(s['giorni'])))
     return out

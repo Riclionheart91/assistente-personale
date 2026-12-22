@@ -223,6 +223,62 @@ def bollette_senza_movimento(bollette, movs, oggi, giorni_attesa=5, giorni_max=9
     return out
 
 
+# ---------------------------------------------------------------- 3b. bollette da pagare ma gia' pagate in Wallet
+def bollette_pagate_in_wallet(bollette, movs, oggi, tolleranza=0.02, giorni_prima=30, giorni_dopo=30):
+    """Bollette ancora 'da_pagare' per cui in Wallet c'e' gia' una spesa dello stesso importo (tolleranza in euro)
+    tra l'arrivo (o 30 giorni prima della scadenza) e 30 giorni dopo la scadenza, e non oltre oggi.
+    Un movimento vale per una sola bolletta e prima si assegnano le bollette gia' segnate pagate, cosi' lo stesso
+    pagamento non viene riusato. Importi a zero o assenti non si propongono. Lio non cambia lo stato da solo:
+    propone «segno pagata?» e basta un tocco (comando bolletta_stato)."""
+    spese = []
+    for m in movs:
+        d, v = _giorno(m.get('data')), _num(m.get('importo'))
+        if d is not None and v is not None and v > 0:
+            spese.append({'d': d, 'v': v, 'e': m.get('entita'), 'cp': m.get('controparte') or '', 'usato': False})
+    if not spese:
+        return []
+
+    def cerca(b, imp, sc):
+        da = _giorno(b.get('ricevuta')) or (sc - timedelta(days=giorni_prima))
+        a = min(oggi, sc + timedelta(days=giorni_dopo))
+        for sp in spese:
+            if sp['usato'] or not (da <= sp['d'] <= a):
+                continue
+            diff = abs(sp['v'] - imp)
+            stesso = bool(b.get('entita')) and b.get('entita') == sp['e']
+            if diff <= tolleranza or (stesso and diff / imp <= 0.01):
+                return sp
+        return None
+    chiave = lambda b: str(b.get('scadenza') or b.get('ricevuta') or '')
+    for b in sorted((x for x in bollette if str(x.get('stato')) == 'pagata'), key=chiave):
+        imp = _num(b.get('importo'))
+        sc = _giorno(b.get('scadenza')) or _giorno(b.get('ricevuta'))
+        if imp and imp > 0 and sc is not None:
+            sp = cerca(b, imp, sc)
+            if sp:
+                sp['usato'] = True
+    out = []
+    for b in sorted((x for x in bollette if str(x.get('stato')) == 'da_pagare'), key=chiave):
+        imp = _num(b.get('importo'))
+        sc = _giorno(b.get('scadenza')) or _giorno(b.get('ricevuta'))
+        if imp is None or imp <= 0 or sc is None or b.get('id') is None:
+            continue
+        sp = cerca(b, imp, sc)
+        if not sp:
+            continue
+        sp['usato'] = True
+        nome = ('%s %s' % ((b.get('tipo') or '').capitalize(), b.get('fornitore') or '')).strip() or 'Bolletta'
+        out.append({
+            'controllo': 'soldi_bollette_pagate_wallet', 'dominio': 'soldi', 'tipo': 'bolletta_pagata_in_wallet',
+            'titolo': 'Sembra gia\' pagata: %s %s' % (nome[:40], euro(imp)),
+            'dettaglio': '%s da %s, scadenza %s: risulta ancora da pagare, ma in Wallet c\'e\' un\'uscita di quell\'importo il %s%s. '
+                         'Se e\' quella, la segno come pagata. Lio non paga mai.' % (
+                             nome, euro(imp), data_it(sc), data_it(sp['d']), (' (%s)' % sp['cp'][:30]) if sp['cp'] else ''),
+            'gravita': 2, 'fonte': FONTE,
+            'azione': {'comando': 'bolletta_stato', 'args': {'id': int(b['id']), 'stato': 'pagata'}}})
+    return out
+
+
 # ---------------------------------------------------------------- 4. scadenze di pagamento
 def scadenze_imminenti(voci, oggi, giorni=5, giorni_scadute_max=90):
     """Da pagare entro `giorni` giorni (o gia' scadute da non piu' di `giorni_scadute_max`). Gravita' 3 solo se
