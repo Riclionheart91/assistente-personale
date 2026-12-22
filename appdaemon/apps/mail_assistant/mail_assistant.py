@@ -32,6 +32,7 @@ from api_pagine import PagineMixin, modulo_pagine  # noqa: E402
 from api_acquisti import AcquistiMixin, modulo_acquisti  # noqa: E402
 from api_spesa import SpesaMixin, modulo_spesa  # noqa: E402
 from api_osservatori import OsservatoriMixin, modulo_osservatori  # noqa: E402
+from api_richiami import RichiamiMixin, modulo_richiami  # noqa: E402
 from api_idee import IdeeMixin, modulo_idee  # noqa: E402
 from api_personalita import PersonalitaMixin, modulo_personalita  # noqa: E402
 from api_esporta import EsportaMixin, modulo_esporta  # noqa: E402
@@ -96,7 +97,7 @@ COMANDI_LENTI = frozenset({"contratto_analizza", "agente_provider_prova", "agent
                            # foto di documenti: scrivono file, leggono il testo (se c'e' un lettore) e parlano con MEGA
                            "documento_foto", "documento_proponi", "documento_crea", "documento_carica_mega"})
 
-class MailAssistant(CasaMixin, ControlliMixin, OrchestratoreMixin, AgenteMixin, AcquistiMixin, SpesaMixin, SaluteMixin, ContrattiMixin, ObiettiviMixin, BrowserMixin, PagineMixin, EsportaMixin, IdeeMixin, PersonalitaMixin, OsservatoriMixin, MemoriaMixin, McpMixin, PermessiMixin, AnagraficaMixin, CloudCollegaMixin, ChatMixin, hass.Hass):
+class MailAssistant(CasaMixin, ControlliMixin, OrchestratoreMixin, AgenteMixin, AcquistiMixin, SpesaMixin, SaluteMixin, ContrattiMixin, ObiettiviMixin, BrowserMixin, PagineMixin, EsportaMixin, IdeeMixin, PersonalitaMixin, OsservatoriMixin, RichiamiMixin, MemoriaMixin, McpMixin, PermessiMixin, AnagraficaMixin, CloudCollegaMixin, ChatMixin, hass.Hass):
     todo_attivo = True  # initialize() lo mette a False se apps.yaml non dice altrimenti
     metriche = None     # initialize() crea metriche.Metriche(); nei test resta None
     SUGG_FRESCO = 30.0     # secondi: una copia dei suggerimenti cosi' giovane si da' senza fare altro
@@ -133,6 +134,7 @@ class MailAssistant(CasaMixin, ControlliMixin, OrchestratoreMixin, AgenteMixin, 
             r.aggiungi(modulo_acquisti(self))
             r.aggiungi(modulo_spesa(self))
             r.aggiungi(modulo_osservatori(self))
+            r.aggiungi(modulo_richiami(self))
             r.aggiungi(modulo_idee(self))
             r.aggiungi(modulo_personalita(self))
             r.aggiungi(modulo_mcp(self))
@@ -276,6 +278,7 @@ class MailAssistant(CasaMixin, ControlliMixin, OrchestratoreMixin, AgenteMixin, 
         self.run_every(self.salute_giro, "now+45", 60)   # timer, promemoria di luogo, sensori dell'app HA
         self.run_every(self.acquisti_giro, "now+900", 3600)   # monitor dei prezzi: dentro i tetti e solo col consenso di uscita
         self.run_every(self.osservatori_giro, "now+1200", 1800)   # osservatori: ogni 30 min, dentro i tetti e solo col consenso di uscita
+        self.run_every(self.richiami_giro, "now+1500", 1800)   # richiami (lavori lunghi): pochi controlli per giro, solo lettura, permessi rispettati
         self.run_in(self.agente_giro_avvio, 45)           # lavori dell'Assistente rimasti a meta' per un riavvio
         if not self._membro:                               # la Casa la guarda solo l'istanza di Riccardo
             self.run_every(self.controlli_giro, "now+300", 1800)  # controlli sulla casa, ogni mezz'ora
