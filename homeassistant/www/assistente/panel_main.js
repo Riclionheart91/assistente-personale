@@ -1895,7 +1895,7 @@ class AssistentePanel extends HTMLElement {
       if (si) this._azione(fatto, () => this.call("chiudi", { id: Number(c.id), conferma: true }), "Pratica chiusa.", () => this._go(this._tab));
     });
     const dopo = h("button", { class: "btn plain", "aria-label": "Rimanda: " + (c.titolo || "la pratica"), onclick: () => this._rimanda("p:" + c.id, () => this._go(this._tab)) }, "Dopo");
-    sec.appendChild(h("div", { class: "btn-row" }, apri, fatto, dopo));
+    sec.appendChild(h("div", { class: "btn-row" }, soloSeCe ? [apri, dopo] : [apri, fatto, dopo]));   // in Chat: Apri e Dopo; "Chiudi" sta nella pratica
     return sec;
   }
 
@@ -1931,15 +1931,16 @@ class AssistentePanel extends HTMLElement {
     clear(box);
     const t = (home && home.today) || {};
     const st = (home && home.status) || null;
-    // al massimo 2 schede in vista: le altre stanno in "Altro (N)", che si apre con un tocco
+    // avvisi sempre in vista (barra sottile); una sola scheda, le altre dietro "Un'altra cosa da guardare"
     const voci = []; let esteso = false;
     const disegna = () => {
       clear(box);
-      const vis = esteso ? voci : voci.slice(0, 2), resto = voci.length - vis.length;
+      const avvisi = voci.filter((v) => v.classList.contains("avviso")), schede = voci.filter((v) => !v.classList.contains("avviso"));
+      const vis = avvisi.concat(esteso ? schede : schede.slice(0, 1)), resto = schede.length - (esteso ? schede.length : Math.min(1, schede.length));
       for (const v of vis) box.appendChild(v);
-      if (voci.length > 2) {
+      if (schede.length > 1) {
         const b = h("button", { class: "ch-stato-altro", type: "button", "aria-expanded": esteso ? "true" : "false",
-          onclick: () => { esteso = !esteso; disegna(); } }, esteso ? "Meno" : "Altro (" + resto + ")");
+          onclick: () => { esteso = !esteso; disegna(); } }, esteso ? "Meno \u203A" : (resto === 1 ? "Un\u2019altra cosa da guardare" : resto + " altre cose da guardare") + " \u203A");
         box.appendChild(b);
       }
     };
@@ -2071,6 +2072,7 @@ class AssistentePanel extends HTMLElement {
       if (!r) return;
       const n = r.voci.length;
       if (this._nProposte !== n) { this._nProposte = n; this._drawTabs(); }
+      try { if (this._aggStatoLio) this._aggStatoLio(); } catch (e) { /* solo la riga di stato */ }
       if (gen !== this._gen || !n || (ok && !ok())) return;
       const l = h("div", { class: "list" }, this._rigaVoce("Lio ha " + n + (n === 1 ? " cosa" : " cose") + " da farti guardare", "Proposte da approvare o ignorare", "", () => this._apriCentro("proposte"), "centro-proposte", ["lampo", "var(--accent)"]));
       { const el = h("section", { class: "sec" }, l); if (aggiungi) aggiungi(el); else box.appendChild(el); }
@@ -4695,7 +4697,7 @@ class AssistentePanel extends HTMLElement {
     });
     campo.addEventListener("keydown", (ev) => { if (ev.key === "Enter" && !ev.shiftKey) { ev.preventDefault(); manda(); } });
     const sugg = h("div", { class: "sugg" }, (ctx ? ["Riassumila", "Cosa devo fare?", "Prepara una risposta", "Ci sono scadenze?"]
-      : [["In sospeso", "Cosa ho in sospeso"], ["Spese", "Spese del mese"], ["Bollette", "Bollette da pagare"]]).map((t) => {
+      : [["In sospeso", "Cosa ho in sospeso"], ["Spese", "Spese del mese"], ["Bollette", "Bollette da pagare"], ["Idee", "Che idee hai per me?"]]).map((t) => {
       const [et, msg] = Array.isArray(t) ? t : [t, t];
       return h("button", { class: "pill", "aria-label": msg, onclick: () => manda(msg) }, et);
     }));

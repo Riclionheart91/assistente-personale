@@ -83,14 +83,10 @@ const testo = (x) => (x.shadowRoot || x).textContent;
   assert.ok(/chatmode/.test(el._content.className));
   const t = testo(el);
   assert.ok(t.includes("Oggi hai 2 scadenze"), "saluto con i dati di Oggi");
-  assert.ok(t.includes("Prepara il 730"), "scheda Idee");
-  assert.ok(t.includes("Bagno nuovo") && t.includes("40%"), "scheda Obiettivi con avanzamento");
-  for (const c of ["In sospeso", "Spese", "Bollette"]) assert.ok(t.includes(c), c);   // una sola riga di 3 suggerimenti
-  assert.equal(all(el._content, (n) => n.tag === "button" && (n.className === "pill" || n.attrs.class === "pill")).length, 3, "massimo 3 suggerimenti");
-  // le due schede aprono la sezione
-  const sc = all(el._content, (n) => n.tag === "button" && (n.attrs["data-sez"] === "idee" || n.attrs["data-sez"] === "obiettivi"));
-  assert.equal(sc.length, 2);
-  sc[0].click(); await tick(30);
+  for (const c of ["In sospeso", "Spese", "Bollette", "Idee"]) assert.ok(t.includes(c), c);   // una sola riga di 4 chip
+  assert.equal(all(el._content, (n) => n.tag === "button" && (n.className === "pill" || n.attrs.class === "pill")).length, 4, "4 chip uguali");
+  assert.ok(!t.includes("Bagno nuovo"), "niente piu' schede Idee/Obiettivi nella chat");
+  el._go("idee"); await tick(30);
   assert.equal(el._tab, "idee");
   assert.ok(!/chatmode/.test(el._content.className), "fuori dalla chat la pagina torna normale");
 }

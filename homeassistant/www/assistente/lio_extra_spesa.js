@@ -3,21 +3,33 @@
    Qui non c'e' nessun campo per password, codici o carte e nessun pulsante «paga» o «ordina». Testi corti, in italiano. */
 
 export const CSS = `
-.sp-box{display:flex;flex-direction:column;gap:8px;margin:6px 14px}
+.sp-box{display:flex;flex-direction:column;gap:12px;margin:6px 0}
 .sp-box .eyebrow{font-weight:700}
-.sp-voce{display:flex;flex-direction:column;gap:6px;padding:10px 12px;border-radius:var(--r-card,16px);background:var(--card);border:1.5px solid var(--tabsep)}
-.sp-voce .tt{font-weight:650}
-.sp-opz{display:flex;align-items:center;gap:10px;width:100%;text-align:left;padding:8px 10px;border-radius:var(--r-ctl,12px);border:1.5px solid var(--tabsep);background:transparent;color:var(--text)}
-.sp-opz[aria-pressed="true"]{border-color:var(--accent)}
-.sp-opz .l{flex:none;width:26px;height:26px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-weight:750;background:var(--chip);color:var(--chip-fg)}
+.sp-testa{display:flex;align-items:center;gap:14px}
+.sp-testa .av{flex:none;width:56px;height:56px}
+.sp-testa .av svg{display:block;width:56px;height:56px}
+.sp-testa .av .anello{transform-origin:48px 48px;animation:spG 2.4s linear infinite}
+@keyframes spG{to{transform:rotate(360deg)}}
+@media (prefers-reduced-motion: reduce){.sp-testa .av .anello{animation:none}}
+.sp-testa .t{flex:1;min-width:0}.sp-testa .t b{display:block;font-size:calc(17px * var(--ts,1));font-weight:600}
+.sp-testa .t span{display:block;margin-top:3px;font-size:calc(14px * var(--ts,1));color:var(--sub)}
+.sp-prog{height:6px;border-radius:3px;background:var(--card);overflow:hidden}
+.sp-prog i{display:block;height:100%;border-radius:3px;background:var(--accent)}
+.sp-voce{display:flex;flex-direction:column;gap:8px;padding:16px;border-radius:var(--r-card,24px);background:var(--card);border:none}
+.sp-voce .tt{font-size:calc(12px * var(--ts,1));font-weight:600;letter-spacing:.1em;text-transform:uppercase;color:var(--accent)}
+.sp-opz{display:flex;align-items:center;gap:12px;width:100%;min-height:56px;box-sizing:border-box;text-align:left;padding:8px 14px;border-radius:18px;border:1.5px solid transparent;background:var(--chip);color:var(--text)}
+.sp-opz[aria-pressed="true"]{border-color:var(--accent);background:var(--tint-bg,var(--chip))}
+.sp-opz .l{flex:none;width:26px;height:26px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-weight:750;background:var(--card);color:var(--text)}
 .sp-opz[aria-pressed="true"] .l{background:var(--accent);color:var(--on-accent,#fff)}
-.sp-opz .m{flex:1;min-width:0}.sp-opz .n{display:block;font-weight:600}.sp-opz .e{display:block;font-size:calc(12px * var(--ts,1));color:var(--sub)}
-.sp-opz .p{flex:none;font-weight:700;white-space:nowrap}
-.sp-tot{display:flex;flex-direction:column;gap:2px;padding:10px 12px;border-radius:var(--r-card,16px);box-shadow:inset 0 0 0 1.5px var(--accent);background:var(--card)}
-.sp-tot .g{font-size:calc(20px * var(--ts,1));font-weight:750}
+.sp-opz .m{flex:1;min-width:0}.sp-opz .n{display:block;font-size:calc(15px * var(--ts,1));font-weight:600}.sp-opz .e{display:block;margin-top:2px;font-size:calc(13px * var(--ts,1));color:var(--sub)}
+.sp-opz .p{flex:none;font-size:calc(16px * var(--ts,1));font-weight:600;white-space:nowrap}
+.sp-voce .sp-riga .btn{min-height:48px;border-radius:24px}
+.sp-tot{display:flex;flex-direction:row;align-items:center;gap:12px;min-height:56px;padding:0 16px;border-radius:20px;box-shadow:none;background:var(--card)}
+.sp-tot .g{order:2;margin-left:auto;flex:none;white-space:nowrap;font-size:calc(16px * var(--ts,1));font-weight:600}
+.sp-tot .sp-nota{order:1;font-size:calc(15px * var(--ts,1));color:var(--text)}
 .sp-fin{font-weight:700}
 .sp-avv{border-radius:var(--r-ctl,12px);padding:8px 10px;background:var(--warn-bg);color:var(--warn-fg);font-size:calc(13px * var(--ts,1))}
-.sp-nota{font-size:calc(12px * var(--ts,1));color:var(--sub)}
+.sp-nota{font-size:calc(13px * var(--ts,1));line-height:18px;color:var(--sub)}
 .sp-riga{display:flex;gap:8px;flex-wrap:wrap}
 .sp-riga input{flex:1;min-width:0}
 `;
@@ -27,6 +39,24 @@ export const TESTO_FINALE = "Apri il carrello e paga tu.";
 const vuota = (n) => { while (n && n.firstChild) n.removeChild(n.firstChild); };
 
 export const eur = (c) => { const n = Math.round(Number(c) || 0); return (n < 0 ? "-" : "") + Math.floor(Math.abs(n) / 100) + "," + String(Math.abs(n) % 100).padStart(2, "0") + " €"; };
+
+/* testa della spesa in corso: avatar con anello che gira, frase, passo N di M e barra (dati gia' nello stato) */
+export function testaSpesa(h, st) {
+  const n = Number(st && st.fase_n) || 0, tot = Number(st && st.fasi_tot) || 5;
+  const frase = String((st && st.riga_stato) || "").split("\u00b7")[0].trim() || "Preparo la spesa";
+  const NS = "http://www.w3.org/2000/svg";
+  const el = (nome, a) => { const e = document.createElementNS(NS, nome); for (const k in a) e.setAttribute(k, a[k]); return e; };
+  const sv = el("svg", { viewBox: "0 0 96 96", role: "img", "aria-label": "Lio al lavoro" });
+  sv.appendChild(el("circle", { class: "anello", cx: "48", cy: "48", r: "45", fill: "var(--av-bg,#143B38)", stroke: "var(--accent,#4FB8A8)", "stroke-width": "4", "stroke-dasharray": "70 30" }));
+  sv.appendChild(el("circle", { cx: "48", cy: "48", r: "38", fill: "var(--av-mid,#2C6B64)" }));
+  sv.appendChild(el("path", { d: "M38 30v34h22", fill: "none", stroke: "#F4FBFA", "stroke-width": "7", "stroke-linecap": "round", "stroke-linejoin": "round" }));
+  sv.appendChild(el("circle", { cx: "63", cy: "33", r: "4", fill: "#F4FBFA" }));
+  const av = h("div", { class: "av" }); av.appendChild(sv);
+  const t = h("div", { class: "t" }, h("b", { text: frase }), h("span", { text: (n ? "Passo " + n + " di " + tot + " \u00b7 " : "") + "lo faccio io, tu intanto vai pure" }));
+  const barra = h("div", { class: "sp-prog", role: "progressbar", "aria-label": "Avanzamento della spesa", "aria-valuemin": "0", "aria-valuemax": String(tot), "aria-valuenow": String(n) },
+    h("i", { style: "width:" + Math.round((n / tot) * 100) + "%" }));
+  return [h("div", { class: "sp-testa", role: "status" }, av, t), barra];
+}
 
 /* riga di stato dell'Assistente: «🛒 Cerco le offerte · 2/5» (vuota se non c'e' una spesa attiva) */
 export function testoPillSpesa(st) {
@@ -160,7 +190,8 @@ export function montaSpesa(p, h, box, opz) {
   const disegna = (st) => {
     vuota(radice);
     const o = { dire, dopo: (s2) => { if (s2 && typeof s2 === "object") disegna(s2); else ricarica(); } };
-    radice.appendChild(h("div", { class: "eyebrow", text: "🛒 Spesa da Esselunga" }));
+    radice.appendChild(h("div", { class: "eyebrow", text: "Spesa Esselunga" }));
+    if (st.stato === "lavoro") testaSpesa(h, st).forEach((x) => radice.appendChild(x));
     (st.voci || []).forEach((v) => schedaScelta(p, h, radice, v, o));
     schedaCarrello(p, h, radice, st, o);
     if (st.stato !== "riepilogo") {

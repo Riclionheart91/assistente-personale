@@ -134,6 +134,38 @@ export const CSS = `
 .mu-stato-b.configurare{background:var(--chip);color:var(--sub)}
 .mu-vuoto{padding:var(--sp-5,24px) var(--sp-4,16px);text-align:center;color:var(--sub);background:var(--card);border-radius:var(--r-card,24px)}
 .mu-agg{align-self:flex-start;min-height:44px;border:none;background:none;color:var(--accent);font-weight:600;padding:0 4px}
+
+/* ---- Chat home, versione 2 (come il mockup): avatar grande, banner sottile, una sola card, chip uguali ---- */
+.sheet.chatsheet.muse .ch-h>.mu-av{width:96px;height:96px;border-radius:50%;box-shadow:none;background:none;object-fit:initial}
+.sheet.chatsheet.chatpage.muse .ch-h{grid-template-columns:52px minmax(0,1fr) 52px;grid-template-areas:"gear av menu" ". tit ." ". stato .";align-items:start;padding:var(--sp-2,8px) var(--sp-4,16px) var(--sp-2,8px)}
+.sheet.chatsheet.chatpage.muse .ch-h>.mu-gear,.sheet.chatsheet.chatpage.muse .ch-h>.mu-menu{align-self:start}
+.sheet.chatsheet.chatpage.muse .ch-h>h2{margin-top:6px;font-size:calc(20px * var(--ts,1));font-weight:600}
+.sheet.chatsheet.chatpage.muse .ch-h>.mu-stato{font-size:calc(14px * var(--ts,1));margin-top:2px}
+.sheet.chatsheet.chatpage.muse .ch-h>.mu-stato.pronto i{animation:none}
+:host([data-kb]) .sheet.chatsheet.chatpage.muse .ch-h>.mu-av{width:44px;height:44px}
+.ch-stato{display:contents}
+.ch-stato>.avviso{order:-1}
+.sheet.chatsheet.chatpage .bubbles{display:flex;flex-direction:column}
+.sheet.chatsheet.chatpage .bubbles>.ch-stato-altro{align-self:center}
+.ch-stato .avviso,.ch-stato>.avviso{display:flex;align-items:center;gap:var(--sp-3,12px);min-height:44px;padding:0 6px 0 var(--sp-4,16px);border-radius:var(--r-pill,999px);background:var(--avviso-bg,rgba(233,150,100,.14));color:var(--avviso-fg,#F0C4A8)}
+.ch-stato .avviso::before{content:"";flex:none;width:18px;height:18px;margin-right:-2px;background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23E9A982' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 3 2 20h20L12 3z'/%3E%3Cpath d='M12 10v5M12 18h.01'/%3E%3C/svg%3E") center/contain no-repeat}
+.ch-stato .avviso .m{display:flex;align-items:center}
+.ch-stato .avviso .m b{display:inline;font-weight:500;font-size:calc(14px * var(--ts,1))}
+.ch-stato .avviso .m span{display:none}
+.ch-stato .avviso .btn{min-height:32px!important;height:32px!important;padding:0 14px;margin:0;align-self:center;border-radius:16px;font-size:calc(14px * var(--ts,1));font-weight:600;background:rgba(255,255,255,.08);color:inherit}
+.ch-stato .adesso{padding:18px 18px 16px;border-radius:var(--r-card,24px);gap:0}
+.ch-stato .adesso .eb{font-size:calc(12px * var(--ts,1));letter-spacing:.1em;color:var(--accent)}
+.ch-stato .adesso .sintesi{margin:8px 0 0;font-size:calc(19px * var(--ts,1));line-height:25px;font-weight:600}
+.ch-stato .adesso .sub{margin:4px 0 0}
+.ch-stato .adesso .btn-row{margin-top:16px;gap:10px;flex-wrap:nowrap;padding:0}
+.ch-stato .adesso .btn-row .btn{min-height:48px;border-radius:24px;font-size:calc(16px * var(--ts,1));font-weight:600}
+.ch-stato .adesso .btn-row .btn.primary{flex:1}
+.ch-stato .adesso .btn-row .btn.plain{padding:0 22px;font-weight:500}
+.ch-stato-altro{min-height:36px;padding:0 14px;background:transparent;color:var(--sub);font-weight:500}
+.sheet.chatsheet.chatpage.muse .sugg{padding:var(--sp-1,4px) var(--sp-4,16px)}
+.sheet.chatsheet.chatpage.muse .sugg .pill{flex:none;min-height:40px;padding:0 16px;border:none;border-radius:var(--r-pill,999px);background:var(--card);color:var(--text);font-size:calc(14px * var(--ts,1));font-weight:500;white-space:nowrap}
+.sheet.chatsheet.muse .pillfield{border:none}
+.sheet.chatsheet.muse .mu-saluto{max-width:310px;border-radius:20px 20px 20px 6px}
 `;
 
 /* ---- icone nostre (tracciati semplici, 24x24) ------------------------- */
@@ -296,6 +328,17 @@ export const ariaTessera = (v) => v.nome + ", " + STATI[v.stato] + ". Tocca per 
 /* ---- chat -------------------------------------------------------------- */
 export function urlAvatar() { return prova(() => new URL("icon-180.png", import.meta.url).href) || "icon-180.png"; }
 
+/* Avatar di Lio (disegno originale): disco verde-acqua con anello, la "L" e un puntino. Colori dal tema, con valori di riserva. */
+function avatarSvg(doc) {
+  const el = (n, a) => { const e = doc.createElementNS(NS, n); for (const k in a) e.setAttribute(k, a[k]); return e; };
+  const s = el("svg", { class: "mu-av", viewBox: "0 0 96 96", width: "96", height: "96", role: "img", "aria-label": "Lio" });
+  s.appendChild(el("circle", { cx: "48", cy: "48", r: "45", fill: "var(--av-bg,#143B38)", stroke: "var(--accent,#4FB8A8)", "stroke-width": "3" }));
+  s.appendChild(el("circle", { cx: "48", cy: "48", r: "38", fill: "var(--av-mid,#2C6B64)" }));
+  s.appendChild(el("path", { d: "M38 30v34h22", fill: "none", stroke: "#F4FBFA", "stroke-width": "7", "stroke-linecap": "round", "stroke-linejoin": "round" }));
+  s.appendChild(el("circle", { cx: "63", cy: "33", r: "4", fill: "#F4FBFA" }));
+  return s;
+}
+
 /* o: { foglio, campo, invia, mic, piu, chiudi, icon } — elementi gia' creati dal pannello. Ritorna { ferma() }. */
 export function decoraChat(p, h, o) {
   const ch = o.foglio.querySelector ? o.foglio.querySelector(".ch-h") : null;
@@ -307,22 +350,29 @@ export function decoraChat(p, h, o) {
   gear.appendChild(svg("ingranaggio", 22));
   const menu = h("button", { class: "icon-btn mu-menu", type: "button", "aria-label": "Menu delle sezioni", onclick: () => { prova(o.chiudi); p._apriMenu(); } });
   menu.appendChild(svg("menu", 22));
-  const av = doc.createElement("img");
-  av.className = "mu-av"; av.setAttribute("alt", "Lio"); av.setAttribute("src", urlAvatar()); av.setAttribute("width", "68"); av.setAttribute("height", "68");
+  const av = avatarSvg(doc);
   const stato = h("div", { class: "mu-stato", role: "status", "aria-live": "polite", hidden: "" });
   ch.insertBefore(gear, ch.firstChild);
   ch.appendChild(menu); ch.appendChild(av); ch.appendChild(stato);
 
   /* riga di stato: segue la pillola del lavoro (stesso dato, nessuna chiamata in piu'); senza lavoro attivo sparisce */
-  let oss = null, fermo = false;
+  let oss = null, fermo = false, ultima = null;
   const aggiorna = (pill) => {
+    ultima = pill;
     const nascosta = !pill || pill.hasAttribute("hidden");
-    if (nascosta) { stato.setAttribute("hidden", ""); stato.textContent = ""; return; }
-    const t = String(pill.textContent || "");
-    const frase = /aspetto il tuo ok/i.test(t) ? "Lio aspetta il tuo ok" : "Lio sta lavorando\u2026";
+    let frase;
+    if (nascosta) {
+      const n = Number(p._nProposte) || 0;
+      frase = "Pronto" + (n ? " \u00b7 " + n + (n === 1 ? " cosa da guardare" : " cose da guardare") : "");
+    } else {
+      const t = String(pill.textContent || "");
+      frase = /aspetto il tuo ok/i.test(t) ? "Lio aspetta il tuo ok" : "Lio sta lavorando\u2026";
+    }
+    stato.className = "mu-stato" + (nascosta ? " pronto" : "");
     stato.textContent = ""; stato.appendChild(h("i", { "aria-hidden": "true" })); stato.appendChild(doc.createTextNode(frase));
     stato.removeAttribute("hidden");
   };
+  p._aggStatoLio = () => { if (!fermo) aggiorna(ultima); };
   const collega = () => {
     const pill = o.foglio.querySelector(".ch-pill");
     if (!pill || typeof MutationObserver !== "function") return !!pill;
@@ -333,6 +383,7 @@ export function decoraChat(p, h, o) {
   };
   let tentativi = 0;
   const attendi = () => { if (fermo || collega() || ++tentativi > 20) return; setTimeout(attendi, 400); };   // la pillola la crea il modulo della chat, un attimo dopo
+  aggiorna(null);
   attendi();
 
   /* "+", microfono e invio dentro il campo a pillola */
@@ -341,38 +392,14 @@ export function decoraChat(p, h, o) {
     if (o.piu) pf.insertBefore(o.piu, pf.firstChild);
     if (o.mic) pf.insertBefore(o.mic, o.invia || null);
   }
-  return { ferma() { fermo = true; if (oss) oss.disconnect(); } };
+  return { ferma() { fermo = true; p._aggStatoLio = null; if (oss) oss.disconnect(); } };
 }
 
 
-/* Due schede affiancate sotto il saluto: Idee (la prima idea) e Obiettivi (il primo, con avanzamento). Il tocco apre la sezione.
-   Legge solo gli elenchi che gia' esistono; se un modulo non risponde la scheda resta con una riga neutra. */
+/* Le schede Idee/Obiettivi non ci sono piu': Obiettivi e' nella barra, Idee e' un chip della riga di suggerimenti. Il riquadro resta nascosto (nome tenuto per compatibilita'). */
 export function montaHubChat(p, h, box) {
-  const scheda = (id, nome, ico, vai) => {
-    const riga = h("div", { class: "ch-scr vuoto", text: "\u2026" });
-    const b = h("button", { class: "ch-sc", type: "button", "data-sez": id, "aria-label": nome + ": apri", onclick: vai }, h("div", { class: "ch-sct" }, svg(ico, 16), h("span", { text: nome })), riga);
-    box.appendChild(b);
-    return { b, riga };
-  };
-  const idee = scheda("idee", "Idee", "idee", () => p._go("idee"));
-  const obi = scheda("obiettivi", "Obiettivi", "obiettivi", () => p._go("obiettivi"));
-  const imposta = (sc, nome, t, vuoto) => {
-    sc.riga.textContent = t || vuoto;
-    sc.riga.className = "ch-scr" + (t ? "" : " vuoto");
-    sc.b.setAttribute("aria-label", nome + (t ? ": " + t + ". " : ". ") + "Apri");
-  };
-  /* se le idee del giorno sono vuote, la scheda mostra il primo suggerimento di Lio (stessi dati della pagina Idee) */
-  const dalSuggerimento = () => p.call("lio_suggerimenti", { tab: "oggi" }).then((r) => {
-    const sc = r && Array.isArray(r.schede) ? r.schede[0] : null;
-    imposta(idee, "Idee", sc && sc.titolo ? testo(sc.titolo, 80) : "", "Nessun suggerimento per ora");
-  }, () => imposta(idee, "Idee", "", "Apri le idee"));
-  prova(() => p.call("idee_elenco", {}).then((r) => { const t = rigaIdea(r); if (t) imposta(idee, "Idee", t, ""); else dalSuggerimento(); }, () => dalSuggerimento()));
-  prova(() => p.call("obiettivi_piano", { max: 1 }).then((r) => {
-    const o = rigaObiettivo(r);
-    imposta(obi, "Obiettivi", o ? o.testo + (o.pct !== null ? " \u00b7 " + o.pct + "%" : "") : "", "Segui un obiettivo");
-    if (o && o.pct !== null) obi.b.appendChild(h("div", { class: "ch-bar", role: "progressbar", "aria-label": "Avanzamento", "aria-valuemin": "0", "aria-valuemax": "100", "aria-valuenow": String(o.pct) }, h("i", { style: "width:" + o.pct + "%" })));
-  }, () => imposta(obi, "Obiettivi", "", "Apri gli obiettivi")));
-  return { idee, obi };
+  box.hidden = true;
+  return {};
 }
 
 /* ---- menu sezioni ------------------------------------------------------ */
