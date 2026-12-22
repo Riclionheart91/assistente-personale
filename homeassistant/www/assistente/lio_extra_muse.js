@@ -403,6 +403,8 @@ export function apriMenu(p, h, opz) {
     const strum = [["Le tue chat e i lavori in corso", () => p._apriElencoChat()]];
     if (leggiBtn) strum.push(["Leggi le risposte ad alta voce", () => leggiBtn.click()]);
     if (telBtn) strum.push(["Parla con Lio a voce", () => telBtn.click()]);
+    const chiBtn = prova(() => sr && p._tab === "chat" ? sr.querySelector('.composer button[aria-label^="Chiamata a voce continua"]') : null);
+    if (chiBtn) strum.push(["Chiamata a voce continua", () => chiBtn.click()]);
     const strumBox = h("div", { class: "mu-lista", role: "list", "aria-label": "Strumenti della chat" });
     if (p._tab === "chat") {
       strumBox.appendChild(h("div", { class: "mu-tit", role: "presentation", text: "Strumenti della chat" }));

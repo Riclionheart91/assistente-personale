@@ -133,6 +133,15 @@ export function installa(p, h, o) {
     intest.appendChild(tel);
   }
 
+  /* chiamata a voce continua: pulsante vicino al campo messaggio (riconoscimento del browser, a turni) */
+  const compositore = o.foglio.querySelector(".composer");
+  if (compositore && o.apriChiamata) {
+    const chi = h("button", { class: "icon-btn", "aria-label": "Chiamata a voce continua con Lio" });
+    chi.appendChild(svgTelefono(doc));
+    chi.addEventListener("click", () => o.apriChiamata());
+    compositore.insertBefore(chi, o.mic && o.mic.parentNode === compositore ? o.mic.nextSibling : compositore.firstChild);
+  }
+
   /* carta «Confronta i prezzi di ...» quando scrivi che vuoi comprare qualcosa: parte solo se la tocchi */
   const slot = h("div", { class: "ch-slot" });
   chat.insertBefore(slot, o.foglio.querySelector(".sugg") || null);
