@@ -1,0 +1,18 @@
+# Tassi di cambio pubblici (Frankfurter, dati BCE): nessuna chiave, nessun dato personale. Solo lettura.
+id: tassi-cambio
+nome: Tassi di cambio (Frankfurter)
+descrizione: Quanto vale una valuta rispetto ad altre (dati della Banca centrale europea). Senza chiave.
+documentazione: https://frankfurter.dev
+url_base: https://api.frankfurter.dev
+auth:
+  tipo: nessuna
+prova: ultimi
+limite_minuto: 20
+operazioni:
+  - id: ultimi
+    descrizione: Tassi più recenti da una valuta di partenza
+    metodo: GET
+    percorso: /v1/latest
+    parametri:
+      - {nome: base, tipo: testo, obbligatorio: true, pattern: "[A-Z]{3}", max_len: 3, predefinito: EUR, descrizione: Valuta di partenza (EUR, USD...)}
+      - {nome: symbols, tipo: testo, pattern: "[A-Z]{3}(,[A-Z]{3}){0,9}", max_len: 39, descrizione: Valute da vedere, separate da virgola}

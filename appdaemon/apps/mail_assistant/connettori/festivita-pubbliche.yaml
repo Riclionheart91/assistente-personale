@@ -1,0 +1,20 @@
+# Festività nazionali (Nager.Date): nessuna chiave, nessun dato personale. Solo lettura.
+id: festivita
+nome: Festività pubbliche (Nager.Date)
+descrizione: Le feste nazionali di un paese in un anno. Servizio pubblico, senza chiave.
+documentazione: https://date.nager.at/Api
+url_base: https://date.nager.at
+auth:
+  tipo: nessuna
+prova: festivita_anno
+limite_minuto: 20
+operazioni:
+  - id: festivita_anno
+    descrizione: Feste nazionali di un paese (codice a due lettere, es. IT) in un anno
+    metodo: GET
+    percorso: /api/v3/PublicHolidays/{anno}/{paese}
+    parametri:
+      - {nome: anno, tipo: intero, dove: percorso, obbligatorio: true, min: 1975, max: 2100, predefinito: 2026, descrizione: Anno}
+      - {nome: paese, tipo: testo, dove: percorso, obbligatorio: true, pattern: "[A-Z]{2}", max_len: 2, predefinito: IT, descrizione: Paese (IT, FR, DE...)}
+    risposta:
+      campi: ["[].date", "[].localName", "[].name"]

@@ -29,6 +29,7 @@ _PREFISSI = (
     ('contratto_', 'archivio'),     # prima di 'contratt' (offerte luce/gas): l'analisi dei contratti legge i documenti dell'utente
     ('mcp', 'mcp'),
     ('acquist', 'acquisti'), ('pagine_', 'condivisione'),
+    ('osservatori_', None),         # richiami: ogni fonte controlla il suo collegamento da se' (api_richiami._ric_permesso)
     ('osserva', 'esterne'),
     ('archivio_smb', 'archivio'), ('cloud_', 'cloud'), ('mega_', 'cloud'), ('documento_carica_mega', 'cloud'), ('backup_ora', 'cloud'),
     ('casa_', 'casa'), ('lio_casa', 'casa'), ('casa', 'casa'),
