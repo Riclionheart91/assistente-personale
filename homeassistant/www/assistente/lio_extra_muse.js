@@ -60,13 +60,27 @@ export const CSS = `
 :host([data-kb]) .sheet.chatsheet.chatpage.muse .ch-h>h2{display:none}
 :host([data-kb]) .sheet.chatsheet.chatpage.muse .ch-h>.mu-av{width:44px;height:44px}
 /* schede Idee / Obiettivi nella chat */
-.ch-hub{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:var(--sp-3,12px);margin:var(--sp-2,8px) 0}
+.ch-hub{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:var(--sp-2,8px);margin:var(--sp-1,4px) 0}
 .ch-sc{display:flex;flex-direction:column;align-items:flex-start;justify-content:flex-start;gap:6px;text-align:left;min-height:96px;min-width:0;padding:14px 16px;border:none;border-radius:var(--r-card,24px);background:var(--card);color:var(--text);font:inherit}
 .ch-sct{display:flex;align-items:center;gap:6px;font-size:calc(12px * var(--ts,1));font-weight:650;letter-spacing:.06em;text-transform:uppercase;color:var(--sub)}
 .ch-scr{font-size:calc(15px * var(--ts,1));line-height:20px;font-weight:600;overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
 .ch-scr.vuoto{font-weight:500;color:var(--sub)}
 .ch-sc{min-height:0}
 .ch-hub{align-items:start}
+/* prima schermata alleggerita: le tre icone (chat, voce, telefono) stanno nel Menu, "Ragiona su piu' aree" nel "+", una sola riga di suggerimenti */
+.sheet.chatsheet.chatpage.muse .ch-h{grid-template-areas:"gear av menu" ". tit ." ". stato .";row-gap:0}
+.sheet.chatsheet.chatpage.muse .ch-h>h2{margin-top:10px}
+.sheet.chatsheet.chatpage.muse .ch-h>div:not(.mu-stato){display:none!important}
+.sheet.chatsheet.chatpage .ragiona-slot{display:none}
+.sheet.chatsheet.chatpage.muse .sugg{overflow:hidden;gap:var(--sp-2,8px);padding-top:var(--sp-1,4px);padding-bottom:var(--sp-1,4px)}
+.sheet.chatsheet.chatpage.muse .sugg .pill{min-width:0;flex:0 1 auto;white-space:nowrap}
+/* Idee / Obiettivi: una riga, due pillole affiancate con un solo rigo di testo */
+.ch-hub .ch-sc{position:relative;flex-direction:row;align-items:center;gap:8px;min-height:44px;padding:10px 14px;border-radius:var(--r-pill,999px)}
+.ch-hub .ch-sct{flex:none;color:var(--accent)}
+.ch-hub .ch-sct span{display:none}
+.ch-hub .ch-scr{font-size:calc(14px * var(--ts,1));line-height:20px;font-weight:600;-webkit-line-clamp:1;white-space:nowrap;text-overflow:ellipsis;display:block;min-width:0;flex:1}
+.ch-hub .ch-bar{position:absolute;left:36px;right:14px;bottom:5px;height:3px;margin:0}
+.ch-stato-altro{align-self:flex-start;min-height:44px;padding:0 var(--sp-4,16px);border:none;border-radius:var(--r-pill,999px);background:var(--chip);color:var(--chip-fg,var(--text));font:inherit;font-size:calc(14px * var(--ts,1));font-weight:600}
 /* stato nella chat (ex Oggi): avvisi, Adesso, proposte; compatte, nascoste se vuote */
 .ch-stato{display:flex;flex-direction:column;gap:var(--sp-2,8px);margin:var(--sp-2,8px) 0 0}
 .ch-stato:empty{display:none}
@@ -158,11 +172,11 @@ export function svg(nome, dim) {
 export const SEZIONI = [
   { id: "chat", nome: "Chat", ico: "chat", barra: true },
   { id: "feed", nome: "Feed", ico: "feed", barra: true },
-  { id: "idee", nome: "Idee", ico: "idee", barra: true },
+  { id: "wallet", nome: "Soldi", ico: "portafoglio", barra: true },
   { id: "obiettivi", nome: "Obiettivi", ico: "obiettivi", barra: true },
   { id: "libreria", nome: "Libreria", ico: "libreria", barra: true },
+  { id: "idee", nome: "Idee", ico: "idee" },   // fuori dalla barra: scheda nella Chat e voce del Menu
   { id: "posta", nome: "Posta", ico: "posta" },
-  { id: "wallet", nome: "Soldi", ico: "portafoglio" },
   { id: "casa", nome: "Casa", ico: "casa" },
   { id: "integrazioni", nome: "Integrazioni", ico: "integrazioni" },
 ];
@@ -173,11 +187,13 @@ export const ALIAS_TAB = { oggi: "chat" };
 export const tabDa = (id) => (Object.prototype.hasOwnProperty.call(ALIAS_TAB, id) ? ALIAS_TAB[id] : id);
 export const MAX_BARRA = 5;
 export const CHIAVE_MENU = "lio_menu_sezioni";
+const VERSIONE_MENU = 2;
 const SEMPRE = ["chat"];   // la chat non si nasconde: il menu non resta mai vuoto
 
 /* Da {ordine:[id], nascoste:[id]} (anche sporco) all'elenco completo e valido. Pura. */
 export function sezioniOrdinate(salvato) {
-  const s = salvato && typeof salvato === "object" ? salvato : {};
+  let s = salvato && typeof salvato === "object" ? salvato : {};
+  if (s.v !== VERSIONE_MENU) s = { nascoste: s.nascoste };   // ordine salvato con la barra vecchia (Idee in barra, Soldi fuori): riparte dal nuovo
   const ids = SEZIONI.map((x) => x.id);
   const ordine = (Array.isArray(s.ordine) ? s.ordine : []).filter((id, i, a) => ids.includes(id) && a.indexOf(id) === i);
   for (const id of ids) if (!ordine.includes(id)) ordine.push(id);
@@ -191,7 +207,7 @@ export function leggiMenu(st) {
 }
 export function salvaMenu(elenco, st) {
   try {
-    (st || globalThis.localStorage).setItem(CHIAVE_MENU, JSON.stringify({ ordine: elenco.map((x) => x.id), nascoste: elenco.filter((x) => x.nascosta).map((x) => x.id) }));
+    (st || globalThis.localStorage).setItem(CHIAVE_MENU, JSON.stringify({ v: VERSIONE_MENU, ordine: elenco.map((x) => x.id), nascoste: elenco.filter((x) => x.nascosta).map((x) => x.id) }));
     return true;
   } catch (e) { return false; }
 }
@@ -345,7 +361,12 @@ export function montaHubChat(p, h, box) {
     sc.riga.className = "ch-scr" + (t ? "" : " vuoto");
     sc.b.setAttribute("aria-label", nome + (t ? ": " + t + ". " : ". ") + "Apri");
   };
-  prova(() => p.call("idee_elenco", {}).then((r) => imposta(idee, "Idee", rigaIdea(r), "Nessun suggerimento per ora"), () => imposta(idee, "Idee", "", "Apri le idee")));
+  /* se le idee del giorno sono vuote, la scheda mostra il primo suggerimento di Lio (stessi dati della pagina Idee) */
+  const dalSuggerimento = () => p.call("lio_suggerimenti", { tab: "oggi" }).then((r) => {
+    const sc = r && Array.isArray(r.schede) ? r.schede[0] : null;
+    imposta(idee, "Idee", sc && sc.titolo ? testo(sc.titolo, 80) : "", "Nessun suggerimento per ora");
+  }, () => imposta(idee, "Idee", "", "Apri le idee"));
+  prova(() => p.call("idee_elenco", {}).then((r) => { const t = rigaIdea(r); if (t) imposta(idee, "Idee", t, ""); else dalSuggerimento(); }, () => dalSuggerimento()));
   prova(() => p.call("obiettivi_piano", { max: 1 }).then((r) => {
     const o = rigaObiettivo(r);
     imposta(obi, "Obiettivi", o ? o.testo + (o.pct !== null ? " \u00b7 " + o.pct + "%" : "") : "", "Segui un obiettivo");
@@ -375,9 +396,25 @@ export function apriMenu(p, h, opz) {
     const lista = h("div", { class: "mu-lista", role: "list", "aria-label": "Sezioni" });
     const azioni = h("div", { class: "mu-azioni" });
     const chatBox = h("div", { class: "mu-lista" });
+    /* strumenti della chat (tolti dall'intestazione per alleggerirla): compaiono se la chat e' la schermata aperta */
+    const sr = p.shadowRoot;
+    const leggiBtn = prova(() => sr && p._tab === "chat" ? sr.querySelector('.ch-h button[aria-label^="Leggi le risposte"]') : null);
+    const telBtn = prova(() => sr && p._tab === "chat" ? sr.querySelector('.ch-h button[aria-label^="Parla con Lio"]') : null);
+    const strum = [["Le tue chat e i lavori in corso", () => p._apriElencoChat()]];
+    if (leggiBtn) strum.push(["Leggi le risposte ad alta voce", () => leggiBtn.click()]);
+    if (telBtn) strum.push(["Parla con Lio a voce", () => telBtn.click()]);
+    const strumBox = h("div", { class: "mu-lista", role: "list", "aria-label": "Strumenti della chat" });
+    if (p._tab === "chat") {
+      strumBox.appendChild(h("div", { class: "mu-tit", role: "presentation", text: "Strumenti della chat" }));
+      for (const [nome, fn] of strum) {
+        const ic = h("span", { class: "mu-ic", "aria-hidden": "true" }); ic.appendChild(svg("chat", 20));
+        const v = h("div", { class: "mu-voce", role: "listitem" }, h("button", { class: "mu-apri", type: "button", "aria-label": nome, onclick: () => { chiudi(); fn(); } }, ic, h("span", { text: nome })));
+        strumBox.appendChild(v);
+      }
+    }
     const tit = h("div", { class: "mu-tit", text: "Le tue chat" });
     tit.hidden = true;
-    corpo.appendChild(lista); corpo.appendChild(azioni); corpo.appendChild(tit); corpo.appendChild(chatBox);
+    corpo.appendChild(strumBox); corpo.appendChild(lista); corpo.appendChild(azioni); corpo.appendChild(tit); corpo.appendChild(chatBox);
     const ordinaBtn = h("button", { class: "btn plain", type: "button", "aria-pressed": "false" }, "Riordina");
     const impBtn = h("button", { class: "btn plain", type: "button", onclick: () => { chiudi(); p._impApri("menu"); } }, "Visibilit\u00e0 e impostazioni");
     azioni.appendChild(ordinaBtn); azioni.appendChild(impBtn);

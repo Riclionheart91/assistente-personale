@@ -5,10 +5,10 @@ import { pathToFileURL } from "node:url";
 const M = await import(pathToFileURL(path.resolve("homeassistant/www/assistente/lio_extra_muse.js")).href);
 
 // ordine e visibilita': dati sporchi non rompono nulla, la chat non si nasconde
-const TUTTE = ["chat", "feed", "idee", "obiettivi", "libreria", "posta", "wallet", "casa", "integrazioni"];
+const TUTTE = ["chat", "feed", "wallet", "obiettivi", "libreria", "idee", "posta", "casa", "integrazioni"];
 assert.deepEqual(M.sezioniOrdinate(null).map((s) => s.id), TUTTE);
-let e = M.sezioniOrdinate({ ordine: ["idee", "x", "idee", "chat"], nascoste: ["chat", "feed", "zzz"] });
-assert.deepEqual(e.map((s) => s.id), ["idee", "chat", "feed", "obiettivi", "libreria", "posta", "wallet", "casa", "integrazioni"]);
+let e = M.sezioniOrdinate({ v: 2, ordine: ["idee", "x", "idee", "chat"], nascoste: ["chat", "feed", "zzz"] });
+assert.deepEqual(e.map((s) => s.id), ["idee", "chat", "feed", "wallet", "obiettivi", "libreria", "posta", "casa", "integrazioni"]);
 assert.equal(e.find((s) => s.id === "chat").nascosta, false);
 assert.equal(e.find((s) => s.id === "feed").nascosta, true);
 assert.deepEqual(M.sposta(e, "chat", -1).map((s) => s.id).slice(0, 2), ["chat", "idee"]);

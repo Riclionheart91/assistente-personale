@@ -76,7 +76,7 @@ const testo = (x) => (x.shadowRoot || x).textContent;
   const { el, sent } = nuovo();
   await tick(60);
   assert.equal(el._tab, "chat");
-  assert.deepEqual(barra(el), ["chat", "feed", "idee", "obiettivi", "libreria"]);
+  assert.deepEqual(barra(el), ["chat", "feed", "wallet", "obiettivi", "libreria"], "barra: Chat, Feed, Soldi, Obiettivi, Libreria");
   assert.ok(sent.some((s) => s.cmd === "home"));
   assert.ok(all(el._content, (n) => /chatpage/.test(n.className || "")).length === 1, "la chat sta nella pagina, non in un foglio");
   assert.equal(el._overlay.children.length, 0, "nessun foglio aperto");
@@ -85,7 +85,8 @@ const testo = (x) => (x.shadowRoot || x).textContent;
   assert.ok(t.includes("Oggi hai 2 scadenze"), "saluto con i dati di Oggi");
   assert.ok(t.includes("Prepara il 730"), "scheda Idee");
   assert.ok(t.includes("Bagno nuovo") && t.includes("40%"), "scheda Obiettivi con avanzamento");
-  for (const c of ["Cosa ho in sospeso", "Spese del mese"]) assert.ok(t.includes(c), c);
+  for (const c of ["In sospeso", "Spese", "Bollette"]) assert.ok(t.includes(c), c);   // una sola riga di 3 suggerimenti
+  assert.equal(all(el._content, (n) => n.tag === "button" && (n.className === "pill" || n.attrs.class === "pill")).length, 3, "massimo 3 suggerimenti");
   // le due schede aprono la sezione
   const sc = all(el._content, (n) => n.tag === "button" && (n.attrs["data-sez"] === "idee" || n.attrs["data-sez"] === "obiettivi"));
   assert.equal(sc.length, 2);
@@ -98,7 +99,7 @@ const testo = (x) => (x.shadowRoot || x).textContent;
 {
   const { el } = nuovo();
   await tick(40);
-  for (const id of ["feed", "idee", "obiettivi", "libreria", "chat"]) {
+  for (const id of ["feed", "wallet", "obiettivi", "libreria", "chat"]) {
     const b = all(el._tabbar, (n) => n.tag === "button" && n.attrs["data-tab"] === id)[0];
     assert.ok(b, id); assert.ok(b.attrs["aria-label"].startsWith(MUSE.SEZIONI.find((s) => s.id === id).nome));
     b.click(); await tick(30);
@@ -110,10 +111,10 @@ const testo = (x) => (x.shadowRoot || x).textContent;
 
 // 3. ordine e visibilita' dal menu valgono anche per la barra
 {
-  mem[MUSE.CHIAVE_MENU] = JSON.stringify({ ordine: ["idee", "chat", "obiettivi", "feed"], nascoste: ["feed", "chat"] });
+  mem[MUSE.CHIAVE_MENU] = JSON.stringify({ v: 2, ordine: ["wallet", "chat", "obiettivi", "feed"], nascoste: ["feed", "chat"] });
   const { el } = nuovo();
   await tick(40);
-  assert.deepEqual(barra(el), ["idee", "chat", "obiettivi", "libreria"], "feed nascosto, chat sempre presente");
+  assert.deepEqual(barra(el), ["wallet", "chat", "obiettivi", "libreria"], "feed nascosto, chat sempre presente");
   delete mem[MUSE.CHIAVE_MENU];
   // modificabile: cambio dal menu e la barra si ridisegna
   const box = new Node_("div");
@@ -131,13 +132,13 @@ const testo = (x) => (x.shadowRoot || x).textContent;
   const menu = testo(el._overlay);
   assert.ok(!/\bOggi\b/.test(menu), "menu: niente Oggi");
   for (const n of ["Posta", "Soldi", "Casa", "Integrazioni", "Chat", "Feed", "Idee", "Obiettivi", "Libreria"]) assert.ok(menu.includes(n), "menu: " + n);
-  for (const [id, cmd] of [["posta", "mail"], ["wallet", null], ["casa", null], ["agenda", null]]) {
+  for (const [id, cmd] of [["posta", "mail"], ["idee", null], ["wallet", null], ["casa", null], ["agenda", null]]) {
     sent.length = 0;
     el._vaiSezione(id); await tick(40);
     assert.equal(el._tab, id, "_vaiSezione " + id);
     if (cmd) assert.ok(sent.some((s) => s.cmd === cmd), id + " chiama " + cmd);
     assert.ok(!/chatmode/.test(el._content.className));
-    assert.equal(all(el._tabbar, (n) => n.attrs["aria-current"] === "page").length, 0, id + " non e' in barra: nessuna voce attiva");
+    assert.equal(all(el._tabbar, (n) => n.attrs["aria-current"] === "page").length, id === "wallet" ? 1 : 0, id + (id === "wallet" ? " e' in barra: voce attiva" : " non e' in barra: nessuna voce attiva"));
     // notifiche (?vai= e service worker)
     el._go("chat"); await tick(20);
     assert.equal(PUSH.vaiA(el, id), true); await tick(40);
@@ -187,8 +188,11 @@ const testo = (x) => (x.shadowRoot || x).textContent;
 }
 
 // 7. parti pure
-assert.deepEqual(MUSE.vociBarra().map((v) => v[0]), ["chat", "feed", "idee", "obiettivi", "libreria"]);
-assert.deepEqual(MUSE.vociBarra(MUSE.sezioniOrdinate({ nascoste: ["chat", "idee", "feed", "obiettivi", "libreria"] })).map((v) => v[0]), ["chat"]);
+assert.deepEqual(MUSE.vociBarra().map((v) => v[0]), ["chat", "feed", "wallet", "obiettivi", "libreria"]);
+// un ordine salvato con la barra vecchia (versione 1, Idee in barra) non la fa tornare
+assert.deepEqual(MUSE.vociBarra(MUSE.sezioniOrdinate({ ordine: ["idee", "chat", "feed", "obiettivi", "libreria", "wallet"] })).map((v) => v[0]), ["chat", "feed", "wallet", "obiettivi", "libreria"]);
+assert.ok(!MUSE.vociBarra().some((v) => v[0] === "idee") && MUSE.SEZIONI.some((s) => s.id === "idee"), "Idee resta nel menu");
+assert.deepEqual(MUSE.vociBarra(MUSE.sezioniOrdinate({ nascoste: ["chat", "wallet", "idee", "feed", "obiettivi", "libreria"] })).map((v) => v[0]), ["chat"]);
 assert.equal(MUSE.vociBarra(MUSE.sezioniOrdinate({ ordine: ["oggi", "posta"] })).length, 5);
 assert.ok(!MUSE.SEZIONI.some((s) => s.id === "oggi") && !MUSE.TAB_VALIDI.includes("oggi"));
 for (const id of ["posta", "wallet", "casa"]) assert.ok(MUSE.TAB_VALIDI.includes(id) && MUSE.SEZIONI.find((s) => s.id === id), id);
