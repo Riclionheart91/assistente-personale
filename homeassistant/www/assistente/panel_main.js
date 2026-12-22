@@ -895,7 +895,9 @@ class AssistentePanel extends HTMLElement {
     this._pending.delete(d.req_id);
     clearTimeout(p.timer);
     if (d.ok === false || d.error) {
-      p.reject(new Error(typeof d.error === "string" && d.error ? d.error : "Qualcosa non ha funzionato."));
+      const er = new Error(typeof d.error === "string" && d.error ? d.error : "Qualcosa non ha funzionato.");
+      er.dati = d.data;      // il controllore di sicurezza puo' chiedere una conferma (lio_extra_controllore.js)
+      p.reject(er);
     } else {
       p.resolve(d.data !== undefined ? d.data : d.result !== undefined ? d.result : {});
     }

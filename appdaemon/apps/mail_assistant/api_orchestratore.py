@@ -106,6 +106,9 @@ class OrchestratoreMixin:
             if hasattr(e, 'messaggio'):
                 return {'ok': False, 'data': None, 'error': e.messaggio}
             raise
+        blocco = self._ctl_gate(nome, args, 'lio')      # controllore indipendente: Lio non puo' auto-confermare
+        if blocco:
+            return blocco
         from api_mcp import segna_origine_lio
         segna_origine_lio(True)         # gli strumenti esterni distinguono Lio dall'utente
         try:
@@ -146,7 +149,8 @@ class OrchestratoreMixin:
         orc = Orchestratore(registro_filtrato(self.moduli), self._ia_esegui_comando, self._ia_chiama_llm,
                             proposte=self.proposte(), adesso=self._ia_adesso, budget_chiamate=min(resta_m, resta_g))
         try:
-            r = orc.esegui(testo, storia)
+            with self._ctl_contesto(testo):
+                r = orc.esegui(testo, storia)
         except Exception as e:
             self.log('orchestratore errore: %s' % type(e).__name__)
             return {'ok': False, 'data': None, 'error': 'Adesso non riesco a rispondere: usa le schermate.'}
