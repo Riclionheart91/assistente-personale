@@ -154,3 +154,17 @@ CONNESSIONI = CONNESSIONI + ('browser',)
 NOMI_CONN['browser'] = 'Browser integrato'
 PREDEFINITI['browser'] = 'nessuno'
 _PREFISSI = (('browser', 'browser'), ('naviga', 'browser')) + _PREFISSI
+
+# ----- connettori API (connettori_api.py): connessione propria. Predefinito «nessuno»: si accende da Impostazioni › Permessi.
+# Livelli: nessuno / lettura (chiamate di sola lettura) / scrittura_conferma (anche le scritture dichiarate, sempre con conferma).
+CONNESSIONI = CONNESSIONI + ('connettori',)
+NOMI_CONN['connettori'] = 'Connettori API'
+PREDEFINITI['connettori'] = 'nessuno'
+_PREFISSI = (('connettor', 'connettori'),) + _PREFISSI
+_tipo_di_base = tipo_di
+
+
+def tipo_di(comando, registro_tipo=None):      # noqa: F811  «collegati a...»: cercare la documentazione e' una lettura
+    if str(comando or '') == 'connettore_proponi':
+        return 'lettura'
+    return _tipo_di_base(comando, registro_tipo)

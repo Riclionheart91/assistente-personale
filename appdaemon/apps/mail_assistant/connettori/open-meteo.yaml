@@ -1,0 +1,25 @@
+# Previsioni del tempo pubbliche (Open-Meteo): nessuna chiave, nessun dato personale. Solo lettura.
+id: open-meteo
+nome: Meteo (Open-Meteo)
+descrizione: Tempo adesso e previsioni per le coordinate che indichi. Servizio pubblico, senza chiave.
+documentazione: https://open-meteo.com/en/docs
+url_base: https://api.open-meteo.com
+auth:
+  tipo: nessuna
+prova: previsione
+limite_minuto: 20
+operazioni:
+  - id: previsione
+    descrizione: Temperatura, pioggia e vento adesso e nei prossimi giorni
+    metodo: GET
+    percorso: /v1/forecast
+    parametri:
+      - {nome: latitude, tipo: numero, obbligatorio: true, min: -90, max: 90, descrizione: Latitudine}
+      - {nome: longitude, tipo: numero, obbligatorio: true, min: -180, max: 180, descrizione: Longitudine}
+      - {nome: forecast_days, tipo: intero, min: 1, max: 7, predefinito: 3, descrizione: Giorni di previsione}
+    fissi:
+      current: temperature_2m,precipitation,wind_speed_10m,weather_code
+      daily: temperature_2m_max,temperature_2m_min,precipitation_sum,weather_code
+      timezone: auto
+    risposta:
+      campi: [current, daily, current_units, daily_units]

@@ -30,6 +30,7 @@ from api_memoria import MemoriaMixin, modulo_memoria  # noqa: E402
 from api_agente import AgenteMixin, modulo_agente, modulo_uscita, modulo_libreria  # noqa: E402
 from api_pagine import PagineMixin, modulo_pagine  # noqa: E402
 from api_acquisti import AcquistiMixin, modulo_acquisti  # noqa: E402
+from api_connettori import ConnettoriMixin, modulo_connettori, modulo_servizi_api  # noqa: E402
 from api_spesa import SpesaMixin, modulo_spesa  # noqa: E402
 from api_osservatori import OsservatoriMixin, modulo_osservatori  # noqa: E402
 from api_idee import IdeeMixin, modulo_idee  # noqa: E402
@@ -96,7 +97,7 @@ COMANDI_LENTI = frozenset({"contratto_analizza", "agente_provider_prova", "agent
                            # foto di documenti: scrivono file, leggono il testo (se c'e' un lettore) e parlano con MEGA
                            "documento_foto", "documento_proponi", "documento_crea", "documento_carica_mega"})
 
-class MailAssistant(CasaMixin, ControlliMixin, OrchestratoreMixin, AgenteMixin, AcquistiMixin, SpesaMixin, SaluteMixin, ContrattiMixin, ObiettiviMixin, BrowserMixin, PagineMixin, EsportaMixin, IdeeMixin, PersonalitaMixin, OsservatoriMixin, MemoriaMixin, McpMixin, PermessiMixin, AnagraficaMixin, CloudCollegaMixin, ChatMixin, hass.Hass):
+class MailAssistant(CasaMixin, ControlliMixin, OrchestratoreMixin, AgenteMixin, AcquistiMixin, ConnettoriMixin, SpesaMixin, SaluteMixin, ContrattiMixin, ObiettiviMixin, BrowserMixin, PagineMixin, EsportaMixin, IdeeMixin, PersonalitaMixin, OsservatoriMixin, MemoriaMixin, McpMixin, PermessiMixin, AnagraficaMixin, CloudCollegaMixin, ChatMixin, hass.Hass):
     todo_attivo = True  # initialize() lo mette a False se apps.yaml non dice altrimenti
     metriche = None     # initialize() crea metriche.Metriche(); nei test resta None
     SUGG_FRESCO = 30.0     # secondi: una copia dei suggerimenti cosi' giovane si da' senza fare altro
@@ -131,6 +132,8 @@ class MailAssistant(CasaMixin, ControlliMixin, OrchestratoreMixin, AgenteMixin, 
             r.aggiungi(modulo_orchestratore(self))
             r.aggiungi(modulo_agente(self))
             r.aggiungi(modulo_acquisti(self))
+            r.aggiungi(modulo_connettori(self))
+            r.aggiungi(modulo_servizi_api(self))
             r.aggiungi(modulo_spesa(self))
             r.aggiungi(modulo_osservatori(self))
             r.aggiungi(modulo_idee(self))

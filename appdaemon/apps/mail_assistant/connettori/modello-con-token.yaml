@@ -1,0 +1,22 @@
+# MODELLO generico per un servizio con chiave API (non si chiama così com'è: serve l'indirizzo vero del servizio e il tuo token).
+# Il token si salva solo dalla finestra protetta («Servizi API») ed è legato a QUESTO host: non viene mai inviato altrove.
+modello: true
+id: modello-token
+nome: Servizio con chiave API (modello)
+descrizione: Modello da copiare. Una operazione di sola lettura con chiave in intestazione.
+documentazione: https://esempio.it/docs/api
+token_dove: Nel pannello del servizio, sezione «Chiavi API» o «Sviluppatori».
+url_base: https://api.esempio.it/v1
+auth:
+  tipo: bearer          # oppure: {tipo: header, nome: X-Api-Key}
+limite_minuto: 20
+operazioni:
+  - id: elenco
+    descrizione: Elenco delle risorse (sola lettura)
+    metodo: GET
+    percorso: /risorse
+    parametri:
+      - {nome: q, tipo: testo, max_len: 80, descrizione: Testo da cercare}
+      - {nome: limite, tipo: intero, min: 1, max: 50, predefinito: 10, descrizione: Quanti risultati}
+    risposta:
+      campi: [items, total]
