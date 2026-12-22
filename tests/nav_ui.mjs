@@ -123,14 +123,15 @@ const testo = (x) => (x.shadowRoot || x).textContent;
   assert.deepEqual(barra(el).slice(0, 2), ["feed", "chat"]);
 }
 
-// 4. Oggi, Posta, Soldi, Casa non si perdono: menu, _vaiSezione, notifiche e collegamenti
+// 4. Posta, Soldi, Casa, Agenda non si perdono; "Oggi" non e' piu' una schermata: apre la Chat: menu, _vaiSezione, notifiche e collegamenti
 {
   const { el, sent } = nuovo();
   await tick(40);
   el._apriMenu(); await tick(60);
   const menu = testo(el._overlay);
-  for (const n of ["Oggi", "Posta", "Soldi", "Casa", "Integrazioni", "Chat", "Feed", "Idee", "Obiettivi", "Libreria"]) assert.ok(menu.includes(n), "menu: " + n);
-  for (const [id, cmd] of [["oggi", "home"], ["posta", "mail"], ["wallet", null], ["casa", null], ["agenda", null]]) {
+  assert.ok(!/\bOggi\b/.test(menu), "menu: niente Oggi");
+  for (const n of ["Posta", "Soldi", "Casa", "Integrazioni", "Chat", "Feed", "Idee", "Obiettivi", "Libreria"]) assert.ok(menu.includes(n), "menu: " + n);
+  for (const [id, cmd] of [["posta", "mail"], ["wallet", null], ["casa", null], ["agenda", null]]) {
     sent.length = 0;
     el._vaiSezione(id); await tick(40);
     assert.equal(el._tab, id, "_vaiSezione " + id);
@@ -150,6 +151,14 @@ const testo = (x) => (x.shadowRoot || x).textContent;
   el._showSettings = false;
   for (const id of ["chat", "feed", "idee", "obiettivi", "libreria"]) { assert.equal(PUSH.vaiA(el, id), true); await tick(30); assert.equal(el._tab, id); }
   assert.equal(PUSH.vaiA(el, "boh"), false);
+  // "oggi" (vecchie notifiche, link, _go diretto) apre la Chat senza errori; barra e menu non la mostrano
+  for (const via of [() => PUSH.vaiA(el, "oggi"), () => { el._go("oggi"); return true; }, () => { el._vaiSezione("oggi"); return true; }, () => { el._tornaHome(); return true; }]) {
+    el._go("feed"); await tick(30);
+    assert.equal(via(), true); await tick(40);
+    assert.equal(el._tab, "chat", "oggi -> chat");
+    assert.ok(/chatmode/.test(el._content.className));
+  }
+  assert.ok(!all(el._tabbar, (n) => n.attrs["data-tab"] === "oggi").length, "niente Oggi in barra");
   // il tab di un link "posta" riparte dalla lista, non dall'ultimo elenco
   el._postaElenco = true; PUSH.vaiA(el, "posta"); assert.equal(el._postaElenco, false);
 }
@@ -181,7 +190,8 @@ const testo = (x) => (x.shadowRoot || x).textContent;
 assert.deepEqual(MUSE.vociBarra().map((v) => v[0]), ["chat", "feed", "idee", "obiettivi", "libreria"]);
 assert.deepEqual(MUSE.vociBarra(MUSE.sezioniOrdinate({ nascoste: ["chat", "idee", "feed", "obiettivi", "libreria"] })).map((v) => v[0]), ["chat"]);
 assert.equal(MUSE.vociBarra(MUSE.sezioniOrdinate({ ordine: ["oggi", "posta"] })).length, 5);
-for (const id of ["oggi", "posta", "wallet", "casa"]) assert.ok(MUSE.TAB_VALIDI.includes(id) && MUSE.SEZIONI.find((s) => s.id === id), id);
+assert.ok(!MUSE.SEZIONI.some((s) => s.id === "oggi") && !MUSE.TAB_VALIDI.includes("oggi"));
+for (const id of ["posta", "wallet", "casa"]) assert.ok(MUSE.TAB_VALIDI.includes(id) && MUSE.SEZIONI.find((s) => s.id === id), id);
 assert.ok(MUSE.fraseSaluto("Buongiorno, Riccardo", { scadenze: [1, 2, 3] }).includes("3 scadenze"));
 assert.ok(MUSE.fraseSaluto("Buonasera", { scadenze: [1] }).includes("una scadenza"));
 assert.ok(MUSE.fraseSaluto("Buonasera", { scadenze: [] }).includes("non hai scadenze"));

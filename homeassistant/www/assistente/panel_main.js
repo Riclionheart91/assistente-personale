@@ -81,7 +81,7 @@ const EXTRA = await import("./lio_extra_integra.js" + (typeof import.meta !== "u
 /* Barra in basso e menu: ordine e visibilita' delle sezioni (modulo facoltativo: senza, la barra ha le 5 voci di base). */
 const MUSE = await import("./lio_extra_muse.js" + (typeof import.meta !== "undefined" ? new URL(import.meta.url).search : "")).catch(() => null);
 const BARRA_BASE = [["chat", "Chat", "chat"], ["feed", "Feed", "feed"], ["idee", "Idee", "idee"], ["obiettivi", "Obiettivi", "obiettivi"], ["libreria", "Libreria", "libreria"]];
-const TAB_APRIBILI = ["chat", "feed", "idee", "obiettivi", "libreria", "oggi", "posta", "agenda", "wallet", "casa"];
+const TAB_APRIBILI = ["chat", "feed", "idee", "obiettivi", "libreria", "posta", "agenda", "wallet", "casa"];
 const ICONS = {
   oggi: ["M12 8a4 4 0 100 8 4 4 0 000-8z", "M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"],
   posta: ["M22 12h-6l-2 3h-4l-2-3H2", "M5.5 5.1L2 12v6a2 2 0 002 2h16a2 2 0 002-2v-6l-3.5-6.9A2 2 0 0016.8 4H7.2a2 2 0 00-1.7 1.1z"],
@@ -332,7 +332,7 @@ h2.sez{padding:0 4px;margin:4px 0 0}
 .blocco-h .chev{margin-left:auto;transition:transform .15s}
 .blocco-h[aria-expanded="false"] .chev{transform:rotate(-90deg)}
 .blocco-c{display:flex;flex-direction:column;gap:10px}
-.blocco-c[hidden],.blocco[hidden]{display:none}
+.blocco-c[hidden],.blocco[hidden],.list[hidden]{display:none}
 .drow{display:flex;align-items:center;gap:10px;background:var(--card);border-radius:var(--r-ctl,18px);padding:10px 12px}
 .drow .dm{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px;background:none;border:none;color:inherit;text-align:left;padding:0;min-height:44px;justify-content:center}
 .drow .dm .tt{white-space:normal;word-break:break-word}
@@ -1311,8 +1311,7 @@ class AssistentePanel extends HTMLElement {
     this._lstPane = h("div", { class: "lp" });
     this._detPane = h("div", { class: "dp", role: "region", "aria-label": "Dettaglio" });
     this._content.appendChild(h("div", { class: "split" }, this._lstPane, this._detPane));
-    if (tab === "oggi") this._viewOggi(this._lstPane);
-    else if (tab === "wallet") this._viewWallet(this._lstPane);
+    if (tab === "wallet") this._viewWallet(this._lstPane);
     else this._viewPosta(this._lstPane);
     this._selLargo(this._detailId);
   }
@@ -1358,6 +1357,7 @@ class AssistentePanel extends HTMLElement {
   }
 
   _go(tab) {
+    if (tab === "oggi") tab = "chat";   // la vecchia schermata "Oggi" non c'e' piu': e' nella Chat (stato, Adesso, proposte) e nel Feed ("Da fare adesso")
     if (this._soloTab) tab = this._soloTab;
     this._smontaPagina();   // persona con codice: una sola schermata (Casa)
     const morbido = !!(this._morbido && tab === this._tab);
@@ -1371,7 +1371,7 @@ class AssistentePanel extends HTMLElement {
     if (this._showSettings && this._showRegistro) return this._viewRegistro();
     if (this._showSettings) return this._viewImpostazioni();
     this._detPane = null;
-    if (this._largo && (tab === "oggi" || tab === "posta" || tab === "wallet") && this._detailId !== "bollette") return this._viewSplit(tab);
+    if (this._largo && (tab === "posta" || tab === "wallet") && this._detailId !== "bollette") return this._viewSplit(tab);
     if (this._detailId === "bollette") return this._viewBollette();
     if (this._detailId !== null) this._installaSwipe();
     if (typeof this._detailId === "string" && this._detailId.startsWith("m:")) return this._viewMail(this._detailId.slice(2));
@@ -1381,12 +1381,11 @@ class AssistentePanel extends HTMLElement {
     else if (tab === "idee") this._viewIdee();
     else if (tab === "obiettivi") this._viewObiettivi();
     else if (tab === "libreria") this._viewLibreria();
-    else if (tab === "oggi") this._viewOggi();
     else if (tab === "posta") this._viewPosta();
     else if (tab === "agenda") this._viewAgenda();
     else if (tab === "casa") this._viewCasa();
     else if (tab === "wallet") this._viewWallet();
-    else this._viewOggi();
+    else this._chatCostruisci(null, true);
   }
 
   /* Feed: la posta in forma di flusso (stessa schermata di prima, ora una voce della barra). */
@@ -1410,7 +1409,10 @@ class AssistentePanel extends HTMLElement {
   }
   _viewFeed() {
     const corpo = this._paginaVoce("pag-feed", "Feed");
-    this._montaFeed(corpo);
+    if (!this._soloTab) { const daFare = h("div", { class: "dec" }); corpo.appendChild(daFare); this._daFareAdesso(daFare); }   // «Da fare adesso»: era la schermata Oggi
+    const flusso = h("div", {});
+    corpo.appendChild(flusso);
+    this._montaFeed(flusso);
   }
   _viewIdee() {
     const corpo = this._paginaVoce("pag-idee", "Idee");
@@ -1455,7 +1457,7 @@ class AssistentePanel extends HTMLElement {
     this._detailId = id; this._showSettings = false; this._go(this._tab);
   }
   _chiudiDettaglio() { if (this._detPane && this._largo) { this._selLargo(null); return; } this._detailId = null; this._go(this._tab); }
-  _tornaHome() { this._detailId = null; this._go("oggi"); }
+  _tornaHome() { this._detailId = null; this._go("chat"); }
   /* Mail precedente / successiva dell'elenco da cui hai aperto (d = -1 o +1). */
   _vaiNav(d) {
     const l = this._nav || [];
@@ -1852,7 +1854,7 @@ class AssistentePanel extends HTMLElement {
   }
 
   /* La cosa che conta adesso: una sola, con tre tocchi. */
-  _cardAdesso(t) {
+  _praticheAdesso(t) {
     const viste = new Set();
     const tutte = [];
     for (const c of (t.urgenti || []).concat(t.scadenze || [])) {
@@ -1864,10 +1866,15 @@ class AssistentePanel extends HTMLElement {
       const sa = a.scadenza ? String(a.scadenza) : "9999", sc = c.scadenza ? String(c.scadenza) : "9999";
       return sa < sc ? -1 : sa > sc ? 1 : (a.priorita === "alta" ? -1 : 0) - (c.priorita === "alta" ? -1 : 0);
     });
+    return tutte;
+  }
+  _cardAdesso(t, soloSeCe) {
+    const tutte = this._praticheAdesso(t);
     const sec = h("section", { class: "adesso", "aria-label": "Adesso" });
     const c = tutte[0];
     this._adessoId = c ? c.id : null;   // «Cosa farei ora» non la ripete
     if (!c) {
+      if (soloSeCe) return null;
       sec.appendChild(h("div", { class: "eb", text: "Adesso" }));
       sec.appendChild(h("p", { class: "sintesi", role: "status", text: "Niente di urgente: giornata libera." }));
       return sec;
@@ -1916,61 +1923,52 @@ class AssistentePanel extends HTMLElement {
     }).then((ok) => { if (!ok) nonDisp(); }, nonDisp);
   }
 
-  _viewOggi(dest) {
-    const box = h("div", { class: "page" });
-    (dest || this._content).appendChild(box);
-    this._carica(box,
-      () => this.call("home"),
-      (home, b) => {
-        const gen = this._gen;
-        const t = (home && home.today) || {};
-        const st = (home && home.status) || null;
-        const saluto = () => this._persSaluto(salutoOra(), t.nome);
-        const testata = this._head(dataLunga(t.data), saluto(), true);
-        b.appendChild(testata);
-        // il saluto segue l'orologio: ogni minuto e quando l'app torna in primo piano (titolo grande e barra compatta insieme)
-        { const h1 = this._ultimoH1; const gen1 = this._gen;
-          const agg = () => { if (gen1 !== this._gen || !h1 || h1.isConnected === false) return; const nuovo = saluto(); if (h1.textContent !== nuovo) { h1.textContent = nuovo; } };
-          const iv = setInterval(() => { if (gen1 !== this._gen || !h1 || h1.isConnected === false) { clearInterval(iv); return; } agg(); }, 60000);
-          if (iv && iv.unref) iv.unref();
-          const vis = () => { if (gen1 !== this._gen) { document.removeEventListener("visibilitychange", vis); return; } if (!document.hidden) agg(); };
-          if (typeof document.addEventListener === "function") document.addEventListener("visibilitychange", vis); }
-        // avvisi di sistema: una striscia sottile
-        const avvisi = h("div", { class: "dec" });
-        b.appendChild(avvisi);
-        if (st && typeof st.lio_giro_ore === "number" && st.lio_giro_ore >= 3) {
-          avvisi.appendChild(h("div", { class: "avviso", role: "status" },
-            h("div", { class: "m" }, h("b", { text: "Lio è fermo da " + Math.floor(st.lio_giro_ore) + " ore" }), h("span", { text: "Non sta controllando posta e scadenze. Riavvia AppDaemon dall'app Home Assistant." }))));
-        }
-        if (st && st.outlook_collegato === false) {
-          avvisi.appendChild(h("div", { class: "avviso", role: "status" },
-            h("div", { class: "m" }, h("b", { text: "Outlook non collegato" }), h("span", { text: "Non leggo la posta. Controlla la notifica con il codice." })),
-            h("button", { class: "btn", onclick: () => this._impApri("collegamenti") }, "Sistema")));
-        }
-        // 1) una sola cosa: Adesso
-        b.appendChild(this._cardAdesso(t));
-        // 2) cio' che Lio propone (al massimo 3, azioni che scrivono con conferma)
-        const schedeLio = h("div", { class: "dec" });
-        b.appendChild(schedeLio);
-        // "Lio ti propone" e "Altro da decidere" non stanno piu' in Oggi: stanno in un unico foglio "Da decidere"
-        const lioBox = h("div", { class: "dec" });
-        const pLio = this._lioSchede(lioBox, "oggi");
-        b.appendChild(lioBox);   // «Cosa farei ora»: in Oggi, subito sotto Adesso (max 3, ordinate per urgenza)
-        if (EXTRA && EXTRA.caricaObiettivi) { const obBox = h("div", { class: "dec" }); b.appendChild(obBox); this._obiettiviOggi(obBox); }   // Obiettivi: dentro Oggi, non una scheda
-        this._cardProposte(schedeLio);
-        // 4) Poi: posta, soldi, da comprare, scadenze
-        const poi = h("section", { class: "sec", "aria-label": "Poi" }, h("div", { class: "eyebrow", text: "Poi" }));
-        const slot = { mail: h("div", { class: "list" }), soldi: h("div", { class: "list" }), spesa: h("div", { class: "list" }), scad: h("div", { class: "list" }), cons: h("div", { class: "list" }) };
-        for (const k of ["mail", "soldi", "spesa", "scad", "cons"]) poi.appendChild(slot[k]);
-        b.appendChild(poi);
-        this._ideeOggi(b);   // «Idee»: suggerimenti locali, un tocco li avvia
-        this.call("mail", { filtro: "vedere", limit: 100 }).then((r) => {
-          if (gen !== this._gen) return;
-          const el = ((r && r.mail) || []).filter((x) => x.semaforo !== "attesa" && !x.rimbalzo && !this._dopoAttivo("m:" + x.key));
-          if (!el.length) return;
-          slot.mail.appendChild(this._rigaVoce(el.length + (el.length === 1 ? " mail da rispondere" : " mail da rispondere"),
-            "La più urgente è di " + (el[0].mittente || "un mittente"), "", () => { this._postaElenco = false; this._go("posta"); }, null, ["mail", "#7CC4FF"]));
-        }, () => {});
+  /* Chat, subito sotto il saluto: avvisi di sistema, "Adesso" (pratica con Apri/Chiudi/Dopo) e "Lio ha N cose da farti guardare".
+     Ogni scheda compare solo se c'e' qualcosa da dire. `home` e' la risposta del comando che alimenta anche il saluto. */
+  _statoChat(box, home, vivo) {
+    const gen = this._gen;
+    const ok = () => gen === this._gen && (!vivo || vivo());
+    clear(box);
+    const t = (home && home.today) || {};
+    const st = (home && home.status) || null;
+    if (st && typeof st.lio_giro_ore === "number" && st.lio_giro_ore >= 3) {
+      box.appendChild(h("div", { class: "avviso", role: "status" },
+        h("div", { class: "m" }, h("b", { text: "Lio è fermo da " + Math.floor(st.lio_giro_ore) + " ore" }), h("span", { text: "Non sta controllando posta e scadenze. Riavvia AppDaemon dall'app Home Assistant." }))));
+    }
+    if (st && st.outlook_collegato === false) {
+      box.appendChild(h("div", { class: "avviso", role: "status" },
+        h("div", { class: "m" }, h("b", { text: "Outlook non collegato" }), h("span", { text: "Non leggo la posta. Controlla la notifica con il codice." })),
+        h("button", { class: "btn", onclick: () => this._impApri("collegamenti") }, "Sistema")));
+    }
+    const adesso = this._cardAdesso(t, true);
+    if (adesso) box.appendChild(adesso);
+    if (ok()) this._cardProposte(box, ok);
+  }
+
+  /* Feed, in cima: tutto cio' che prima stava in "Oggi" sotto "Poi" (mail da rispondere, da decidere, da comprare, scadenze, agenda). */
+  _daFareAdesso(box) {
+    const gen = this._gen;
+    const costruisci = (home) => {
+      if (gen !== this._gen) return;
+      const t = (home && home.today) || {};
+      const prima = this._praticheAdesso(t)[0];
+      this._adessoId = prima ? prima.id : null;   // la pratica gia' in «Adesso» (Chat) non si ripete
+      const sez = h("section", { class: "sec", "aria-label": "Da fare adesso" }, h("div", { class: "eyebrow", text: "Da fare adesso" }));
+      box.appendChild(sez);
+      const avvisi = h("div", { class: "dec" });
+      sez.appendChild(avvisi);
+      const lioBox = h("div", { class: "dec" });
+      const pLio = this._lioSchede(lioBox, "oggi", true);   // il titolo e' "Da fare adesso"
+      sez.appendChild(lioBox);   // «Cosa farei ora» (max 3, ordinate per urgenza)
+      const slot = { mail: h("div", { class: "list" }), soldi: h("div", { class: "list" }), spesa: h("div", { class: "list" }), scad: h("div", { class: "list" }), cons: h("div", { class: "list" }) };
+      for (const k of ["mail", "soldi", "spesa", "scad", "cons"]) sez.appendChild(slot[k]);
+      this.call("mail", { filtro: "vedere", limit: 100 }).then((r) => {
+        if (gen !== this._gen) return;
+        const el = ((r && r.mail) || []).filter((x) => x.semaforo !== "attesa" && !x.rimbalzo && !this._dopoAttivo("m:" + x.key));
+        if (!el.length) return;
+        slot.mail.appendChild(this._rigaVoce(el.length + (el.length === 1 ? " mail da rispondere" : " mail da rispondere"),
+          "La più urgente è di " + (el[0].mittente || "un mittente"), "", () => { this._postaElenco = false; this._go("posta"); }, null, ["mail", "#7CC4FF"]));
+      }, () => {});
         const altri = this._blocco("Altro da decidere", true);
         altri.el.hidden = true;
         let nAltri = 0;
@@ -1998,7 +1996,7 @@ class AssistentePanel extends HTMLElement {
               (sp.prime || []).slice(0, 2).map((x) => (x.desc || "Spesa") + " " + euro(x.importo)).join(" · ") || "Categorie già proposte", "", () => this._go("wallet"), null, ["wallet", "#FFC46B"]));
           }
         }, true);
-        b.appendChild(bloccoDec);
+        sez.appendChild(bloccoDec);
         this.call("inventario_manca").then((d) => {
           if (gen !== this._gen || !d || !(d.voci || []).length) return;
           slot.spesa.appendChild(this._rigaVoce("Da comprare · " + (d.totale || d.voci.length), "Ciò che manca in casa", "", () => this._foglio("Da comprare", (corpo) => {
@@ -2028,9 +2026,9 @@ class AssistentePanel extends HTMLElement {
         // 5) Agenda: riga sempre presente; sotto, se ci sono, gli impegni di oggi e di stasera (solo calendario principale)
         const rigaAg = this._rigaVoce("Agenda", "Impegni e scadenze", "", () => this._go("agenda"), null, ["agenda", "#FF9E9E"]);
         const rigaAss = this._rigaVoce("Assistente", "Ricerca, analisi e compiti", "", () => this._apriAssistente(), null, ["agenda", "#7E6AD8"]);
-        b.appendChild(h("section", { class: "sec" }, h("div", { class: "list" }, rigaAg, rigaAss)));
+        sez.appendChild(h("section", { class: "sec" }, h("div", { class: "list" }, rigaAg, rigaAss)));
         const agBox = h("div", { class: "dec" });
-        b.appendChild(agBox);
+        sez.appendChild(agBox);
         this._datiAgenda().then((d) => {
           if (this._gen !== gen) return;
           const k = giornoChiave(new Date());
@@ -2048,25 +2046,25 @@ class AssistentePanel extends HTMLElement {
           gruppo("Oggi", ev.filter((e) => !sera(e)));
           gruppo("Stasera", ev.filter(sera));
         }).catch(() => {});
-        b.appendChild(h("div", { class: "pratica-fondo" }));
-      }, "oggi");
+    };
+    this.call("home").then(costruisci, () => costruisci(null));
   }
 
   /* Lio propone: al massimo 3 schede con azioni da toccare. Le azioni che scrivono chiedono sempre conferma. */
   /* "Lio ha N cose da farti guardare": si vede solo se ci sono proposte aperte; ogni errore e' ignorato. */
-  _cardProposte(box) {
+  _cardProposte(box, ok) {
     const gen = this._gen;
     LETTURA.then((L) => (L ? L.elencoProposte((c, a) => this.call(c, a)) : null)).then((r) => {
       if (!r) return;
       const n = r.voci.length;
       if (this._nProposte !== n) { this._nProposte = n; this._drawTabs(); }
-      if (gen !== this._gen || !n) return;
+      if (gen !== this._gen || !n || (ok && !ok())) return;
       const l = h("div", { class: "list" }, this._rigaVoce("Lio ha " + n + (n === 1 ? " cosa" : " cose") + " da farti guardare", "Proposte da approvare o ignorare", "", () => this._apriCentro("proposte"), "centro-proposte", ["lampo", "var(--accent)"]));
-      box.insertBefore(h("section", { class: "sec" }, l), box.firstChild);
+      box.appendChild(h("section", { class: "sec" }, l));
     }, () => {});
   }
 
-  _lioSchede(box, tab) {
+  _lioSchede(box, tab, senzaTitolo) {
     const gen = this._gen;
     return this.call("lio_suggerimenti", { tab }).then((d) => {
       if (gen !== this._gen || !d || !(d.schede || []).length) return 0;
@@ -2080,7 +2078,7 @@ class AssistentePanel extends HTMLElement {
         return true;
       }).slice(0, 3);
       if (!schede.length) return 0;
-      const sez = h("section", { class: "sec" }, h("div", { class: "eyebrow", text: tab === "oggi" ? "Cosa farei ora" : "Lio ti propone" }));
+      const sez = h("section", { class: "sec" }, senzaTitolo ? null : h("div", { class: "eyebrow", text: tab === "oggi" ? "Cosa farei ora" : "Lio ti propone" }));
       for (const sc of schede) {
         const riga = h("div", { class: "adesso" }, h("div", { class: "eb", text: sc.tipo === "casa" ? "Casa" : sc.tipo === "prova" ? "Chiudo?" : sc.tipo === "ferma" ? "Ferma" : "Da fare" }),
           h("p", { class: "sintesi", text: sc.titolo }), sc.testo ? h("p", { class: "sub", text: sc.testo }) : null);
@@ -4247,7 +4245,7 @@ class AssistentePanel extends HTMLElement {
   _viewAgenda() {
     const box = h("div", { class: "page" });
     this._content.appendChild(box);
-    box.appendChild(h("button", { class: "back", "aria-label": "Torna a Oggi", onclick: () => this._go("oggi") }, icon("indietro", 22), "Oggi"));
+    box.appendChild(h("button", { class: "back", "aria-label": "Torna al Feed", onclick: () => this._go("feed") }, icon("indietro", 22), "Feed"));
     box.appendChild(this._head(null, "Agenda", false));
     const corpo = h("div");
     box.appendChild(corpo);
@@ -4351,6 +4349,7 @@ class AssistentePanel extends HTMLElement {
     // prima schermata: saluto di Lio come prima bolla + schede Idee/Obiettivi (nodi fissi, riusati a ogni ridisegno)
     const saluto = pagina ? h("div", { class: "b ai first last mu-saluto" }) : null;
     const hub = pagina ? h("div", { class: "ch-hub", role: "group", "aria-label": "Idee e obiettivi" }) : null;
+    const stato = pagina ? h("div", { class: "ch-stato", role: "group", "aria-label": "Da guardare adesso" }) : null;   // avvisi, Adesso, proposte (ex "Oggi")
     log.appendChild(bolle);
     const campo = h("textarea", { class: "field", rows: "1", placeholder: ctx ? "Chiedi qualcosa su questa mail" : "Scrivi a Lio", "aria-label": "Messaggio per Lio", enterkeyhint: "send", autocapitalize: "sentences" });
     if (precompila) campo.value = precompila;
@@ -4367,7 +4366,7 @@ class AssistentePanel extends HTMLElement {
     const disegna = () => {
       if (!vivo) return;
       clear(bolle);
-      if (pagina) { bolle.appendChild(saluto); bolle.appendChild(hub); }
+      if (pagina) { bolle.appendChild(saluto); bolle.appendChild(stato); bolle.appendChild(hub); }
       else if (!this._chat.length) bolle.appendChild(this._msg("Sono Lio. Chiedimi cosa hai in sospeso, chi ti ha scritto o di ricordarti qualcosa. Prima di scrivere o inviare chiedo sempre conferma."));
       const msgs = this._chat;
       msgs.forEach((m, i) => {
@@ -4712,14 +4711,12 @@ class AssistentePanel extends HTMLElement {
       this.call("home").then((r) => {
         if (!vivo) return;
         const t = (r && r.today) || {};
-        saluto.textContent = frase(this._persSaluto(salutoOra(), t.nome), t);
+        // stesso conteggio delle schede: le pratiche rimandate con "Dopo" non contano ne' qui ne' in «Adesso»
+        const attive = (l) => (Array.isArray(l) ? l : []).filter((c) => c && (c.id === undefined || c.id === null || !this._dopoAttivo("p:" + c.id)));
+        saluto.textContent = frase(this._persSaluto(salutoOra(), t.nome), Object.assign({}, t, { scadenze: attive(t.scadenze), urgenti: attive(t.urgenti) }));
+        if (!this._soloTab) this._statoChat(stato, r, () => vivo);
       }, () => {});
       this._museCarica().then((M) => { if (M && vivo && M.montaHubChat) { try { M.montaHubChat(this, h, hub); } catch (e) { hub.hidden = true; } } else if (vivo) hub.hidden = true; });
-      if (!this._soloTab) LETTURA.then((L) => (L ? L.elencoProposte((c, a) => this.call(c, a)) : null)).then((r) => {
-        if (!r || !vivo) return;
-        const n = r.voci.length;
-        if (this._nProposte !== n) { this._nProposte = n; this._drawTabs(); }
-      }).catch(() => {});
     }
     // stato del lavoro, carte da scegliere, Invia/Ferma, chiamata a voce, acquisti: modulo a parte, se manca la chat resta com'e'
     if (EXTRA && EXTRA.caricaVoce && !this._VOCE) EXTRA.caricaVoce().then((V) => { if (V) this._VOCE = V; }, () => {});
@@ -4775,6 +4772,7 @@ class AssistentePanel extends HTMLElement {
   /* Apre una sezione del menu: le schermate della barra e Oggi/Posta/Soldi/Casa con _go, le Integrazioni dalle impostazioni. */
   _vaiSezione(id) {
     this._showSettings = false; this._showRegistro = false; this._detailId = null;
+    if (id === "oggi") id = "chat";   // vecchio id della schermata Oggi
     if (TAB_APRIBILI.includes(id)) { if (id === "posta") this._postaElenco = false; this._go(id); return; }
     if (id === "integrazioni") { this._impApri("integrazioni"); return; }
   }

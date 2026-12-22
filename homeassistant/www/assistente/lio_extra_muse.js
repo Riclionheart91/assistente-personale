@@ -55,7 +55,7 @@ export const CSS = `
 .sheet.chatsheet.chatpage.muse .ct-ragiona{border-top:none;background:transparent;min-height:40px;padding:0 var(--sp-5,20px);font-size:calc(13px * var(--ts,1));color:var(--sub)}
 .sheet.chatsheet.chatpage.muse .ct-ragiona .ss{display:none}
 :host([data-kb]) .tabbar,:host([data-kb]) .sheet.chatsheet.chatpage .ct-ragiona{display:none}
-:host([data-kb]) .sheet.chatsheet.chatpage .ch-hub{display:none}
+:host([data-kb]) .sheet.chatsheet.chatpage .ch-hub,:host([data-kb]) .sheet.chatsheet.chatpage .ch-stato{display:none}
 :host([data-kb]) .sheet.chatsheet.chatpage.muse .ch-h{grid-template-areas:"gear av menu" "tools stato fine";row-gap:0}
 :host([data-kb]) .sheet.chatsheet.chatpage.muse .ch-h>h2{display:none}
 :host([data-kb]) .sheet.chatsheet.chatpage.muse .ch-h>.mu-av{width:44px;height:44px}
@@ -67,6 +67,18 @@ export const CSS = `
 .ch-scr.vuoto{font-weight:500;color:var(--sub)}
 .ch-sc{min-height:0}
 .ch-hub{align-items:start}
+/* stato nella chat (ex Oggi): avvisi, Adesso, proposte; compatte, nascoste se vuote */
+.ch-stato{display:flex;flex-direction:column;gap:var(--sp-2,8px);margin:var(--sp-2,8px) 0 0}
+.ch-stato:empty{display:none}
+.ch-stato .adesso{padding:var(--sp-3,12px) var(--sp-4,16px);gap:4px}
+.ch-stato .adesso .sintesi{margin:0;font-size:calc(16px * var(--ts,1));line-height:22px}
+.ch-stato .adesso .btn-row{gap:var(--sp-2,8px);flex-wrap:wrap}
+.ch-stato .adesso .btn{min-height:44px;padding:0 var(--sp-4,16px)}
+.ch-stato .adesso .eb{line-height:16px}
+.ch-stato .avviso{padding:var(--sp-2,8px) var(--sp-3,12px)}
+.ch-stato .list .row{min-height:56px}
+.ch-stato .avviso .btn{min-height:44px}
+.ch-stato .sec,.ch-stato .list{margin:0}
 .sheet.chatsheet.chatpage.muse .chat .log{padding-bottom:var(--sp-3,12px);-webkit-mask-image:linear-gradient(to bottom,#000 calc(100% - 20px),transparent);mask-image:linear-gradient(to bottom,#000 calc(100% - 20px),transparent)}
 .tabbar .tab-badge{top:0;left:calc(50% + 12px)}
 .ch-bar{align-self:stretch;height:6px;border-radius:3px;background:var(--chip);overflow:hidden;margin-top:auto}
@@ -149,14 +161,16 @@ export const SEZIONI = [
   { id: "idee", nome: "Idee", ico: "idee", barra: true },
   { id: "obiettivi", nome: "Obiettivi", ico: "obiettivi", barra: true },
   { id: "libreria", nome: "Libreria", ico: "libreria", barra: true },
-  { id: "oggi", nome: "Oggi", ico: "oggi" },
   { id: "posta", nome: "Posta", ico: "posta" },
   { id: "wallet", nome: "Soldi", ico: "portafoglio" },
   { id: "casa", nome: "Casa", ico: "casa" },
   { id: "integrazioni", nome: "Integrazioni", ico: "integrazioni" },
 ];
 /* Schermate che il pannello sa aprire con _go(): barra + schermate raggiungibili da menu, notifiche e collegamenti. */
-export const TAB_VALIDI = ["chat", "feed", "idee", "obiettivi", "libreria", "oggi", "posta", "agenda", "wallet", "casa"];
+export const TAB_VALIDI = ["chat", "feed", "idee", "obiettivi", "libreria", "posta", "agenda", "wallet", "casa"];
+/* "Oggi" non e' piu' una schermata: stato, Adesso e proposte stanno nella Chat, "Da fare adesso" nel Feed. I vecchi collegamenti aprono la Chat. */
+export const ALIAS_TAB = { oggi: "chat" };
+export const tabDa = (id) => (Object.prototype.hasOwnProperty.call(ALIAS_TAB, id) ? ALIAS_TAB[id] : id);
 export const MAX_BARRA = 5;
 export const CHIAVE_MENU = "lio_menu_sezioni";
 const SEMPRE = ["chat"];   // la chat non si nasconde: il menu non resta mai vuoto

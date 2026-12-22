@@ -23,7 +23,7 @@ export function azioneIdea(idea) {
   const a = i.args && typeof i.args === "object" ? i.args : {};
   if (i.modo === "chat") return { tipo: "chat", precompila: String(a.precompila || "") };
   if (MODI_ASSISTENTE[i.modo]) return { tipo: "assistente", comando: MODI_ASSISTENTE[i.modo], args: a };
-  if (i.modo === "apri") return { tipo: "apri", vista: String(a.vista || "oggi") };
+  if (i.modo === "apri") return { tipo: "apri", vista: String(a.vista || "chat") };
   return null;
 }
 export const ariaIdea = (i) => ((i && i.titolo) || "Idea") + ". " + ((i && i.motivo) || "");

@@ -13,6 +13,7 @@ class Node_ {
   addEventListener(t, f) { (this.listeners[t] = this.listeners[t] || []).push(f); }
   click() { (this.listeners.click || []).forEach((f) => f({ target: this, currentTarget: this })); }
   focus() {}
+  querySelector() { return null; }
   get classList() { const s = this; return { toggle(c, on) { const l = (s.className || "").split(" ").filter(Boolean).filter((x) => x !== c); if (on) l.push(c); s.className = l.join(" "); } }; }
   set textContent(v) { this.children = []; this._text = String(v); }
   get textContent() { return this._text + this.children.map((c) => c.textContent).join(""); }
@@ -48,7 +49,7 @@ function nuovo({ rispondi = true, timeout } = {}) {
       return { response: {} };
     },
   };
-  const el = new El(); el._tab = "oggi"; el.hass = hass;   // la prima schermata e' la chat: questi test partono da Oggi
+  const el = new El(); el._tab = "chat"; el.hass = hass;   // la prima schermata e' la chat (con Adesso, proposte e avvisi, ex Oggi)
   return { el, sent, hass };
 }
 const card = { id: 1, titolo: "Bolletta", mittente: "Ente", ricevuta: "2026-11-10", scadenza: "2026-12-07", priorita: "alta" };
@@ -93,7 +94,7 @@ function risp(cmd, args) {
 {
   const { el, sent } = nuovo();
   await tick(30);
-  assert.equal(sent[0].cmd, "home");
+  assert.ok(sent.some((s) => s.cmd === "home"), "la chat chiede home (saluto e Adesso)");
   assert.ok(el.shadowRoot.textContent.includes("Bolletta"), "mostra la pratica");
 }
 
@@ -114,8 +115,7 @@ function risp(cmd, args) {
 {
   const { el, sent } = nuovo();
   await tick(30);
-  const riga = all(el.shadowRoot, (n) => n.tag === "button" && n.attrs["aria-label"] && n.attrs["aria-label"].startsWith("Apri la pratica"))[0];
-  riga.click(); await tick(30);
+  el._apriDettaglio(1); await tick(30);   // la riga della pratica non e' piu' in "Oggi": si apre il dettaglio direttamente
   assert.ok(sent.some((s) => s.cmd === "pratica"));
   byText(el.shadowRoot, "Sposta nel cestino")[0].click(); await tick(10);
   assert.ok(!sent.some((s) => s.cmd === "cestina"), "nessun cestina prima della conferma");

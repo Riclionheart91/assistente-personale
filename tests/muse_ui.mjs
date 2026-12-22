@@ -5,10 +5,10 @@ import { pathToFileURL } from "node:url";
 const M = await import(pathToFileURL(path.resolve("homeassistant/www/assistente/lio_extra_muse.js")).href);
 
 // ordine e visibilita': dati sporchi non rompono nulla, la chat non si nasconde
-const TUTTE = ["chat", "feed", "idee", "obiettivi", "libreria", "oggi", "posta", "wallet", "casa", "integrazioni"];
+const TUTTE = ["chat", "feed", "idee", "obiettivi", "libreria", "posta", "wallet", "casa", "integrazioni"];
 assert.deepEqual(M.sezioniOrdinate(null).map((s) => s.id), TUTTE);
 let e = M.sezioniOrdinate({ ordine: ["idee", "x", "idee", "chat"], nascoste: ["chat", "feed", "zzz"] });
-assert.deepEqual(e.map((s) => s.id), ["idee", "chat", "feed", "obiettivi", "libreria", "oggi", "posta", "wallet", "casa", "integrazioni"]);
+assert.deepEqual(e.map((s) => s.id), ["idee", "chat", "feed", "obiettivi", "libreria", "posta", "wallet", "casa", "integrazioni"]);
 assert.equal(e.find((s) => s.id === "chat").nascosta, false);
 assert.equal(e.find((s) => s.id === "feed").nascosta, true);
 assert.deepEqual(M.sposta(e, "chat", -1).map((s) => s.id).slice(0, 2), ["chat", "idee"]);
@@ -16,12 +16,12 @@ assert.deepEqual(M.sposta(e, "idee", -1).map((s) => s.id), e.map((s) => s.id)); 
 
 // localStorage rotto: nessuna eccezione
 const rotto = { getItem() { throw new Error("no"); }, setItem() { throw new Error("no"); } };
-assert.equal(M.leggiMenu(rotto).length, 10);
+assert.equal(M.leggiMenu(rotto).length, 9);
 assert.equal(M.salvaMenu(e, rotto), false);
 const mem = {}; const ok = { getItem: (k) => mem[k] || null, setItem: (k, v) => { mem[k] = v; } };
 assert.equal(M.salvaMenu(e, ok), true);
 assert.deepEqual(M.leggiMenu(ok).map((s) => s.id), e.map((s) => s.id));
-assert.equal(M.leggiMenu({ getItem: () => "{rotto", setItem() {} }).length, 10);
+assert.equal(M.leggiMenu({ getItem: () => "{rotto", setItem() {} }).length, 9);
 
 // stati
 assert.equal(M.statoNorm("ok"), "collegato");
@@ -54,3 +54,10 @@ assert.ok(M.ariaTessera(v[0]).includes("Collegato"));
 // ogni sezione ha un'icona nostra
 for (const s of M.SEZIONI) assert.ok(M.ICONE[s.ico], s.id);
 console.log("muse_ui ok");
+
+// "Oggi" non e' piu' una sezione: un vecchio ordine salvato con "oggi" non la fa ricomparire, e il vecchio id porta alla Chat
+assert.ok(!M.sezioniOrdinate({ ordine: ["oggi", "chat"], nascoste: ["oggi"] }).some((s) => s.id === "oggi"));
+assert.ok(!M.vociBarra(M.sezioniOrdinate({ ordine: ["oggi", "posta"] })).some((v) => v[0] === "oggi"));
+assert.equal(M.tabDa("oggi"), "chat");
+assert.equal(M.tabDa("feed"), "feed");
+console.log("muse_ui ok (oggi)");
