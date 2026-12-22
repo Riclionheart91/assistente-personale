@@ -1,0 +1,19 @@
+<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Avatar di Lio — demo</title>
+<style>:root{--accent:#0F6E64;--on-accent:#fff;color-scheme:light dark}@media(prefers-color-scheme:dark){:root{--accent:#4FB8A8;--on-accent:#06201C;background:#0E0F0F;color:#F2F4F3}}
+body{font:16px system-ui;margin:20px;max-width:640px}#box{display:flex;justify-content:center;margin:16px 0}button{min-height:40px;margin:3px;padding:0 12px;border-radius:12px;border:1px solid #888;background:transparent;color:inherit}</style>
+<h1>Avatar di Lio</h1><div id="box"></div><div id="b"></div><div id="m"></div>
+<p><label>Ampiezza <input id="a" type="range" min="0" max="1" step="0.01" value="0.5"></label> <button id="e">Emoji ✨</button> <button id="x">Distruggi/rimonta</button></p>
+<p>Servire dalla radice del repo: <code>python3 -m http.server</code> e aprire <code>/tests/avatar_demo.html</code>.</p>
+<script type="module">
+await import("../homeassistant/www/assistente/lio_extra_avatar.js");
+let av, emo = false;
+const box = document.getElementById("box");
+const monta = (modo) => { if (av) av.destroy(); av = window.LioAvatar.mount(box, { dimensione: modo === "schermo-intero" ? 280 : 120, modo }); };
+monta("accanto");
+for (const s of window.LioAvatar.STATI) { const b = document.createElement("button"); b.textContent = s; b.onclick = () => av.setStato(s); document.getElementById("b").append(b); }
+for (const m of window.LioAvatar.MODI) { const b = document.createElement("button"); b.textContent = m; b.onclick = () => monta(m); document.getElementById("m").append(b); }
+document.getElementById("a").oninput = (e) => av.setAmpiezza(+e.target.value);
+document.getElementById("e").onclick = () => av.setEmoji((emo = !emo) ? "✨" : "");
+document.getElementById("x").onclick = () => { av.destroy(); monta("accanto"); };
+</script>
