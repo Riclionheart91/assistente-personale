@@ -3,6 +3,7 @@
    Se questo modulo manca o fallisce, la chat funziona lo stesso. */
 
 const OSV = await import("./lio_extra_osservatori.js" + (new URL(import.meta.url).search || "")).catch(() => null);
+const SPE = await import("./lio_extra_spesa.js" + (new URL(import.meta.url).search || "")).catch(() => null);
 
 export const CSS = `
 .ch-pill{display:flex;align-items:center;gap:8px;align-self:center;max-width:calc(100% - 28px);margin:6px 14px 2px;padding:6px 8px 6px 12px;border-radius:20px;background:var(--card);border:1px solid var(--accent);color:var(--text);box-shadow:0 4px 14px rgba(0,0,0,.28);font-size:calc(13px * var(--ts,1));font-weight:600}
@@ -22,7 +23,7 @@ export const CSS = `
 .pillfield .send.stop svg{display:none}
 .sheet.chatsheet .bubbles .chips .pill{display:inline-flex;align-items:center;gap:8px}
 .sheet.chatsheet .bubbles .chips .pill::before{content:"";width:16px;height:16px;border-radius:50%;border:2px solid var(--tabsep);flex:none}
-`;
+`+(SPE ? SPE.CSS : "");
 
 export const ICONE = { ricerca: "🔎", analisi: "📊", compito: "🧩", acquisto: "🛒" };
 export const ETICHETTE = { ricerca: "Sto cercando", analisi: "Sto analizzando", compito: "Sto lavorando al compito", acquisto: "Confronto i prezzi" };
@@ -89,7 +90,7 @@ export function installa(p, h, o) {
   const dire = (t) => { try { if (p._toast) p._toast(t); } catch (e) { /* ok */ } };
   const chat = o.foglio.querySelector(".chat");
   if (!chat) return { ferma() {} };
-  let vivo = true, attivo = null, orig = null, proposto = "", tPausa = null;
+  let vivo = true, attivo = null, orig = null, proposto = "", tPausa = null, spesaInCorso = false;
 
   /* pillola di stato */
   const testo = h("span", { class: "t" });
@@ -141,6 +142,8 @@ export function installa(p, h, o) {
       const frase = String(o.campo.value || "").trim();
       const prodotto = rilevaAcquisto(o.campo.value);
       while (slot.firstChild) slot.removeChild(slot.firstChild);
+      if (SPE && SPE.rilevaSpesa(frase)) { schedaSpesa(); return; }
+      if (SPE && spesaInCorso && SPE.rilevaCorrezione(frase)) { schedaCorrezione(frase); return; }
       if (!prodotto && OSV) { OSV.proponiOsserva(p, h, slot, o.campo.value, dire); return; }   // «avvisami quando...»: anteprima e conferma
       if (rilevaObiettivo(frase)) { schedaObiettivo(frase); return; }
       if (!prodotto || prodotto === proposto) return;
@@ -161,6 +164,40 @@ export function installa(p, h, o) {
       });
       slot.appendChild(c);
     }, 450);
+  }
+
+  /* carta «Spesa da inventario»: parte solo se la tocchi; poi lista a spunte, opzioni e carrello (Lio non paga mai) */
+  function schedaSpesa() {
+    const c = h("button", { class: "ch-card", "aria-pressed": "false", "aria-label": "Spesa assistita da inventario" },
+      h("span", { class: "ck", "aria-hidden": "true", text: "✓" }),
+      h("span", { class: "m" }, h("span", { class: "tt", text: "🛒 Spesa da Esselunga" }), h("span", { class: "ss", text: "Parto dall'inventario. Il pagamento lo fai tu." })));
+    c.addEventListener("click", () => {
+      if (c.getAttribute("aria-pressed") === "true") return;
+      c.setAttribute("aria-pressed", "true");
+      while (slot.firstChild) slot.removeChild(slot.firstChild);
+      SPE.montaSpesa(p, h, slot, { dire });
+    });
+    slot.appendChild(c);
+  }
+
+  /* carta «Applico: togli X»: la correzione parte solo se la tocchi */
+  function schedaCorrezione(frase) {
+    const c = h("button", { class: "ch-card", "aria-pressed": "false", "aria-label": "Applica alla spesa: " + frase },
+      h("span", { class: "ck", "aria-hidden": "true", text: "✓" }),
+      h("span", { class: "m" }, h("span", { class: "tt", text: "🛒 Applico alla spesa" }), h("span", { class: "ss", text: frase.slice(0, 80) })));
+    c.addEventListener("click", async () => {
+      if (c.getAttribute("aria-pressed") === "true") return;
+      c.setAttribute("aria-pressed", "true");
+      try {
+        const r = await p.call("acquisti_spesa_frase", { frase });
+        dire((r && r.messaggio) || (r && r.spesa && r.spesa.carrello ? r.spesa.carrello.testo : "Fatto."));
+        o.campo.value = "";
+        await giro();
+        while (slot.firstChild) slot.removeChild(slot.firstChild);
+        if (r && r.spesa) SPE.montaSpesa(p, h, slot, { dire });
+      } catch (e) { c.setAttribute("aria-pressed", "false"); dire((e && e.message) || "Non riesco ad applicarlo."); }
+    });
+    slot.appendChild(c);
   }
 
   /* carta «Segui questo obiettivo»: anteprima fatta da Lio, creazione solo dopo la tua conferma */
@@ -191,7 +228,13 @@ export function installa(p, h, o) {
     let l = [];
     try { l = ((await p.call("agente_lavori")) || {}).lavori || []; } catch (e) { l = []; }
     attivo = lavoroAttivo(l);
-    if (attivo) { testo.textContent = testoPill(attivo); pill.removeAttribute("hidden"); } else { pill.setAttribute("hidden", ""); testo.textContent = ""; }
+    let spesa = "";
+    if (!attivo && SPE) { try { spesa = SPE.testoPillSpesa(await p.call("acquisti_spesa_stato")); } catch (e) { spesa = ""; } }
+    spesaInCorso = !!spesa;
+    ferma.hidden = !!spesa;
+    if (attivo) { testo.textContent = testoPill(attivo); pill.removeAttribute("hidden"); }
+    else if (spesa) { testo.textContent = spesa; pill.removeAttribute("hidden"); }
+    else { pill.setAttribute("hidden", ""); testo.textContent = ""; }
     aggiornaInvio();
   }
   giro();
