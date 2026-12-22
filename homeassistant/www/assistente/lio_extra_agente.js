@@ -361,6 +361,7 @@ export function montaImpostazioni(p, h, box) {
   radice.appendChild(h("div", { class: "eyebrow", text: "Cosa è uscito" }));
   radice.appendChild(uscite);
   box.appendChild(radice);
+  import("./lio_extra_controllore.js" + (new URL(import.meta.url).search || "")).then((M) => M.montaControllore(p, h, box, { dire })).catch(() => { /* senza il controllore il resto funziona */ });
   let st = null;
 
   const interruttore = (nome, acceso, onCambia) => {

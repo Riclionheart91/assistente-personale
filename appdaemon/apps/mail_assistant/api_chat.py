@@ -1187,12 +1187,20 @@ class ChatMixin:
         return "%s Questa regola %s. Resta una proposta: non sposta, non archivia, non invia e non cancella niente da sola. Rispondi sì per salvarla." % (
             d["descrizione"], quante)
 
+    _CTL_CHAT = {"memoria": "appunti_aggiungi", "osserva": "osservatore_aggiungi", "promemoria": "promemoria_crea", "chiudi": "chiudi", "regola": "regola_salva",
+                 "categorie": "wallet_categorie_applica", "invia_nuova": "invia_nuova_mail", "invia": "bozza_invia", "casa": "casa_comando", "luogo": "promemoria_luogo_crea"}
+
     def _chat_conferma(self, invio=False):
         p = self._pending()
         if not p:
             return "Non c'è niente da confermare."
-        self.db.kv_set("chat_pending", "")
         tipo = p.get("tipo", "evento")
+        blocco = self._ctl_gate_diretto(self._CTL_CHAT.get(tipo, "evento_crea"), {k: v for k, v in p.items() if k != "tipo"},
+                                        "L'utente ha confermato in chat l'azione proposta (%s)." % tipo)
+        if blocco:      # controllore indipendente: blocca solo se l'azione non regge; la conferma dell'utente e' gia' arrivata
+            self.db.kv_set("chat_pending", "")
+            return blocco["error"]
+        self.db.kv_set("chat_pending", "")
         if tipo == "casa":
             return self._casa_conferma(p)
         if tipo == "casa_scelta":
