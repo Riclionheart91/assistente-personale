@@ -1901,6 +1901,44 @@ class AssistentePanel extends HTMLElement {
     return sec;
   }
 
+  /* Ricollega Outlook senza Home Assistant: mostra il codice e il link di Microsoft; l'accesso lo confermi tu sul loro sito. */
+  _ricollegaOutlook() {
+    this._foglio("Ricollega Outlook", (corpo, chiudi) => {
+      const box = h("div", { class: "dec" });
+      corpo.appendChild(box);
+      const dire = (t) => { clear(box); box.appendChild(h("p", { class: "sub", role: "status", text: t })); };
+      let timer = null;
+      const ferma = () => { if (timer) { clearInterval(timer); timer = null; } };
+      const mostra = (d) => {
+        clear(box);
+        box.appendChild(h("p", { class: "sub", text: "1. Apri la pagina di Microsoft. 2. Inserisci questo codice. 3. Accedi e conferma. Password e permessi li gestisci tu, lì." }));
+        box.appendChild(h("div", { class: "sintesi", role: "status", "aria-label": "Codice " + d.codice.split("").join(" "), style: "font-size:32px;font-weight:700;letter-spacing:.18em;text-align:center;margin:12px 0", text: d.codice }));
+        const cp = h("button", { class: "btn plain", type: "button" }, "Copia il codice");
+        cp.addEventListener("click", () => { try { navigator.clipboard.writeText(d.codice); this._toast("Codice copiato."); } catch (e) { /* si legge a vista */ } });
+        const ap = h("a", { class: "btn primary", href: d.url, target: "_blank", rel: "noopener", style: "text-align:center;text-decoration:none;display:flex;align-items:center;justify-content:center" }, "Apri Microsoft");
+        box.appendChild(h("div", { class: "btn-row" }, ap, cp));
+        box.appendChild(h("p", { class: "sub", text: "Il codice vale qualche minuto. Quando hai finito torno qui da solo." }));
+      };
+      const controlla = async () => {
+        if (!corpo.isConnected) { ferma(); return; }
+        try {
+          const r = await this.call("outlook_ricollega_stato");
+          if (r && r.stato === "collegato") { ferma(); dire("Outlook è collegato. Grazie!"); this._toast("Outlook collegato."); setTimeout(() => { try { chiudi(); this._go(this._tab); } catch (e) { /* gia' chiuso */ } }, 1200); }
+          else if (r && r.stato === "scaduto") { ferma(); dire("Il codice è scaduto."); box.appendChild(h("button", { class: "btn primary", onclick: avvia }, "Nuovo codice")); }
+        } catch (e) { /* si riprova al prossimo giro */ }
+      };
+      const avvia = async () => {
+        ferma(); dire("Preparo il codice…");
+        try {
+          const d = await this.call("outlook_ricollega_avvia", { conferma: true });
+          if (!d || !d.codice) { dire("Non ho ricevuto il codice. Riprova."); return; }
+          mostra(d); timer = setInterval(controlla, 3000);
+        } catch (e) { dire((e && e.message) || "Non riesco ad avviare il collegamento adesso."); }
+      };
+      avvia();
+    });
+  }
+
   _viewCasa() {
     const box = h("div", { class: "page" });
     this._content.appendChild(box);
@@ -1954,7 +1992,7 @@ class AssistentePanel extends HTMLElement {
     if (st && st.outlook_collegato === false) {
       aggiungi(h("div", { class: "avviso", role: "status" },
         h("div", { class: "m" }, h("b", { text: "Outlook non collegato" }), h("span", { text: "Non leggo la posta. Controlla la notifica con il codice." })),
-        h("button", { class: "btn", onclick: () => this._impApri("collegamenti") }, "Sistema")));
+        h("button", { class: "btn", onclick: () => this._ricollegaOutlook() }, "Sistema")));
     }
     const adesso = this._cardAdesso(t, true);
     if (adesso) aggiungi(adesso);
@@ -5735,8 +5773,9 @@ class AssistentePanel extends HTMLElement {
       const coll = h("div", { class: "list" });
       if (!elenco.length) coll.appendChild(this._msg("Stato dei collegamenti non disponibile."));
       for (const x of elenco) {
+        const ric = /^outlook$/i.test(String(x.nome)) && !okServ(x) ? h("button", { class: "btn", type: "button", onclick: () => this._ricollegaOutlook() }, "Ricollega") : null;
         coll.appendChild(h("div", { class: "sw-row" }, h("div", { class: "m" }, h("div", { class: "tt", text: x.nome })),
-          h("span", { class: "badge " + (okServ(x) ? "ok" : "warn"), text: String(x.stato) })));
+          ric, h("span", { class: "badge " + (okServ(x) ? "ok" : "warn"), text: String(x.stato) })));
       }
       b.appendChild(h("section", { class: "sec" }, coll,
         h("div", { class: "imp-foot", text: "Password e chiavi dei servizi di Lio non si inseriscono qui: restano nel file dei segreti di Home Assistant." })));

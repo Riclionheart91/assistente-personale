@@ -1,5 +1,10 @@
 # Cambiamenti
 
+## 1.5.0
+- Ricollega Outlook da Lio, senza Home Assistant: in Impostazioni > Collegamenti (o dal pulsante "Sistema" nella Chat) vedi il codice e il link di Microsoft, accedi tu e Lio si accorge da solo che è collegato.
+- Richiami: Lio tiene d'occhio bollette, pratiche, prezzi, consegne e pagine e ti avvisa quando cambia qualcosa (solo lettura, le proposte le confermi tu).
+- Servizi API: archivio cifrato per chiavi API (mai password o carte) e connettori in sola lettura, permesso "Connettori API" su Nessuno di default.
+
 ## 1.4.0
 - Nuova schermata Chat: avatar grande con stato ("Pronto · N cose da guardare"), avviso Outlook in una barra sottile, una sola card «Adesso» con Apri/Dopo, chip uguali (In sospeso, Spese, Bollette, Idee). Anche la spesa ha il nuovo aspetto: avatar con anello che gira, passo N di 5, barra, scelta A/B/C.
 - Controllore di sicurezza: un secondo modello rivede ogni azione prima della conferma e può solo irrigidire (consenti/chiedi/blocca). Interruttore e registro in Impostazioni > Assistente.

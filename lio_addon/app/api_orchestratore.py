@@ -11,7 +11,7 @@ from datetime import datetime
 from moduli import Comando, Modulo, Registro, LETTURA, SCRITTURA
 from orchestratore import Orchestratore
 
-DOMINI_SICURI = ('soldi', 'posta', 'pratiche', 'inventario', 'agenda', 'casa')
+DOMINI_SICURI = ('soldi', 'posta', 'pratiche', 'inventario', 'agenda', 'casa', 'connettori')
 # Comandi che l'orchestratore NON vede mai (nemmeno come proposta): corpi di mail, allegati, documenti interi, segreti.
 ESCLUSI = ('mail_dettaglio', 'documento_*', 'documenti_*', '*allegato*', '*allegati*', 'cartelle_*', 'mega_*', 'archivio_smb*', 'automazioni_param_imposta', 'automazioni_applica', 'automazioni_annulla', 'cloud_*', 'notifica_ingresso', 'cloud_collega*', 'cloud_rclone*', 'cloud_scollega*', 'cloud_spazio*', 'cloud_sfoglia*', 'cloud_cartella*', 'cloud_rinomina*', 'cloud_sposta*', 'cloud_cestina*', 'cloud_ripristina*', 'cloud_carica*', 'casa_nuovi*', 'voce_*', 'salute_*', 'impostazioni*', '*token*', '*segret*', '*password*')
 TETTO_MESE, TETTO_GIORNO = 300, 40

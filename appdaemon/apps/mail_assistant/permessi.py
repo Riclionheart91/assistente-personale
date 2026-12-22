@@ -30,6 +30,7 @@ _PREFISSI = (
     ('mcp', 'mcp'),
     ('acquist', 'acquisti'), ('pagine_', 'condivisione'),
     ('osservatori_', None),         # richiami: ogni fonte controlla il suo collegamento da se' (api_richiami._ric_permesso)
+    ('outlook_ricollega', None),    # collega l'account: lo conferma l'utente su microsoft.com, non e' un permesso di Lio
     ('osserva', 'esterne'),
     ('archivio_smb', 'archivio'), ('cloud_', 'cloud'), ('mega_', 'cloud'), ('documento_carica_mega', 'cloud'), ('backup_ora', 'cloud'),
     ('casa_', 'casa'), ('lio_casa', 'casa'), ('casa', 'casa'),
