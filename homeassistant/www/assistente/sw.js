@@ -76,7 +76,7 @@ self.addEventListener('fetch', (event) => {
 /* ---- Notifiche push ----
  * Payload dal motore (push.py): { titolo, testo, tag, vai, url, cat }. iOS toglie il permesso se un push NON mostra
  * una notifica: showNotification va sempre chiamata, anche con un payload illeggibile. */
-const SCHERMATE = ['oggi', 'posta', 'agenda', 'wallet', 'casa', 'centro', 'impostazioni'];
+const SCHERMATE = ['oggi', 'chat', 'feed', 'posta', 'agenda', 'wallet', 'casa', 'centro', 'impostazioni'];
 function leggiPayload(ev) {
   let d = {};
   try { d = ev && ev.json ? ev.json() : {}; } catch (e) {
@@ -87,7 +87,7 @@ function leggiPayload(ev) {
 /* Titolo, opzioni e schermata da aprire. Pura: la provano i test. */
 function costruisciNotifica(d) {
   d = d && typeof d === 'object' ? d : {};
-  const vai = SCHERMATE.includes(d.vai) ? d.vai : 'oggi';
+  const vai = SCHERMATE.includes(d.vai) ? d.vai : 'chat';
   return {
     titolo: String(d.titolo || 'Lio').slice(0, 80),
     opzioni: {
@@ -103,7 +103,7 @@ function costruisciNotifica(d) {
 }
 /* Indirizzo da aprire al tocco: quello mandato dal motore se e' della stessa origine del service worker, altrimenti la cartella dell'app. */
 function destinazione(data, scope, origine) {
-  const vai = data && SCHERMATE.includes(data.vai) ? data.vai : 'oggi';
+  const vai = data && SCHERMATE.includes(data.vai) ? data.vai : 'chat';
   try {
     const u = new URL((data && data.url) || scope, scope);
     if (u.origin === origine) { u.search = '?vai=' + vai; u.hash = ''; return u.href; }
@@ -121,7 +121,7 @@ self.addEventListener('push', (event) => {
 self.addEventListener('notificationclick', (event) => {
   event.notification.close();
   const data = event.notification.data || {};
-  const vai = SCHERMATE.includes(data.vai) ? data.vai : 'oggi';
+  const vai = SCHERMATE.includes(data.vai) ? data.vai : 'chat';
   event.waitUntil((async () => {
     const schede = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
     for (const c of schede) {

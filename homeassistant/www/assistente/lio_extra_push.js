@@ -356,11 +356,12 @@ export async function montaPush(contenitore, call, W = globalThis) {
 }
 
 /* ---- tocco su una notifica: apre la schermata giusta ---- */
-const VAI_TAB = ["oggi", "posta", "agenda", "wallet", "casa", "chat", "feed", "idee", "obiettivi", "libreria"];   // anche se non sono (piu') in barra, _go le apre
+const VAI_TAB = ["posta", "agenda", "wallet", "casa", "chat", "feed", "idee", "obiettivi", "libreria"];   // anche se non sono (piu') in barra, _go le apre
 export function vaiA(p, vai) {
   if (!p || typeof p._go !== "function") return false;
   if (vai === "centro" && p._apriCentro) { p._showSettings = false; p._detailId = null; p._apriCentro("proposte"); return true; }
   if (vai === "impostazioni" && p._impApri) { p._impApri("notifiche"); return true; }
+  if (vai === "oggi") vai = "chat";   // la schermata Oggi non c'e' piu': stato e proposte stanno nella Chat
   if (VAI_TAB.includes(vai)) {
     p._showSettings = false; p._detailId = null;
     if (vai === "posta") p._postaElenco = false;
