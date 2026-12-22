@@ -4471,6 +4471,7 @@ class AssistentePanel extends HTMLElement {
             const q = await CENTRO.chiediRagionando((c, a) => this.call(c, a), t, lista);
             risposta = q.testo; if (this._tid === tid) { tocco = null; scelte = []; }
             lista.push({ da: "ai", testo: risposta, nota: q.nota, proposte: q.proposte, errore: q.errore });
+            if (!q.errore) vb.emit({ t: "lio", testo: risposta, tocco: null, scelte: [] });
           } else {
             const args = ctx ? { text: t, mail_key: ctx.key } : { text: t, thread: tid };
             if (davoce) args.voce = true;
@@ -4485,7 +4486,7 @@ class AssistentePanel extends HTMLElement {
         }
         this._pendT[tid] = Math.max(0, (this._pendT[tid] || 1) - 1);
         if (this._tid === tid) disegna();
-        if (risposta && this._tid === tid && (davoce || leggi() || conv.attiva)) await parla(risposta);
+        if (risposta && this._tid === tid && !this._chiamata && (davoce || leggi() || conv.attiva)) await parla(risposta);   // in chiamata legge lei (lio_extra_chiamata.js)
       });
       this._catena[tid] = lavoro.catch(() => {});
       await lavoro;
@@ -4738,7 +4739,7 @@ class AssistentePanel extends HTMLElement {
     if (EXTRA && EXTRA.caricaChat) EXTRA.caricaChat().then((C) => {
       if (!C || !vivo) return;
       if (C.CSS && !this._cssChat) { this._cssChat = true; const st = document.createElement("style"); st.textContent = C.CSS; this.shadowRoot.appendChild(st); }
-      this._chatExtra = C.installa(this, h, { foglio, campo, invia, mic, chiudi, apriVoce: () => this._apriVoce(mic), apriAssistente: () => { chiudi(); this._apriAssistente(); } });
+      this._chatExtra = C.installa(this, h, { foglio, campo, invia, mic, chiudi, apriVoce: () => this._apriVoce(mic), apriChiamata: () => this._apriChiamata(), apriAssistente: () => { chiudi(); this._apriAssistente(); } });
     }, () => {});
     this._museCarica().then((M) => { if (M && vivo && M.decoraChat) { try { M.decoraChat(this, h, { foglio, campo, invia, mic, piu, chiudi, icon }); } catch (e) { /* la chat funziona lo stesso */ } } });
     if (this._voceOk === undefined) this.call("voce_stato").then((st) => { this._voceOk = !!(st && st.disponibile); }, () => { this._voceOk = false; });
@@ -4758,6 +4759,16 @@ class AssistentePanel extends HTMLElement {
     try { ok = localStorage.getItem("assistente_voce_ok2") === "1"; } catch (e) { ok = false; }
     if (!ok) { try { sessionStorage.setItem("lio_voce_schermo", "1"); } catch (e) { /* ok */ } mic.click(); return; }
     V.apri(this, h, { bus: this._voceBus, call: (c, a) => this.call(c, a), toast: (t) => this._toast(t) });
+  }
+
+  /* Chiamata a voce continua (riconoscimento del browser, a turni); se il modulo manca la chat resta com'e'. */
+  _apriChiamata() {
+    if (this._chiamata) { this._chiamata.mostra(); return; }
+    if (!(EXTRA && EXTRA.caricaChiamata)) { this._toast("La chiamata a voce non \u00E8 disponibile."); return; }
+    EXTRA.caricaChiamata().then((M) => {
+      if (!M || !M.apri) { this._toast("La chiamata a voce non \u00E8 disponibile."); return; }
+      M.apri(this, h, { bus: this._voceBus, call: (c, a) => this.call(c, a), toast: (t) => this._toast(t) });
+    }, () => this._toast("La chiamata a voce non \u00E8 disponibile."));
   }
 
   /* Grafica Muse-like: modulo a parte (lio_extra_muse.js). Se non c'e' o fallisce, il pannello resta com'e'. */
@@ -5665,6 +5676,13 @@ class AssistentePanel extends HTMLElement {
         if (!M || typeof M.montaImpostazioni !== "function") return;
         if (M.CSS && !this._cssAgente) { this._cssAgente = true; const st = document.createElement("style"); st.textContent = M.CSS; this.shadowRoot.appendChild(st); }
         M.montaImpostazioni(this, h, boxAg);
+      }, () => {});
+      const boxCh = h("div", { class: "sec" });
+      b.appendChild(boxCh);
+      if (EXTRA && EXTRA.caricaChiamata) EXTRA.caricaChiamata().then((M) => {
+        if (!M || typeof M.montaImpostazioni !== "function") return;
+        if (M.CSS && !this._cssChiamata) { this._cssChiamata = true; const st = document.createElement("style"); st.textContent = M.CSS; this.shadowRoot.appendChild(st); }
+        M.montaImpostazioni(this, h, boxCh);
       }, () => {});
       const boxBn = h("div", { class: "sec" });
       b.appendChild(boxBn);

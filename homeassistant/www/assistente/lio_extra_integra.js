@@ -94,6 +94,7 @@ export function caricaThread() { return carica("lio_extra_thread.js"); }
 export function caricaMuse() { return carica("lio_extra_muse.js"); }
 export function caricaChat() { return carica("lio_extra_chat.js"); }
 export function caricaVoce() { return carica("lio_extra_voce.js"); }
+export function caricaChiamata() { return carica("lio_extra_chiamata.js"); }
 export function caricaObiettivi() { return carica("lio_extra_obiettivi.js"); }
 export function caricaRegole() { return carica("lio_extra_regole.js"); }
 export function caricaAutomazioni() { return carica("lio_extra_automazioni.js"); }
