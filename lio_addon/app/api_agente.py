@@ -13,6 +13,7 @@ import agente as AG
 import anonimizza as AN
 import archivio_smb as smb
 import provider_ai as PA
+import stato_lavoro as SL
 import uscita as US
 import libreria as LB
 from api_orchestratore import registro_filtrato
@@ -36,6 +37,10 @@ def _err(m):
 def _scheda(j, completo=False):
     d = {k: j.get(k) for k in ('id', 'tipo', 'titolo', 'stato', 'progresso', 'passo_corrente', 'creato', 'aggiornato', 'errore', 'salvato', 'chiamate', 'token')}
     d['passi'] = j.get('passi') or []
+    try:
+        d['stato_lavoro'] = SL.livelli(j)      # tre livelli per l'interfaccia (mascherati)
+    except Exception:      # noqa: BLE001
+        d['stato_lavoro'] = None
     if completo:
         d['risultato'] = j.get('risultato')
         d['input'] = j.get('input')

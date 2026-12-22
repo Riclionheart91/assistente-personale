@@ -22,6 +22,8 @@ from datetime import date, datetime, timedelta
 
 from uscita import ServeConsenso
 
+import stato_lavoro as SL
+
 KV_LAVORI = 'agente_lavori'
 TIPI = ('ricerca', 'analisi', 'compito', 'acquisto')
 FINALI = ('finito', 'errore', 'annullato')
@@ -186,6 +188,7 @@ class Contesto:
         self._t0, self._clock, self.adesso = orologio(), orologio, adesso
         self.chiamate = 0
         self.uso = {'tok': 0}
+        self._narr = SL.Narratore(orologio)      # log leggibile dei passi, al massimo uno ogni 2 s
         # da collegare (api_agente.py o i test)
         self.cerca = lambda fonte, q: []
         self.web_attivo = lambda: False
@@ -214,6 +217,10 @@ class Contesto:
         c = {'progresso': int(max(0, min(100, pct)))}
         if passo:
             c['passo_corrente'] = pulisci(passo, 80)
+            try:
+                c.update(self._narr.passo(pct, passo))
+            except Exception:      # noqa: BLE001  la narrazione non deve mai fermare un lavoro
+                pass
         self.lavori.aggiorna(self.jid, **c)
 
     def chiedi(self, compito, sistema, prompt, categorie=(), in_json=False):

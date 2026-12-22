@@ -26,6 +26,7 @@ from api_controlli import ControlliMixin, modulo_controlli  # noqa: E402
 from api_orchestratore import OrchestratoreMixin, modulo_orchestratore  # noqa: E402
 from permessi import NonPermesso as PermNon  # noqa: E402
 from api_permessi import PermessiMixin, modulo_permessi  # noqa: E402
+from api_controllore import ControlloreMixin, modulo_controllore  # noqa: E402
 from api_memoria import MemoriaMixin, modulo_memoria  # noqa: E402
 from api_agente import AgenteMixin, modulo_agente, modulo_uscita, modulo_libreria  # noqa: E402
 from api_pagine import PagineMixin, modulo_pagine  # noqa: E402
@@ -96,7 +97,7 @@ COMANDI_LENTI = frozenset({"contratto_analizza", "agente_provider_prova", "agent
                            # foto di documenti: scrivono file, leggono il testo (se c'e' un lettore) e parlano con MEGA
                            "documento_foto", "documento_proponi", "documento_crea", "documento_carica_mega"})
 
-class MailAssistant(CasaMixin, ControlliMixin, OrchestratoreMixin, AgenteMixin, AcquistiMixin, SpesaMixin, SaluteMixin, ContrattiMixin, ObiettiviMixin, BrowserMixin, PagineMixin, EsportaMixin, IdeeMixin, PersonalitaMixin, OsservatoriMixin, MemoriaMixin, McpMixin, PermessiMixin, AnagraficaMixin, CloudCollegaMixin, ChatMixin, hass.Hass):
+class MailAssistant(CasaMixin, ControlliMixin, OrchestratoreMixin, AgenteMixin, AcquistiMixin, SpesaMixin, SaluteMixin, ContrattiMixin, ObiettiviMixin, BrowserMixin, PagineMixin, EsportaMixin, IdeeMixin, PersonalitaMixin, OsservatoriMixin, MemoriaMixin, McpMixin, PermessiMixin, ControlloreMixin, AnagraficaMixin, CloudCollegaMixin, ChatMixin, hass.Hass):
     todo_attivo = True  # initialize() lo mette a False se apps.yaml non dice altrimenti
     metriche = None     # initialize() crea metriche.Metriche(); nei test resta None
     SUGG_FRESCO = 30.0     # secondi: una copia dei suggerimenti cosi' giovane si da' senza fare altro
@@ -142,6 +143,7 @@ class MailAssistant(CasaMixin, ControlliMixin, OrchestratoreMixin, AgenteMixin, 
             r.aggiungi(modulo_salute(self))
             r.aggiungi(modulo_uscita(self))
             r.aggiungi(modulo_permessi(self))
+            r.aggiungi(modulo_controllore(self))
             r.aggiungi(modulo_memoria(self))
             r.aggiungi(modulo_libreria(self))
             r.aggiungi(modulo_esporta(self))
@@ -975,6 +977,9 @@ class MailAssistant(CasaMixin, ControlliMixin, OrchestratoreMixin, AgenteMixin, 
                 self.refresh_flags()
                 self._flags_t = t0
             self._perm_controlla(cmd, 'utente')
+            blocco = self._ctl_gate(cmd, args, 'utente')      # controllore indipendente, dopo i permessi
+            if blocco:
+                return blocco
             if cmd == "chat":
                 res = self.chat(args)
             elif cmd == "istanza_stato" and self._membro:
@@ -1190,6 +1195,8 @@ class MailAssistant(CasaMixin, ControlliMixin, OrchestratoreMixin, AgenteMixin, 
         try:
             action = (data or {}).get("action")
             if not map_action(action):
+                return
+            if self._ctl_gate_notifica(action):
                 return
             res = self.assistant.handle_action(action, (data or {}).get("reply_text"))
             if res.get("event"):

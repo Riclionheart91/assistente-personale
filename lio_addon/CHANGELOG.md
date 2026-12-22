@@ -1,5 +1,12 @@
 # Cambiamenti
 
+## 1.4.0
+- Nuova schermata Chat: avatar grande con stato ("Pronto · N cose da guardare"), avviso Outlook in una barra sottile, una sola card «Adesso» con Apri/Dopo, chip uguali (In sospeso, Spese, Bollette, Idee). Anche la spesa ha il nuovo aspetto: avatar con anello che gira, passo N di 5, barra, scelta A/B/C.
+- Controllore di sicurezza: un secondo modello rivede ogni azione prima della conferma e può solo irrigidire (consenti/chiedi/blocca). Interruttore e registro in Impostazioni > Assistente.
+- Stato dei lavori a tre livelli (frase breve, dettaglio, passi) con una sola card in Chat.
+- Avatar animato originale (modulo pronto, non ancora collegato alla chiamata).
+- Regole di dialogo più brevi e chiare nel prompt di Lio.
+
 ## 1.3.0
 - Chiamata a voce continua nel pannello: ascolto con il riconoscimento del browser, risposte a voce, interruzione parlando o toccando, fase dei lavori sotto l'avatar e annuncio quando finiscono. A turni, non in tempo reale.
 - Il microfono parte solo con un tocco e si spegne a Termina, con schermo bloccato e dopo 2 minuti di silenzio. Password, codici, carte e IBAN non vengono inviati. A Lio arriva solo il testo, mai l'audio.
