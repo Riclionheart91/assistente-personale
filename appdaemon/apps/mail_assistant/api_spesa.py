@@ -7,6 +7,7 @@ import threading
 import acquisti as AQ
 import motore_spesa as MS
 import negozio_esselunga as NE
+import stato_lavoro as SL
 from moduli import Comando, Modulo, LETTURA, SCRITTURA
 
 KV_SESSIONE = 'spesa_sessione'
@@ -130,7 +131,14 @@ class SpesaMixin:
     def acquisti_spesa_stato(self, a):
         """Stato della spesa: fase, opzioni, carrello e totale parziale."""
         s = self._sp_carica()
-        return s.vista() if s else {'stato': None, 'riga_stato': '', 'voci': [], 'carrello': MS.Carrello().riepilogo()}
+        if not s:
+            return {'stato': None, 'riga_stato': '', 'voci': [], 'carrello': MS.Carrello().riepilogo()}
+        v = s.vista()
+        try:
+            v['stato_lavoro'] = SL.livelli(SL.da_spesa(v))
+        except Exception:      # noqa: BLE001
+            v['stato_lavoro'] = None
+        return v
 
     # ----- 4. scelta e carrello
     @_sicuro

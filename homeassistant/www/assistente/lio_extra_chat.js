@@ -4,6 +4,8 @@
 
 const OSV = await import("./lio_extra_osservatori.js" + (new URL(import.meta.url).search || "")).catch(() => null);
 const SPE = await import("./lio_extra_spesa.js" + (new URL(import.meta.url).search || "")).catch(() => null);
+const STA = await import("./lio_extra_stato.js" + (new URL(import.meta.url).search || "")).catch(() => null);
+const STC = await import("./lio_extra_stato_core.js" + (new URL(import.meta.url).search || "")).catch(() => null);
 
 export const CSS = `
 .ch-pill{display:flex;align-items:center;gap:8px;align-self:center;max-width:calc(100% - 28px);margin:6px 14px 2px;padding:6px 8px 6px 12px;border-radius:20px;background:var(--card);border:1px solid var(--accent);color:var(--text);box-shadow:0 4px 14px rgba(0,0,0,.28);font-size:calc(13px * var(--ts,1));font-weight:600}
@@ -23,13 +25,16 @@ export const CSS = `
 .pillfield .send.stop svg{display:none}
 .sheet.chatsheet .bubbles .chips .pill{display:inline-flex;align-items:center;gap:8px}
 .sheet.chatsheet .bubbles .chips .pill::before{content:"";width:16px;height:16px;border-radius:50%;border:2px solid var(--tabsep);flex:none}
-`+(SPE ? SPE.CSS : "");
+`+(SPE ? SPE.CSS : "")+(STA ? STA.CSS : "");
 
 export const ICONE = { ricerca: "🔎", analisi: "📊", compito: "🧩", acquisto: "🛒" };
 export const ETICHETTE = { ricerca: "Sto cercando", analisi: "Sto analizzando", compito: "Sto lavorando al compito", acquisto: "Confronto i prezzi" };
 const ATTIVI = ["in_corso", "in_coda", "serve_te"];
 
 /* il lavoro da mostrare: prima quello in corso, poi quello che aspetta il tuo ok, poi in coda */
+const prova = (f) => { try { return f(); } catch (e) { return undefined; } };
+const sceglilavoro = (l) => (STC ? STC.sceglilavoro(l) : null);
+
 export function lavoroAttivo(lavori) {
   const l = (lavori || []).filter((x) => ATTIVI.includes(x.stato));
   return l.find((x) => x.stato === "in_corso") || l.find((x) => x.stato === "serve_te") || l[0] || null;
@@ -106,6 +111,18 @@ export function installa(p, h, o) {
     await giro();
   };
   ferma.addEventListener("click", annulla);
+
+  /* stato a livelli (lio_extra_stato.js): la card al posto della pillola; se manca resta la pillola */
+  const scheda = STA && STC ? prova(() => STA.montaChat(p, h, { chat, log, doc, azione: async (id, j) => {
+    try {
+      if (!j) return;
+      if (id === "apri") { if (j.tipo === "spesa") { while (slot.firstChild) slot.removeChild(slot.firstChild); SPE.montaSpesa(p, h, slot, { dire }); } else if (o.apriAssistente) o.apriAssistente(); return; }
+      if (id === "annulla") { if (j.tipo === "spesa") { await p.call("acquisti_spesa_chiudi", { conferma: true }); } else await annulla(); }
+      else if (id === "pausa") await p.call("compito_pausa", { id: j.id });
+      else if (id === "riprendi") await p.call("compito_riprendi", { id: j.id });
+      await giro();
+    } catch (e) { dire((e && e.message) || "Non riesco a farlo adesso."); }
+  } })) : null;
 
   /* Invia -> Ferma */
   const aggiornaInvio = () => {
@@ -237,8 +254,9 @@ export function installa(p, h, o) {
     let l = [];
     try { l = ((await p.call("agente_lavori")) || {}).lavori || []; } catch (e) { l = []; }
     attivo = lavoroAttivo(l);
-    let spesa = "";
-    if (!attivo && SPE) { try { spesa = SPE.testoPillSpesa(await p.call("acquisti_spesa_stato")); } catch (e) { spesa = ""; } }
+    let spesa = "", sv = null;
+    if (!attivo && SPE) { try { sv = await p.call("acquisti_spesa_stato"); spesa = SPE.testoPillSpesa(sv); } catch (e) { spesa = ""; } }
+    if (scheda) prova(() => scheda.aggiorna(sceglilavoro(l) || (sv ? STC.daSpesa(sv) : null)));
     spesaInCorso = !!spesa;
     ferma.hidden = !!spesa;
     if (attivo) { testo.textContent = testoPill(attivo); pill.removeAttribute("hidden"); }
@@ -249,5 +267,5 @@ export function installa(p, h, o) {
   giro();
   const ogni = o.intervallo === undefined ? 2500 : o.intervallo;
   const t = ogni > 0 ? setInterval(() => { if (!vivo) clearInterval(t); else giro(); }, ogni) : null;
-  return { ferma() { vivo = false; if (t) clearInterval(t); clearTimeout(tPausa); if (oss) oss.disconnect(); }, giro, annulla };
+  return { ferma() { vivo = false; if (t) clearInterval(t); clearTimeout(tPausa); if (oss) oss.disconnect(); if (scheda) scheda.ferma(); }, giro, annulla };
 }
