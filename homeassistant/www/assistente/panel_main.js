@@ -790,6 +790,12 @@ const ETICHETTE_REGISTRO = { pratica_riaperta: "Pratica riaperta", risposta_invi
   wallet_categorie: "Categorie Wallet", wallet_etichette: "Etichette Wallet", mail_annullata: "Spostamento annullato", mail_sparite: "Mail tolte dall'elenco", evento_auto: "Scadenza messa in calendario", pratica_creata: "Pratica aperta", wallet_regola: "Regola sui movimenti", wallet_regola_auto: "Regola applicata da sola", wallet_cambio_esterno: "Cambio fatto in Wallet", backup: "Copia di sicurezza", mega_invio: "Invio a MEGA", sparite_chiuse: "Pratiche chiuse (mail tolte da Outlook)", sparite_ignorate: "Sparite lasciate aperte", bolletta_archiviata: "Bolletta archiviata", stile_impara: "Stile imparato", stile_azzera: "Stile azzerato",
   memoria_eliminata: "Memoria eliminata", casa: "Casa" };
 
+const EMOJI_BARRA = { chat: "\uD83D\uDCAC", cartella: "\uD83D\uDCC1", spunta: "\u2705", altro: "\u2795" };
+const emojiVoce = (v) => {
+  const n = String(v.nome || "").toLowerCase();
+  const e = v.pericolo ? "\uD83D\uDDD1\uFE0F" : /calendario/.test(n) ? "\uD83D\uDCC5" : /apri in mail/.test(n) ? "\u2709\uFE0F" : /ignora/.test(n) ? "\uD83D\uDE48" : /non attinente|togli/.test(n) ? "\u2705" : "";
+  return e ? e + " " : "";
+};
 class AssistentePanel extends HTMLElement {
   constructor() {
     super();
@@ -4257,7 +4263,7 @@ class AssistentePanel extends HTMLElement {
     const refs = {};
     for (const v of voci) {
       const bt = h("button", { class: v.pericolo ? "d" : "", "aria-label": v.aria || v.nome, title: v.aria || v.nome },
-        icon(v.ico, 22), h("span", { "aria-hidden": "true", text: v.corto || v.nome }));
+        EMOJI_BARRA[v.ico] ? h("span", { class: "emo", "aria-hidden": "true", text: EMOJI_BARRA[v.ico] }) : icon(v.ico, 22), h("span", { "aria-hidden": "true", text: v.corto || v.nome }));
       if (v.disabilitato) bt.disabled = true;
       bt.addEventListener("click", v.fn);
       bar.appendChild(bt);
@@ -4271,7 +4277,7 @@ class AssistentePanel extends HTMLElement {
   _foglioAzioni(titolo, voci) {
     const chiudi = () => clear(this._overlay);
     const lista = h("div", { class: "list" }, voci.map((v) => h("button", { class: "row" + (v.pericolo ? " danger" : ""), onclick: () => { chiudi(); v.fn(); } },
-      h("span", { class: "m" }, h("span", { class: "tt", text: v.nome })))));
+      h("span", { class: "m" }, h("span", { class: "tt", text: emojiVoce(v) + v.nome })))));
     clear(this._overlay);
     this._overlay.appendChild(h("div", { class: "modal", onclick: (ev) => { if (ev.target === ev.currentTarget) chiudi(); } },
       h("div", { class: "sheet", role: "dialog", "aria-modal": "true", "aria-label": titolo },
@@ -4746,7 +4752,7 @@ class AssistentePanel extends HTMLElement {
     });
     campo.addEventListener("keydown", (ev) => { if (ev.key === "Enter" && !ev.shiftKey) { ev.preventDefault(); manda(); } });
     const sugg = h("div", { class: "sugg" }, (ctx ? ["Riassumila", "Cosa devo fare?", "Prepara una risposta", "Ci sono scadenze?"]
-      : [["In sospeso", "Cosa ho in sospeso"], ["Spese", "Spese del mese"], ["Bollette", "Bollette da pagare"], ["Idee", "Che idee hai per me?"]]).map((t) => {
+      : [["\uD83D\uDCCB In sospeso", "Cosa ho in sospeso"], ["\uD83D\uDCB6 Spese", "Spese del mese"], ["\uD83E\uDDFE Bollette", "Bollette da pagare"], ["\uD83D\uDCA1 Idee", "Che idee hai per me?"]]).map((t) => {
       const [et, msg] = Array.isArray(t) ? t : [t, t];
       return h("button", { class: "pill", "aria-label": msg, onclick: () => manda(msg) }, et);
     }));
