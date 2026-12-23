@@ -1897,7 +1897,16 @@ class AssistentePanel extends HTMLElement {
       if (si) this._azione(fatto, () => this.call("chiudi", { id: Number(c.id), conferma: true }), "Pratica chiusa.", () => this._go(this._tab));
     });
     const dopo = h("button", { class: "btn plain", "aria-label": "Rimanda: " + (c.titolo || "la pratica"), onclick: () => this._rimanda("p:" + c.id, () => this._go(this._tab)) }, "Dopo");
-    sec.appendChild(h("div", { class: "btn-row" }, soloSeCe ? [apri, dopo] : [apri, fatto, dopo]));   // in Chat: Apri e Dopo; "Chiudi" sta nella pratica
+    // Cestino = elimina la pratica E la mail (Posta eliminata di Outlook, recuperabile). "Togli" = via dalle pratiche, la mail resta.
+    const cest = h("button", { class: "btn plain danger", type: "button", "aria-label": "Elimina pratica e mail: " + (c.titolo || "la pratica"), title: "Elimina pratica e mail" }, icon("cestino", 18));
+    cest.addEventListener("click", async () => {
+      const si = await this._conferma({ titolo: "Eliminare pratica e mail?", pericolo: true, conferma: "Elimina",
+        testo: "La pratica sparisce e l'email va in \u00ABPosta eliminata\u00BB di Outlook (la puoi recuperare da l\u00EC).", dettagli: [c.titolo || ""] });
+      if (si) this._azione(cest, () => this.call("cestina", { id: Number(c.id), conferma: true }).then((r) => { if (r && r.annulla) this._toastAnnulla("Pratica e mail eliminate."); else this._toast("Pratica e mail eliminate."); return r; }), "", () => this._go(this._tab));
+    });
+    const togli = h("button", { class: "btn plain", type: "button", "aria-label": "Togli dalle pratiche, la mail resta: " + (c.titolo || "la pratica") }, "Togli");
+    togli.addEventListener("click", () => this._azione(togli, () => this.call("chiudi", { id: Number(c.id), conferma: true }), "Tolta dalle pratiche. La mail resta.", () => this._go(this._tab)));
+    sec.appendChild(h("div", { class: "btn-row" }, soloSeCe ? [apri, dopo, togli, cest] : [apri, fatto, dopo, togli, cest]));
     return sec;
   }
 
