@@ -72,8 +72,9 @@ export const CSS = `
 .sheet.chatsheet.chatpage.muse .ch-h>h2{margin-top:10px}
 .sheet.chatsheet.chatpage.muse .ch-h>div:not(.mu-stato){display:none!important}
 .sheet.chatsheet.chatpage .ragiona-slot{display:none}
-.sheet.chatsheet.chatpage.muse .sugg{overflow:hidden;gap:var(--sp-2,8px);padding-top:var(--sp-1,4px);padding-bottom:var(--sp-1,4px)}
-.sheet.chatsheet.chatpage.muse .sugg .pill{min-width:0;flex:0 1 auto;white-space:nowrap}
+.sheet.chatsheet.chatpage.muse .sugg{overflow-x:auto;overflow-y:hidden;-webkit-overflow-scrolling:touch;touch-action:pan-x;scrollbar-width:none;gap:var(--sp-2,8px);padding-top:var(--sp-1,4px);padding-bottom:var(--sp-1,4px)}
+.sheet.chatsheet.chatpage.muse .sugg::-webkit-scrollbar{display:none}
+.sheet.chatsheet.chatpage.muse .sugg .pill{min-width:0;flex:0 0 auto;white-space:nowrap}
 /* Idee / Obiettivi: una riga, due pillole affiancate con un solo rigo di testo */
 .ch-hub .ch-sc{position:relative;flex-direction:row;align-items:center;gap:8px;min-height:44px;padding:10px 14px;border-radius:var(--r-pill,999px)}
 .ch-hub .ch-sct{flex:none;color:var(--accent)}
