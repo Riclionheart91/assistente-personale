@@ -1,6 +1,7 @@
 # Cambiamenti
 
 ## 1.5.1
+- Libreria: le schede (Ricerca, Analisi, Compiti, Acquisto, Osservatori, Pagine web, Richiami) vanno a capo come chip e non si schiacciano più lettera per lettera.
 - «Fa molto caldo» solo per l'aria di una stanza: niente più avvisi per scaldabagno, caldaia, elettrodomestici o valori sopra 45 °C.
 
 ## 1.5.0

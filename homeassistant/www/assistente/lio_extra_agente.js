@@ -27,9 +27,9 @@ export const CSS = (ACQ ? ACQ.CSS : "") + (OSV ? OSV.CSS : "") + (RIC ? RIC.CSS 
 .ag-riga>.m{flex:1;min-width:0}
 .ag-btns{display:flex;flex-wrap:wrap;gap:8px}
 .ag-btns .btn{min-height:44px;flex:1 1 110px}
-.ag-tabs{display:flex;gap:6px;padding:4px;border-radius:var(--r-pill);background:var(--field)}
-.ag-tabs button{flex:1;min-height:40px;border:none;border-radius:var(--r-pill);background:none;color:var(--sub);font:inherit;cursor:pointer}
-.ag-tabs button[aria-selected="true"]{background:var(--card);color:var(--text);font-weight:600}
+.ag-tabs{display:flex;flex-wrap:wrap;gap:var(--sp-2,8px);padding:0;border-radius:0;background:none}
+.ag-tabs button{flex:0 0 auto;white-space:nowrap;min-height:44px;padding:0 var(--sp-4,16px);border:none;border-radius:var(--r-pill,999px);background:var(--chip);color:var(--chip-fg,var(--text));font:inherit;font-size:calc(14px * var(--ts,1));font-weight:500;cursor:pointer}
+.ag-tabs button[aria-selected="true"]{background:var(--accent);color:var(--on-accent,#fff);font-weight:600}
 .ag-campo{width:100%;min-height:44px;box-sizing:border-box;font-size:max(16px,calc(17px * var(--ts,1)));color:var(--text);background:var(--field);border:none;border-radius:var(--r-ctl);padding:10px 12px;font-family:inherit}
 .ag-barra{height:6px;border-radius:3px;background:var(--field);overflow:hidden}
 .ag-barra>i{display:block;height:100%;border-radius:3px;background:var(--accent)}
