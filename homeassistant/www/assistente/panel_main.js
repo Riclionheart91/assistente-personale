@@ -2172,6 +2172,15 @@ class AssistentePanel extends HTMLElement {
           });
           bt.appendChild(b);
         });
+        if (sc.pratica_id !== undefined && sc.pratica_id !== null) {   // cestino: elimina la pratica E la mail (Posta eliminata, recuperabile)
+          const cest = h("button", { class: "btn plain danger", type: "button", "aria-label": "Elimina pratica e mail: " + (sc.titolo || ""), title: "Elimina pratica e mail" }, "\uD83D\uDDD1\uFE0F");
+          cest.addEventListener("click", async () => {
+            const si = await this._conferma({ titolo: "Eliminare pratica e mail?", pericolo: true, conferma: "Elimina",
+              testo: "La pratica sparisce e l'email va in \u00ABPosta eliminata\u00BB di Outlook (la puoi recuperare da l\u00EC).", dettagli: [sc.titolo || ""] });
+            if (si) this._azione(cest, () => this.call("cestina", { id: Number(sc.pratica_id), conferma: true }).then((r) => { if (r && r.annulla) this._toastAnnulla("Pratica e mail eliminate."); else this._toast("Pratica e mail eliminate."); return r; }), "", () => this._go(this._tab));
+          });
+          bt.appendChild(cest);
+        }
         riga.appendChild(bt);
         sez.appendChild(riga);
       }

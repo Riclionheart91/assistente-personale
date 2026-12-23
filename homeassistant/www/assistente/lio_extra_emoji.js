@@ -28,7 +28,11 @@ export function decora(radice) {
     if (b.dataset) b.dataset[PRESO] = "1";
     if (!b.getAttribute("aria-label")) b.setAttribute("aria-label", testo);
     if (!b.getAttribute("title")) b.setAttribute("title", testo);
-    if (solo && !(b.getAttribute("role") === "tab")) { b.textContent = e; b.classList.add("emo-solo"); }   // emoji molto chiara: niente testo
+    if (solo && !(b.getAttribute("role") === "tab")) {
+      b.textContent = e; b.classList.add("emo-solo");
+      const pari = b.parentElement && Array.from(b.parentElement.children).some((x) => x !== b && x.classList.contains("emo-solo") && x.textContent === e);
+      if (pari) b.hidden = true;   // due pulsanti con la stessa emoji nella stessa riga: ne basta uno
+    }   // emoji molto chiara: niente testo
     else b.textContent = e + " " + testo;
     n++;
   }
