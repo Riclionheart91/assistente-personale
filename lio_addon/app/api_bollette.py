@@ -120,13 +120,22 @@ class BolletteMixin:
             addr = (m or {}).get('mittente_addr') or ''
         return (r.get('fornitore'), addr)
 
-    def _pagamenti_prossimi(self, solo_bollette=False):
+    def _pagamenti_prossimi(self, solo_bollette=False, escludi_pagate=True):
         oggi = self.now().date()
         righe = self._bollette_righe()
         voci, uid_visti, coppie = [], set(), set()
+        gia = set()
+        if escludi_pagate:
+            try:
+                gia = set(self.pagate_wallet() or ()) if callable(getattr(self, 'pagate_wallet', None)) else set()
+            except Exception:
+                gia = set()
+        self._ultime_pagate_wallet = [r for r in righe if r['id'] in gia]
         for r in righe:
             if r['stato'] != 'da_pagare' or (r['importo'] is None and not r['scadenza']):
                 continue
+            if r['id'] in gia:
+                continue   # in Wallet c'e' gia' l'uscita: non e' piu' da pagare (la segno pagata con un tocco dalla scheda proposta)
             uid_visti.add(r['uid'])
             if r['importo'] is not None and r['scadenza']:
                 coppie.add((round(r['importo'], 2), str(r['scadenza'])[:10]))
@@ -167,7 +176,9 @@ class BolletteMixin:
             limite = 12
         voci = self._pagamenti_prossimi(bool(args.get('solo_bollette')))
         stato = self._stato_scansione()
-        return self._ok({'voci': voci[:limite], 'n': len(voci), 'totale': round(sum(v['importo'] or 0 for v in voci), 2),
+        gia = [{'id': r['id'], 'titolo': ('%s %s' % ((r['tipo'] or '').capitalize(), r['fornitore'] or '')).strip() or 'Bolletta',
+                'importo': r['importo'], 'scadenza': r['scadenza']} for r in getattr(self, '_ultime_pagate_wallet', [])]
+        return self._ok({'voci': voci[:limite], 'n': len(voci), 'gia_pagate_wallet': gia, 'totale': round(sum(v['importo'] or 0 for v in voci), 2),
                          'scadute': sum(1 for v in voci if v['giorni'] is not None and v['giorni'] < 0), 'scansione': stato})
 
     def _stato_scansione(self):

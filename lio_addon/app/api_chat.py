@@ -805,7 +805,8 @@ class ChatMixin:
                     quando = " entro il %s" % self._data_it(date.fromisoformat(str(v["scadenza"])[:10]))
                 except ValueError:
                     quando = ""
-            righe.append("%s: %s%s" % (re.sub(r"\s+\d{5,}.*$", "", v.get("titolo") or "Pagamento"), self._eur(v.get("importo") or 0), quando))
+            imp = "importo da verificare" if v.get("importo") is None else self._eur(v["importo"])
+            righe.append("%s: %s%s" % (re.sub(r"\s+\d{5,}.*$", "", v.get("titolo") or "Pagamento"), imp, quando))
         return righe
 
     def _testa_pagamenti(self, d, singolare, plurale, tutto=False):
@@ -821,11 +822,13 @@ class ChatMixin:
         if not r.get("ok"):
             return r.get("error") or "Non riesco a leggere le bollette."
         d = r["data"]
+        gia = d.get("gia_pagate_wallet") or []
+        nota = ("\n\nIn Wallet risultano già pagate %d: %s. Non le conto." % (len(gia), "; ".join("%s %s" % (g["titolo"], self._eur(g["importo"])) for g in gia[:4] if g.get("importo") is not None))) if gia else ""
         if not d["voci"]:
-            if (d.get("scansione") or {}).get("stato") in (None, "mai"):
+            if (d.get("scansione") or {}).get("stato") in (None, "mai") and not gia:
                 return "Non ho ancora cercato le bollette nella posta: dalla scheda Bollette puoi avviare la ricerca."
-            return "Nessuna bolletta da pagare."
-        return self._testa_pagamenti(d, "bolletta", "bollette") + ":\n" + "\n".join(self._righe_pagamenti(d["voci"]))
+            return "Nessuna bolletta da pagare." + nota
+        return self._testa_pagamenti(d, "bolletta", "bollette") + ":\n" + "\n".join(self._righe_pagamenti(d["voci"])) + nota
 
     def _chat_splitwise(self, it):
         if it.get("tricount"):

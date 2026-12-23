@@ -5580,7 +5580,6 @@ class AssistentePanel extends HTMLElement {
       this.call("wallet_regole").then((d) => { const n = ((d || {}).salvadanai || []).length; if (n) rSoldi._v.textContent = n + (n === 1 ? " salvadanaio" : " salvadanai"); }, () => {});
       gruppo("Account",
         this._impRiga("collega", "#2B7A9B", "Integrazioni", "", () => this._impVai("integrazioni")),
-        this._impRiga("collega", "#0F6E64", "Collegamenti", !elenco.length ? "" : (daControllare ? daControllare + " da controllare" : "Tutto ok"), () => this._impVai("collegamenti")),
         this._impRiga("posta", "#0F6E64", "Posta", "", () => this._impVai("posta")),
         rSoldi,
         this._impRiga("casa", "#A87B0B", "Casa", "", () => this._impVai("casa")));
@@ -5769,25 +5768,7 @@ class AssistentePanel extends HTMLElement {
       this._sezioneCasa(b);
       return;
     }
-    if (sez === "collegamenti") {
-      const coll = h("div", { class: "list" });
-      if (!elenco.length) coll.appendChild(this._msg("Stato dei collegamenti non disponibile."));
-      for (const x of elenco) {
-        const ric = /^outlook$/i.test(String(x.nome)) && !okServ(x) ? h("button", { class: "btn", type: "button", onclick: () => this._ricollegaOutlook() }, "Ricollega") : null;
-        coll.appendChild(h("div", { class: "sw-row" }, h("div", { class: "m" }, h("div", { class: "tt", text: x.nome })),
-          ric, h("span", { class: "badge " + (okServ(x) ? "ok" : "warn"), text: String(x.stato) })));
-      }
-      b.appendChild(h("section", { class: "sec" }, coll,
-        h("div", { class: "imp-foot", text: "Password e chiavi dei servizi di Lio non si inseriscono qui: restano nel file dei segreti di Home Assistant." })));
-      // Strumenti esterni (MCP): server scelti da te, uno per uno (modulo caricato solo qui)
-      const boxMcp = h("div", { class: "sec" });
-      b.appendChild(boxMcp);
-      if (EXTRA && EXTRA.caricaMcp) EXTRA.caricaMcp().then((M) => {
-        if (!M || typeof M.montaMcp !== "function") return;
-        if (M.CSS && !this._cssMcp) { this._cssMcp = true; const st = document.createElement("style"); st.textContent = M.CSS; this.shadowRoot.appendChild(st); }
-        M.montaMcp(this, h, boxMcp);
-      }, () => {});
-    }
+    if (sez === "collegamenti") { this._museSezione("integrazioni", b); return; }  // vecchia schermata: ora tutto sta in Integrazioni
   }
 }
 

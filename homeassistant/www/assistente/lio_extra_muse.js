@@ -297,7 +297,7 @@ export function costruisciVoci(d) {
   const serv = Array.isArray(d.servizi) ? d.servizi : [];
   const trova = (re) => serv.find((x) => re.test(String((x && x.nome) || "")));
   const o = trova(/^outlook$/i);
-  out.push({ id: "outlook", cat: "posta", ico: "posta", nome: "Outlook", stato: statoNorm(o ? o.stato : "da_collegare"), info: "Posta e calendario di lavoro", apri: { tipo: "imp", sez: "collegamenti" } });
+  out.push({ id: "outlook", cat: "posta", ico: "posta", nome: "Outlook", stato: statoNorm(o ? o.stato : "da_collegare"), info: "Posta e calendario di lavoro", apri: (o && statoNorm(o.stato) === "ricollegare") ? { tipo: "outlook" } : { tipo: "imp", sez: "collegamenti" } });
   const ic = trova(/icloud/i);
   out.push({ id: "icloud_cal", cat: "calendario", ico: "calendario", nome: "iCloud calendario", stato: statoNorm(ic ? ic.stato : "da_collegare"), info: "Eventi e promemoria", apri: { tipo: "imp", sez: "collegamenti" } });
   for (const c of Array.isArray(d.cloud) ? d.cloud : []) {
@@ -540,6 +540,7 @@ function apriVoce(p, h, v, opz) {
   const no = () => prova(() => p._toast("Questa parte non \u00e8 disponibile adesso."));
   const X = opz && opz.extra;
   const a = v.apri;
+  if (a.tipo === "outlook") { p._ricollegaOutlook(); return; }
   if (a.tipo === "imp") { p._impVai(a.sez); return; }
   if (a.tipo === "cloud" && X && X.caricaCloud) { X.caricaCloud().then((M) => { if (!M || !M.apriCloud) return no(); css(M); M.apriCloud(p, h); }, no); return; }
   if (a.tipo === "smb" && X && X.caricaSmb) { X.caricaSmb().then((M) => { if (!M || !M.montaSmb) return no(); css(M); p._foglio("Archivio in rete", (cp) => M.montaSmb(p, h, cp)); }, no); return; }

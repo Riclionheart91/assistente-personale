@@ -233,6 +233,7 @@ class MailAssistant(CasaMixin, ControlliMixin, OrchestratoreMixin, AgenteMixin, 
         self.llm.misura = self.metriche.registra  # tempo e esito di ogni chiamata ai modelli
         self.assistant = core.Assistant(
             self.db, self.llm, self.profile, self.make_senders(), dict(a), now=datetime.now, log=self.log)
+        self.assistant.pagate_wallet = lambda: __import__('controlli_soldi').bollette_pagate_ids(self)
         self._last_brief_date = None
         self._login = None
         self._login_info = None

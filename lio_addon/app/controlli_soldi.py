@@ -94,6 +94,33 @@ def bollette_locali(app):
     return righe
 
 
+_CACHE_PAGATE = {}
+
+
+def bollette_pagate_ids(app, adesso=None, secondi=600):
+    """Id delle bollette 'da_pagare' per cui Wallet ha gia' l'uscita dello stesso importo (addebito diretto o pagamento).
+    Serve a non riproporle come da pagare. Cache di 10 minuti; se Wallet non c'e' o qualcosa va storto: insieme vuoto."""
+    from datetime import datetime as _dt
+    ora = _dt.now()
+    c = _CACHE_PAGATE.get(id(app))
+    if c and (ora - c[0]).total_seconds() < secondi:
+        return set(c[1])
+    ids = set()
+    try:
+        oggi = _oggi(adesso or ora)
+        for r in MS.bollette_pagate_in_wallet(bollette_locali(app), movimenti_spesa(app, oggi), oggi):
+            i = ((r.get('azione') or {}).get('args') or {}).get('id')
+            if i is not None:
+                ids.add(int(i))
+    except Exception as e:
+        try:
+            app.log('bollette gia pagate: %s' % type(e).__name__)
+        except Exception:
+            pass
+    _CACHE_PAGATE[id(app)] = (ora, ids)
+    return set(ids)
+
+
 def rilievi(app, adesso, attivi):
     oggi = _oggi(adesso)
     out = []
