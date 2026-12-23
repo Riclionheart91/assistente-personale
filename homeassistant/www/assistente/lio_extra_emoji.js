@@ -1,19 +1,19 @@
 /* Emoji sui pulsanti di testo, in tutta l'app: un'unica tabella, applicata a ogni schermata (anche quelle dei moduli extra).
    Tocca solo i pulsanti il cui testo e' esattamente una voce della tabella e che non hanno gia' un'icona. Non cambia cosa fanno. */
 const E = {
-  "archivia": "📥", "salva": "💾", "salva la regola": "💾", "salva a mano": "💾", "fai una copia adesso": "💾",
-  "annulla": "✖️", "annulla l'ultimo spostamento": "↩️", "elimina": "🗑️", "cestina": "🗑️", "dimentica": "🧹", "scarta": "🗑️", "smetti": "🛑",
-  "aggiungi": "➕", "aggiungi una pagina": "➕", "mostra altre": "➕", "modifica": "✏️", "invia": "📤", "invia a mega": "☁️",
-  "copia": "📋", "copia il codice": "📋", "ignora": "🙈", "non mi interessa": "🙈", "no grazie": "🙅", "togli": "✅",
-  "apri": "📂", "apri in mail": "✉️", "apri microsoft": "🔗", "ricollega": "🔗", "sfoglia": "📁", "usa questa cartella": "📁", "consenti questa cartella": "📁",
-  "scegli foto o file": "🖼️", "da foto o file": "🖼️", "scatta una foto": "📷", "vedi anteprima": "👁️", "tieni d'occhio questa offerta": "👁️",
-  "rivedi una per una": "👀", "riprendi": "▶️", "rileggi dalle mail": "🔄", "aggiorna elenco": "🔄", "aggiorna": "🔄", "nuovo codice": "🔑",
-  "cerca nelle bollette": "🔎", "calcola": "🧮", "confronta con il mercato": "⚖️", "archivia allegati": "📎", "chiedi all'assistente": "💬",
-  "rimanda": "⏰", "dopo": "⏰", "conferma": "✔️", "chiudi la pratica": "✅", "sposta": "📁", "rispondi": "💬",
+  "archivia": "📥", "salva": "!💾", "salva la regola": "💾", "salva a mano": "💾", "fai una copia adesso": "💾",
+  "annulla": "!✖️", "annulla l'ultimo spostamento": "↩️", "elimina": "!🗑️", "cestina": "!🗑️", "dimentica": "!🧹", "scarta": "!🗑️", "smetti": "🛑",
+  "aggiungi": "!➕", "aggiungi una pagina": "!➕", "mostra altre": "➕", "modifica": "!✏️", "invia": "!📤", "invia a mega": "☁️",
+  "copia": "!📋", "copia il codice": "!📋", "ignora": "🙈", "non mi interessa": "🙈", "no grazie": "🙅", "togli": "✅",
+  "apri": "📂", "apri in mail": "!✉️", "apri microsoft": "🔗", "ricollega": "🔗", "sfoglia": "!📁", "usa questa cartella": "📁", "consenti questa cartella": "📁",
+  "scegli foto o file": "🖼️", "da foto o file": "🖼️", "scatta una foto": "!📷", "vedi anteprima": "!👁️", "tieni d'occhio questa offerta": "👁️",
+  "rivedi una per una": "👀", "riprendi": "!▶️", "rileggi dalle mail": "🔄", "aggiorna elenco": "!🔄", "aggiorna": "!🔄", "nuovo codice": "🔑",
+  "cerca nelle bollette": "!🔎", "calcola": "!🧮", "confronta con il mercato": "⚖️", "archivia allegati": "📎", "chiedi all'assistente": "💬",
+  "rimanda": "!⏰", "dopo": "!⏰", "conferma": "!✔️", "chiudi la pratica": "✅", "sposta": "📁", "rispondi": "💬",
   "ricerca": "🔎", "richiami": "🔔", "contratti": "📑", "documenti": "📄", "foto": "🖼️", "appunti": "📝", "spese": "💶", "bollette": "🧾", "casa": "🏠", "posta": "✉️"
 };
 const PRESO = "emoUsata";
-const emoji = (t) => E[String(t || "").replace(/\s+/g, " ").trim().toLowerCase()] || "";
+const voce = (t) => E[String(t || "").replace(/\s+/g, " ").trim().toLowerCase()] || "";
 
 export function decora(radice) {
   if (!radice || !radice.querySelectorAll) return 0;
@@ -22,17 +22,20 @@ export function decora(radice) {
     if (b.dataset && b.dataset[PRESO]) continue;
     if (b.querySelector && b.querySelector("svg, .emo")) continue;
     if (b.children && b.children.length) continue;            // solo pulsanti con un solo testo
-    const e = emoji(b.textContent);
-    if (!e) continue;
+    const v = voce(b.textContent);
+    if (!v) continue;
+    const solo = v.charAt(0) === "!", e = solo ? v.slice(1) : v, testo = b.textContent.trim();
     if (b.dataset) b.dataset[PRESO] = "1";
-    if (!b.getAttribute("aria-label")) b.setAttribute("aria-label", b.textContent.trim());
-    b.textContent = e + " " + b.textContent.trim();
+    if (!b.getAttribute("aria-label")) b.setAttribute("aria-label", testo);
+    if (!b.getAttribute("title")) b.setAttribute("title", testo);
+    if (solo && !(b.getAttribute("role") === "tab")) { b.textContent = e; b.classList.add("emo-solo"); }   // emoji molto chiara: niente testo
+    else b.textContent = e + " " + testo;
     n++;
   }
   return n;
 }
 
-export const CSS = "";
+export const CSS = ".emo-solo{min-width:44px;padding-left:12px!important;padding-right:12px!important;font-size:calc(20px * var(--ts,1));line-height:1;display:inline-flex;align-items:center;justify-content:center}";
 
 export function installa(p, W) {
   const rad = p && p.shadowRoot;
