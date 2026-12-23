@@ -919,6 +919,17 @@ def chat_vuole_annullare(text):
 
 # ------------------------------------------------------------------ suggerimenti e riepilogo (solo lettura)
 TEMP_MIN, TEMP_MAX = 16.0, 27.0       # fuori da qui, in una stanza, vale la pena dirlo
+# sensori di temperatura che NON misurano l'aria di una stanza (acqua calda, caldaia, elettrodomestici, processori): niente avviso «fa caldo»
+TEMP_NON_AMBIENTE = ('scaldabagno', 'boiler', 'caldaia', 'acqua', 'water', 'heater', 'forno', 'oven', 'frigo', 'fridge', 'congelator', 'freezer',
+                     'cpu', 'processor', 'soc', 'batteria', 'battery', 'piscina', 'pool', 'serbatoio', 'tank', 'mandata', 'ritorno', 'pannello', 'solare')
+TEMP_ARIA_MAX = 45.0                  # sopra questo valore non e' l'aria di una stanza
+
+
+def _temp_ambiente(e, v):
+    """True se il sensore misura l'aria di una stanza (non uno scaldabagno, una caldaia o un elettrodomestico)."""
+    nome = ('%s %s' % (e.get('id') or '', e.get('nome') or '')).lower()
+    return v <= TEMP_ARIA_MAX and not any(p in nome for p in TEMP_NON_AMBIENTE)
+
 ORA_NOTTE = 23                         # luci accese da qui in poi (fino alle 6) sono "dimenticate"
 ORA_TRAMONTO = 17.5                    # d'inverno e' buio: tapparelle ancora aperte da qui in poi
 APERTURE = ('door', 'window', 'opening', 'garage_door')
@@ -987,7 +998,7 @@ def schede_casa(ents, adesso):
     for e in ents:
         if e['dominio'] == 'sensor' and e['attrs'].get('device_class') == 'temperature' and e['area']:
             v = _num(e['stato'])
-            if v is not None and (v < TEMP_MIN or v > TEMP_MAX):
+            if v is not None and (v < TEMP_MIN or v > TEMP_MAX) and _temp_ambiente(e, v):
                 out.append({'id': 'casa:temp.%s' % e['id'].split('.', 1)[1], 'tipo': 'casa', 'sensibile': False,
                             'titolo': 'Fa freddo' if v < TEMP_MIN else 'Fa molto caldo',
                             'testo': '%s: %s %s.' % (e['area'], _fmt(v), e['attrs'].get('unit_of_measurement') or '°C'),

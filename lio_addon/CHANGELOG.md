@@ -1,5 +1,8 @@
 # Cambiamenti
 
+## 1.5.1
+- «Fa molto caldo» solo per l'aria di una stanza: niente più avvisi per scaldabagno, caldaia, elettrodomestici o valori sopra 45 °C.
+
 ## 1.5.0
 - Ricollega Outlook da Lio, senza Home Assistant: in Impostazioni > Collegamenti (o dal pulsante "Sistema" nella Chat) vedi il codice e il link di Microsoft, accedi tu e Lio si accorge da solo che è collegato.
 - Richiami: Lio tiene d'occhio bollette, pratiche, prezzi, consegne e pagine e ti avvisa quando cambia qualcosa (solo lettura, le proposte le confermi tu).
