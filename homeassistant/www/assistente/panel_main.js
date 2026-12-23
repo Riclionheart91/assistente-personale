@@ -1900,18 +1900,18 @@ class AssistentePanel extends HTMLElement {
     const fatto = h("button", { class: "btn plain", "aria-label": "Chiudi: " + (c.titolo || "la pratica") }, "Chiudi");
     fatto.addEventListener("click", async () => {
       const si = await this._conferma({ titolo: "Chiudere la pratica?", conferma: "Chiudi", testo: "La segno come risolta. La mail non si sposta.", dettagli: [c.titolo || ""] });
-      if (si) this._azione(fatto, () => this.call("chiudi", { id: Number(c.id), conferma: true }), "Pratica chiusa.", () => this._go(this._tab));
+      if (si) this._azione(fatto, () => this.call("chiudi", { id: Number(c.id), conferma: true }), "Pratica chiusa.", () => this._via(fatto));
     });
-    const dopo = h("button", { class: "btn plain", "aria-label": "Rimanda: " + (c.titolo || "la pratica"), title: "Dopo", onclick: () => this._rimanda("p:" + c.id, () => this._go(this._tab)) }, "\u23F0");
+    const dopo = h("button", { class: "btn plain", "aria-label": "Rimanda: " + (c.titolo || "la pratica"), title: "Dopo", onclick: () => this._rimanda("p:" + c.id, () => this._via(dopo)) }, "\u23F0");
     // Cestino = elimina la pratica E la mail (Posta eliminata di Outlook, recuperabile). "Togli" = via dalle pratiche, la mail resta.
     const cest = h("button", { class: "btn plain danger", type: "button", "aria-label": "Elimina pratica e mail: " + (c.titolo || "la pratica"), title: "Elimina pratica e mail" }, "\uD83D\uDDD1\uFE0F");
     cest.addEventListener("click", async () => {
       const si = await this._conferma({ titolo: "Eliminare pratica e mail?", pericolo: true, conferma: "Elimina",
         testo: "La pratica sparisce e l'email va in \u00ABPosta eliminata\u00BB di Outlook (la puoi recuperare da l\u00EC).", dettagli: [c.titolo || ""] });
-      if (si) this._azione(cest, () => this.call("cestina", { id: Number(c.id), conferma: true }).then((r) => { if (r && r.annulla) this._toastAnnulla("Pratica e mail eliminate."); else this._toast("Pratica e mail eliminate."); return r; }), "", () => this._go(this._tab));
+      if (si) this._azione(cest, () => this.call("cestina", { id: Number(c.id), conferma: true }).then((r) => { if (r && r.annulla) this._toastAnnulla("Pratica e mail eliminate."); else this._toast("Pratica e mail eliminate."); return r; }), "", () => this._via(cest));
     });
     const togli = h("button", { class: "btn plain", type: "button", "aria-label": "Togli dalle pratiche, la mail resta: " + (c.titolo || "la pratica"), title: "Togli dalle pratiche (la mail resta)" }, "\u2705");
-    togli.addEventListener("click", () => this._azione(togli, () => this.call("chiudi", { id: Number(c.id), conferma: true }), "Tolta dalle pratiche. La mail resta.", () => this._go(this._tab)));
+    togli.addEventListener("click", () => this._azione(togli, () => this.call("chiudi", { id: Number(c.id), conferma: true }), "Tolta dalle pratiche. La mail resta.", () => this._via(togli)));
     sec.appendChild(h("div", { class: "btn-row" }, soloSeCe ? [apri, dopo, togli, cest] : [apri, fatto, dopo, togli, cest]));
     return sec;
   }
@@ -2177,7 +2177,7 @@ class AssistentePanel extends HTMLElement {
           cest.addEventListener("click", async () => {
             const si = await this._conferma({ titolo: "Eliminare pratica e mail?", pericolo: true, conferma: "Elimina",
               testo: "La pratica sparisce e l'email va in \u00ABPosta eliminata\u00BB di Outlook (la puoi recuperare da l\u00EC).", dettagli: [sc.titolo || ""] });
-            if (si) this._azione(cest, () => this.call("cestina", { id: Number(sc.pratica_id), conferma: true }).then((r) => { if (r && r.annulla) this._toastAnnulla("Pratica e mail eliminate."); else this._toast("Pratica e mail eliminate."); return r; }), "", () => this._go(this._tab));
+            if (si) this._azione(cest, () => this.call("cestina", { id: Number(sc.pratica_id), conferma: true }).then((r) => { if (r && r.annulla) this._toastAnnulla("Pratica e mail eliminate."); else this._toast("Pratica e mail eliminate."); return r; }), "", () => this._via(cest));
           });
           bt.appendChild(cest);
         }
@@ -4088,6 +4088,19 @@ class AssistentePanel extends HTMLElement {
       else this._toast("L'archiviazione sta richiedendo pi\u00F9 del previsto: controlla tra poco nella mail.");
     };
     setTimeout(ciclo, 2500);
+  }
+
+  /* Toglie solo la scheda toccata (con una breve chiusura), senza ridisegnare e ricaricare tutta la pagina. */
+  _via(el) {
+    try {
+      const c = el && el.closest ? el.closest(".adesso, .row") : null;
+      if (!c) { this._go(this._tab); return; }
+      const sec = c.parentElement;
+      c.style.transition = "opacity .18s, max-height .22s, margin .22s, padding .22s";
+      c.style.overflow = "hidden"; c.style.maxHeight = c.offsetHeight + "px";
+      requestAnimationFrame(() => { c.style.opacity = "0"; c.style.maxHeight = "0"; c.style.marginTop = "0"; c.style.marginBottom = "0"; c.style.paddingTop = "0"; c.style.paddingBottom = "0"; });
+      setTimeout(() => { try { c.remove(); if (sec && !sec.querySelector(".adesso, .row") && sec.classList.contains("sec")) sec.remove(); } catch (e) { /* gia' tolta */ } }, 260);
+    } catch (e) { this._go(this._tab); }
   }
 
   _azione(btn, fn, okMsg, dopo) {
