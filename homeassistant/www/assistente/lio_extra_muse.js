@@ -160,6 +160,7 @@ export const CSS = `
 .ch-stato .adesso .btn-row{margin-top:16px;gap:10px;flex-wrap:nowrap;padding:0}
 .ch-stato .adesso .btn-row .btn{min-height:48px;border-radius:24px;font-size:calc(16px * var(--ts,1));font-weight:600}
 .ch-stato .adesso .btn-row .btn.primary{flex:1}
+.ch-stato .adesso .btn-row .btn:not(.primary){flex:0 0 48px;padding:0;font-size:20px;display:inline-flex;align-items:center;justify-content:center}
 .ch-stato .adesso .btn-row .btn.danger{flex:0 0 48px;padding:0;display:inline-flex;align-items:center;justify-content:center;color:var(--danger,#E5776B)}
 .ch-stato .adesso .btn-row .btn{padding-left:14px;padding-right:14px}
 .ch-stato .adesso .btn-row .btn.plain{padding:0 22px;font-weight:500}
