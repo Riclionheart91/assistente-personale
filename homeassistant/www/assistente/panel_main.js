@@ -2011,7 +2011,7 @@ class AssistentePanel extends HTMLElement {
     }
     const adesso = this._cardAdesso(t, true);
     if (adesso) aggiungi(adesso);
-    if (ok()) this._cardProposte(box, ok, aggiungi);
+    if (ok()) this._cardProposte(box, ok, () => {});   // il conteggio resta nella riga di stato sotto "Lio"; la scheda in Chat non serve
   }
 
   /* Feed, in cima: tutto cio' che prima stava in "Oggi" sotto "Poi" (mail da rispondere, da decidere, da comprare, scadenze, agenda). */
@@ -4464,11 +4464,6 @@ class AssistentePanel extends HTMLElement {
       if (scelte.length && !scrivendo()) {
         bolle.appendChild(h("div", { class: "chips", style: "margin:4px 0" }, scelte.map((x) =>
           h("button", { class: "pill", onclick: () => { scelte = []; manda(x.testo || x); } }, x.testo || String(x)))));
-      }
-      if (!this._chat.length && rapide.length && !scrivendo()) {
-        bolle.appendChild(h("div", { class: "lbl", style: "margin-top:8px", text: "Casa" }));
-        bolle.appendChild(h("div", { class: "chips", style: "margin:4px 0" }, rapide.map((x) =>
-          h("button", { class: "pill", onclick: () => manda(x.testo) }, x.etichetta))));
       }
       if (tocco && !scrivendo()) {
         bolle.appendChild(h("button", { class: "btn primary", style: "align-self:flex-start;margin:4px 0", "aria-label": "Conferma: " + tocco.etichetta,
