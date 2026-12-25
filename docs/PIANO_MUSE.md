@@ -98,3 +98,11 @@ RAM del Pi: 4 GB. Da sapere ancora: modello e RAM del MacBook. Per TestFlight se
 Pi: 3 GB usati su 4, CPU 16%. RAM per app: Immich 15,3%, Whisper 7,2%, Jellyfin 3,2%, Lio 2%, Postgres 1,9%.
 Lio non e' cio' che satura il Pi. Le fasi 0-4 si possono fare sul Pi; il browser (Chromium) resta da spostare sul MacBook.
 Picchi (Immich che elabora, Whisper che trascrive) non misurati.
+
+## 7. Browser assistito nell'app iPhone
+Browser interno all'app (WKWebView) per i siti dove serve il tuo account, per primo il carrello Esselunga.
+- Funziona solo con l'app aperta. Pagine pubbliche: lettura leggera sul Pi (`provider_ai.Web`). Navigazioni lunghe: MacBook.
+- La password la scrivi tu; Lio non la legge e non la salva. Le regole di `browser_sicurezza.py` si riusano, con una sola
+  eccezione decisa sito per sito: navigare dentro la sessione che hai aperto tu.
+- Conferma prima di ogni passo che spende o invia; il pagamento lo fai tu. Il testo delle pagine resta dato non attendibile.
+- Ordine: insieme all'app iPhone, dopo le fasi 0 e 1. Richiede l'installazione dal Mac o TestFlight.
