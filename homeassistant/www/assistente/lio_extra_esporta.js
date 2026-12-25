@@ -38,6 +38,7 @@ export function montaPodcast(p, h, box) {
   box.appendChild(area);
   async function disegna() {
     while (area.firstChild) area.removeChild(area.firstChild);
+    try { const M = await import("./lio_extra_muse.js" + (new URL(import.meta.url).search || "")); await M.leggiGiri(p); if (M.giroSpento(p, "podcast")) return; } catch (e) { /* senza il modulo il blocco resta com'era */ }
     let pr = {}; try { pr = (await p.call("podcast_prefs", {})) || {}; } catch (e) { pr = {}; }
     area.appendChild(h("div", { class: "ag-t", text: "Podcast di Lio" }));
     area.appendChild(h("div", { class: "ag-s", text: "Un riepilogo da ascoltare. Si crea solo quando lo chiedi" + (pr.programmato ? " o all'ora programmata." : ".") }));

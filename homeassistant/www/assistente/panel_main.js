@@ -5708,6 +5708,7 @@ class AssistentePanel extends HTMLElement {
           sw.addEventListener("click", () => {
             const nuovo = sw.getAttribute("aria-checked") !== "true";
             sw.setAttribute("aria-checked", nuovo ? "true" : "false");
+            this._giri = Object.assign({}, this._giri, { [g.id]: nuovo }); this._giriT = Date.now();
             this.call("giri_imposta", { id: g.id, attivo: nuovo }).catch(() => { sw.setAttribute("aria-checked", nuovo ? "false" : "true"); this._toast("Non sono riuscito a cambiarlo."); });
           });
           lista.appendChild(h("div", { class: "sw-row" }, h("div", { class: "m" }, h("div", { class: "tt", text: g.nome }), h("div", { class: "ss", text: g.info })), sw));

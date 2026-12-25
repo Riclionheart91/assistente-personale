@@ -61,3 +61,17 @@ assert.ok(!M.vociBarra(M.sezioniOrdinate({ ordine: ["oggi", "posta"] })).some((v
 assert.equal(M.tabDa("oggi"), "chat");
 assert.equal(M.tabDa("feed"), "feed");
 console.log("muse_ui ok (oggi)");
+
+// giri automatici: spento = la voce sparisce, acceso o sconosciuto = resta
+{
+  const p = { _giri: { posta: false, spesa: true } };
+  assert.equal(M.giroSpento(p, "posta"), true);
+  assert.equal(M.giroSpento(p, "spesa"), false);
+  assert.equal(M.giroSpento(p, "podcast"), false);
+  assert.equal(M.giroSpento({}, "posta"), false);
+  const g = await M.leggiGiri({ call: async () => ({ giri: [{ id: "posta", attivo: false }, { id: "spesa", attivo: true }] }) });
+  assert.deepEqual(g, { posta: false, spesa: true });
+  const rotto = await M.leggiGiri({ call: async () => { throw new Error("x"); } });
+  assert.deepEqual(rotto, {});
+  console.log("muse_ui ok (giri)");
+}

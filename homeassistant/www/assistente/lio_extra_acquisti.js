@@ -59,6 +59,7 @@ export function moduloAcquisto(p, h, box, opz) {
 export function montaLista(p, h, box, dire, avvia) {
   const ridisegna = async () => {
     let d = null;
+    try { const M = await import("./lio_extra_muse.js" + (new URL(import.meta.url).search || "")); await M.leggiGiri(p); if (M.giroSpento(p, "spesa")) { vuota(box); return; } } catch (e) { /* senza il modulo la lista resta com'era */ }
     try { d = await p.call("acquisti_lista"); } catch (e) { d = null; }
     vuota(box);
     if (!d) return;

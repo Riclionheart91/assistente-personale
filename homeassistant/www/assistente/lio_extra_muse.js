@@ -222,6 +222,18 @@ export const TAB_VALIDI = ["chat", "feed", "idee", "obiettivi", "libreria", "pos
 /* "Oggi" non e' piu' una schermata: stato, Adesso e proposte stanno nella Chat, "Da fare adesso" nel Feed. I vecchi collegamenti aprono la Chat. */
 export const ALIAS_TAB = { oggi: "chat" };
 export const tabDa = (id) => (Object.prototype.hasOwnProperty.call(ALIAS_TAB, id) ? ALIAS_TAB[id] : id);
+/* Giri automatici (Impostazioni > Giri automatici): spento = la voce sparisce dalle schermate, senza cancellare nulla. Cache sul pannello. */
+export async function leggiGiri(p, forza) {
+  try {
+    if (!forza && p._giri && Date.now() - (p._giriT || 0) < 60000) return p._giri;
+    const d = await p.call("giri_stato");
+    const g = {};
+    for (const x of (d && d.giri) || []) g[x.id] = x.attivo !== false;
+    p._giri = g; p._giriT = Date.now();
+  } catch (e) { p._giri = p._giri || {}; }
+  return p._giri;
+}
+export const giroSpento = (p, id) => !!(p && p._giri && p._giri[id] === false);
 export const MAX_BARRA = 5;
 export const CHIAVE_MENU = "lio_menu_sezioni";
 const VERSIONE_MENU = 2;
@@ -422,8 +434,9 @@ function rigaSezione(p, h, s, opz) {
 /* Foglio "Menu": sezioni nell'ordine scelto (pressione lunga o pulsante "Riordina" per spostarle) e, sotto, le chat laterali. */
 export function apriMenu(p, h, opz) {
   const st = (opz && opz.storage) || prova(() => localStorage);
+  leggiGiri(p);
   p._foglio("Menu", (corpo, chiudi) => {
-    let elenco = leggiMenu(st);
+    let elenco = leggiMenu(st).filter((x) => !(x.id === "posta" && giroSpento(p, "posta")));
     let riordina = false;
     const lista = h("div", { class: "mu-lista", role: "list", "aria-label": "Sezioni" });
     const azioni = h("div", { class: "mu-azioni" });
