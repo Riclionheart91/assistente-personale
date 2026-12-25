@@ -90,6 +90,10 @@ function risp(cmd, args) {
   return {};
 }
 
+const etichetta = (el, t) => all(el.shadowRoot, (n) => n.tag === "button" && n.attrs["aria-label"] === t)[0];
+const vaiSoldi = async (el) => { el._go("wallet"); await tick(40); };
+const apriImpostazioni = async (el) => { await vaiSoldi(el); etichetta(el, "Impostazioni").click(); await tick(40); };
+
 // 1. correlazione richiesta/risposta e rendering sicuro
 {
   const { el, sent } = nuovo();
@@ -139,7 +143,7 @@ function risp(cmd, args) {
   el._go("wallet"); await tick(40);   // Soldi non e' piu' nella barra: si apre da Menu, Chat e notifiche
   assert.ok(sent.some((s) => s.cmd === "wallet_scheda") && sent.some((s) => s.cmd === "wallet_verifica"));
   assert.ok(el.shadowRoot.textContent.includes("Foorban"), "mostra la spesa da verificare");
-  byText(el.shadowRoot, "Approva tutte (1)")[0].click(); await tick(10);
+  etichetta(el, "Approva Foorban").click(); await tick(10);
   assert.ok(!sent.some((s) => s.cmd === "wallet_approva"), "nessuna approvazione prima della conferma");
   const conf = all(el.shadowRoot, (n) => n.tag === "button" && n.textContent === "Approva");
   conf[conf.length - 1].click(); await tick(30);
@@ -150,8 +154,8 @@ function risp(cmd, args) {
 {
   const { el, sent } = nuovo();
   await tick(30);
-  all(el.shadowRoot, (n) => n.tag === "button" && n.attrs["aria-label"] === "Soldi")[0].click(); await tick(30);
-  all(el.shadowRoot, (n) => n.tag === "button" && n.attrs["aria-label"] === "Apri le bollette")[0].click(); await tick(40);
+  await vaiSoldi(el);
+  etichetta(el, "Apri le bollette").click(); await tick(40);
   assert.ok(sent.some((s) => s.cmd === "bollette"));
   assert.ok(el.shadowRoot.textContent.includes("Enel"), "mostra la bolletta");
   all(el.shadowRoot, (n) => n.tag === "button" && n.attrs["aria-label"] === "Apri la bolletta Enel")[0].click(); await tick(10);
@@ -166,14 +170,14 @@ function risp(cmd, args) {
 {
   const { el } = nuovo();
   await tick(30);
-  all(el.shadowRoot, (n) => n.tag === "button" && n.attrs["aria-label"] && n.attrs["aria-label"].startsWith("Apri la pratica"))[0].click(); await tick(30);
+  etichetta(el, "Apri: Bolletta").click(); await tick(30);
   assert.ok(all(el.shadowRoot, (n) => n.tag === "span" && n.textContent === "Conferma").length, "etichetta del tipo sulla bozza");
 }
 // 7. Impostazioni: regole imparate, "Dimentica" parte solo dopo la conferma
 {
   const { el, sent } = nuovo();
   await tick(30);
-  all(el.shadowRoot, (n) => n.tag === "button" && n.attrs["aria-label"] === "Impostazioni")[0].click(); await tick(40);
+  await apriImpostazioni(el);
   el._impVai("impara"); await tick(40);
   assert.ok(sent.some((s) => s.cmd === "memorie"));
   assert.ok(el.shadowRoot.textContent.includes("Cosa ho imparato dalle tue correzioni"));
@@ -192,8 +196,8 @@ function risp(cmd, args) {
 {
   const { el, sent } = nuovo();
   await tick(30);
-  all(el.shadowRoot, (n) => n.tag === "button" && n.attrs["aria-label"] === "Impostazioni")[0].click(); await tick(40);
-  all(el.shadowRoot, (n) => n.tag === "button" && n.className === "imp-row" && n.textContent.startsWith("Registro delle azioni"))[0].click(); await tick(40);
+  await apriImpostazioni(el);
+  all(el.shadowRoot, (n) => n.tag === "button" && n.className === "imp-row" && n.textContent.startsWith("Registro: cosa ha fatto Lio"))[0].click(); await tick(40);
   const r = sent.find((x) => x.cmd === "registro");
   assert.ok(r && r.args.limit === 100 && r.args.conferma === undefined, "registro in sola lettura");
   const t = el.shadowRoot.textContent;
@@ -205,13 +209,16 @@ function risp(cmd, args) {
 {
   const { el, sent } = nuovo();
   await tick(30);
-  all(el.shadowRoot, (n) => n.tag === "button" && n.attrs["aria-label"] === "Soldi")[0].click(); await tick(30);
-  all(el.shadowRoot, (n) => n.tag === "button" && n.attrs["aria-label"] === "Apri le bollette")[0].click(); await tick(40);
+  await vaiSoldi(el);
+  etichetta(el, "Apri le bollette").click(); await tick(40);
   assert.ok(el.shadowRoot.textContent.includes("Più alta del solito"), "badge anomalia nella lista");
   assert.ok(el.shadowRoot.textContent.includes("Offerta X"), "avviso di risparmio");
   all(el.shadowRoot, (n) => n.tag === "button" && n.attrs["aria-label"] === "Apri la bolletta Enel")[0].click(); await tick(10);
   assert.ok(!sent.some((s) => s.cmd === "bolletta_reclamo"), "nessuna bozza finche' non la chiedi");
-  byText(el.shadowRoot, "Prepara una bozza di reclamo")[0].click(); await tick(30);
+  byText(el.shadowRoot, "Prepara una bozza di reclamo")[0].click(); await tick(10);
+  assert.ok(!sent.some((s) => s.cmd === "bolletta_reclamo"), "nessuna bozza prima della conferma");
+  const prepara = all(el.shadowRoot, (n) => n.tag === "button" && n.textContent === "Prepara");
+  prepara[prepara.length - 1].click(); await tick(30);
   assert.ok(sent.some((s) => s.cmd === "bolletta_reclamo" && s.args.id === 7));
   assert.ok(byText(el.shadowRoot, "Copia").length > 0, "pulsante Copia");
   assert.ok(el.shadowRoot.textContent.includes("Non l'ho inviata"));
@@ -221,7 +228,7 @@ function risp(cmd, args) {
 {
   const { el, sent } = nuovo();
   await tick(30);
-  all(el.shadowRoot, (n) => n.tag === "button" && n.attrs["aria-label"] === "Impostazioni")[0].click(); await tick(40);
+  await apriImpostazioni(el);
   el._impVai("posta"); await tick(40);
   assert.ok(sent.some((s) => s.cmd === "regole"));
   assert.ok(el.shadowRoot.textContent.includes("Le mie regole"));
@@ -263,13 +270,13 @@ function risp(cmd, args) {
 {
   const { el, sent } = nuovo();
   await tick(30);
-  all(el.shadowRoot, (n) => n.tag === "button" && n.attrs["aria-label"] === "Posta")[0].click(); await tick(40);
+  el._postaElenco = true; el._go("posta"); await tick(40);
   assert.ok(sent.some((s) => s.cmd === "mail"));
   const bollino = all(el.shadowRoot, (n) => n.className === "badge danger" && n.textContent === "Non consegnata");
   assert.ok(bollino.length >= 1, "bollino rosso Non consegnata");
   assert.ok(el.shadowRoot.textContent.includes("mario@esempio.it") && el.shadowRoot.textContent.includes("Microsoft ha bloccato"), "mostra destinatario e motivo");
 }
-// 7. Impostazioni: giorni del sollecito, solo numeri validi
+// 11b. Impostazioni: giorni del sollecito, solo numeri validi
 {
   const { el, sent } = nuovo();
   await tick(30);
@@ -286,44 +293,41 @@ function risp(cmd, args) {
 {
   const { el, sent } = nuovo();
   await tick(30);
-  all(el.shadowRoot, (n) => n.tag === "button" && n.attrs["aria-label"] === "Soldi")[0].click(); await tick(30);
-  all(el.shadowRoot, (n) => n.tag === "button" && n.attrs["aria-label"] === "Apri le bollette")[0].click(); await tick(40);
+  await vaiSoldi(el);
+  etichetta(el, "Apri le bollette").click(); await tick(40);
   assert.ok(el.shadowRoot.textContent.includes("Il mio contratto"), "scheda del contratto");
-  byText(el.shadowRoot, "Salva il contratto")[0].click(); await tick(10);
+  byText(el.shadowRoot, "Salva a mano")[0].click(); await tick(10);
   assert.ok(!sent.some((s) => s.cmd === "contratto_salva"), "nessun salvataggio prima della conferma");
   const conf = all(el.shadowRoot, (n) => n.tag === "button" && n.textContent === "Salva");
   conf[conf.length - 1].click(); await tick(30);
   const c = sent.find((s) => s.cmd === "contratto_salva");
   assert.ok(c && c.args.conferma === true);
 }
-// 13. Nuovo layout: 4 schede, barra Chiedi sempre visibile, coda "Da decidere" in Oggi
+// 13. Barra in basso e coda "Da decidere": la bozza non parte senza conferma, il suggerimento della chat parte come messaggio
 {
   const { el, sent } = nuovo();
   await tick(40);
-  const nomi = all(el.shadowRoot, (n) => n.tag === "button").map((n) => n.attrs["aria-label"]);
-  for (const t of ["Oggi", "Posta", "Soldi", "Agenda"]) assert.ok(nomi.includes(t), "scheda " + t);
-  assert.ok(!nomi.includes("Chat") && !nomi.includes("Wallet"), "niente piu' scheda Chat ne' Wallet");
-  assert.ok(sent.some((x) => x.cmd === "decisioni"), "Oggi chiede le decisioni");
-  assert.ok(el.shadowRoot.textContent.includes("Da decidere"), "coda di decisioni");
-  assert.ok(el.shadowRoot.textContent.includes("Preventivo cucina"), "bozza nella coda");
-  const inviaBozza = byText(el.shadowRoot, "Invia")[0];
-  inviaBozza.click(); await tick(10);
+  const nomi = all(el.shadowRoot, (n) => n.tag === "button").map((n) => n.attrs["aria-label"] || n.textContent);
+  for (const t of ["Chat", "Feed", "Obiettivi", "Libreria"]) assert.ok(nomi.includes(t), "scheda " + t);
+  assert.ok(!nomi.includes("Oggi") && !nomi.includes("Wallet"), "niente schede Oggi e Wallet");
+  etichetta(el, "Spese del mese").click(); await tick(30);
+  const ch = sent.find((x) => x.cmd === "chat");
+  assert.ok(ch && ch.args.text === "Spese del mese", "il suggerimento parte come messaggio");
+  const box = document.createElement("div");
+  el._decisioni(box, [], () => {}); await tick(40);
+  assert.ok(sent.some((x) => x.cmd === "decisioni") && box.textContent.includes("Preventivo cucina"), "bozza nella coda");
+  byText(box, "Invia")[0].click(); await tick(10);
   assert.ok(!sent.some((x) => x.cmd === "bozza"), "nessun invio prima della conferma");
   byText(el.shadowRoot, "Annulla")[0].click(); await tick(10);
   assert.ok(!sent.some((x) => x.cmd === "bozza"), "annullato: nessun invio");
-  all(el.shadowRoot, (n) => n.tag === "button" && n.attrs["aria-label"] === "Chiedi all'assistente")[0].click(); await tick(10);
-  assert.ok(all(el.shadowRoot, (n) => n.attrs && n.attrs.role === "dialog" && n.attrs["aria-label"] === "Chiedi all'assistente").length, "si apre il pannello Chiedi");
-  byText(el.shadowRoot, "Spese del mese")[0].click(); await tick(30);
-  const ch = sent.find((x) => x.cmd === "chat");
-  assert.ok(ch && ch.args.text === "Spese del mese", "il suggerimento parte come messaggio");
 }
 // 14. Impostazioni stile iPhone: elenco di voci, ogni voce apre la sua pagina, "Impostazioni" torna indietro
 {
   const { el, sent } = nuovo();
   await tick(30);
-  all(el.shadowRoot, (n) => n.tag === "button" && n.attrs["aria-label"] === "Impostazioni")[0].click(); await tick(40);
+  await apriImpostazioni(el);
   const t0 = el.shadowRoot.textContent;
-  for (const v of ["Collegamenti", "Notifiche", "Privacy e IA", "Soldi", "Cosa ho imparato", "Copie e MEGA", "Registro delle azioni"]) assert.ok(t0.includes(v), "voce " + v);
+  for (const v of ["Integrazioni", "Notifiche", "Privacy e IA", "Soldi", "Memoria", "Copie e cloud", "Registro: cosa ha fatto Lio"]) assert.ok(t0.includes(v), "voce " + v);
   assert.ok(!t0.includes("Briefing del mattino"), "i dettagli stanno nelle sotto-pagine");
   all(el.shadowRoot, (n) => n.tag === "button" && n.className === "imp-row" && n.textContent.startsWith("Notifiche"))[0].click(); await tick(30);
   assert.ok(el.shadowRoot.textContent.includes("Briefing del mattino"), "pagina Notifiche");

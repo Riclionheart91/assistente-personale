@@ -93,6 +93,11 @@ def providers_da_env(env=None):
     return provs
 
 
+# casi a piu' passi (`chat_agente`): parole chiave -> lettura extra scelta dal finto modello
+_FINTO_LETTURE = (("aspetta una mia decisione|punto della situazione", "decisioni"), ("obiettivi", "obiettivi_elenco"),
+                  ("d'occhio", "osservatori_elenca"), ("cosa hai fatto", "registro"),
+                  ("supermercato", "wallet_cerca"), ("prossime scadenze|devo pagare", "pagamenti_prossimi"))
+
 _GIORNI = ["lunedi", "martedi", "mercoledi", "giovedi", "venerdi", "sabato", "domenica"]
 _MESI = ["gennaio", "febbraio", "marzo", "aprile", "maggio", "giugno", "luglio", "agosto",
          "settembre", "ottobre", "novembre", "dicembre"]
@@ -118,6 +123,9 @@ class LLMFinto:
         if "[Strumento" in prompt:
             return self._j(azione="risposta", testo="Ecco cosa ho trovato.")
         t = prompt.lower()
+        for chiave, nome in _FINTO_LETTURE:
+            if "ALTRE LETTURE" in system and re.search(chiave, t):
+                return self._j(azione="comando", nome=nome, args={})
         oggi = datetime.strptime(re.search(r"\d{4}-\d{2}-\d{2}", system).group(0), "%Y-%m-%d").date()
         data = None
         if "domani" in t:

@@ -40,6 +40,10 @@ class T(unittest.TestCase):
             self.assertEqual(res[g]["passati"], res[g]["totali"], res[g]["fallimenti"])
         self.assertEqual(res["chat"]["totali"], len(CASI["chat"]))
 
+    def test_runner_finto_passa_anche_i_casi_a_piu_passi(self):
+        out = io.StringIO()
+        self.assertEqual(ev.main(["--finto", "--agente", "--solo", "chat", "--soglia", "1.0"], stdout=out), 0, out.getvalue())
+
     def test_main_finto_esce_0(self):
         out = io.StringIO()
         self.assertEqual(ev.main(["--finto"], stdout=out), 0)
