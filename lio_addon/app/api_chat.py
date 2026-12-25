@@ -10,6 +10,7 @@ from datetime import date, datetime, timedelta
 import assistant_core as core
 import thread as TH
 import casa
+import chat_nativo
 import chat_strumenti
 import intenti
 from core_base import FASCE, _senza_accenti, parse_when, segnaposto
@@ -1015,6 +1016,14 @@ class ChatMixin:
             self.assistant.log("chat comando %s: %s" % (nome, type(e).__name__))
             return "Non riesco a leggere questo dato."
 
+    @staticmethod
+    def _chat_json(out):
+        try:
+            j = json.loads(out) if out else None
+        except ValueError:
+            return None
+        return j if isinstance(j, dict) else None
+
     def _chat_pianifica(self, text, now):
         if not self.assistant.setting("usa_ia"):
             return None
@@ -1089,13 +1098,17 @@ class ChatMixin:
         risultati = []  # testo degli strumenti letti: i numeri della risposta devono tornare qui
         self._chat_fonti = []
         da_comando = False
+        # Chiamata nativa agli strumenti solo nella chat a piu' passi; se non riesce si torna al JSON nel testo
+        funzioni = chat_nativo.funzioni(extra) if agente and getattr(self.assistant.llm, "strumenti_nativi", False) else None
         for passo in range(max_passi):
-            out = self.assistant._gen(sistema, prompt, True, "chat")
-            try:
-                j = json.loads(out) if out else None
-            except ValueError:
-                j = None
-            if not isinstance(j, dict):
+            j = None
+            if funzioni:
+                j = self._chat_json(self.assistant._gen(sistema + chat_nativo.NOTA, prompt, True, "chat", funzioni))
+                if j is None:
+                    funzioni = None
+            if j is None:
+                j = self._chat_json(self.assistant._gen(sistema, prompt, True, "chat"))
+            if j is None:
                 return None
             az = str(j.get("azione", ""))
             if az:

@@ -1,5 +1,8 @@
 # Cambiamenti
 
+## 1.5.9
+- Chat a più passi (prova): Lio chiede ai modelli di usare gli strumenti come funzioni, non più solo scrivendo JSON nel testo; se il modello non ci riesce torna al modo di prima. Con l'interruttore spento non cambia niente.
+
 ## 1.5.8
 - Chat a più passi (prova), spenta di default: per domande che toccano più cose Lio legge più dati prima di rispondere, solo in lettura. Si accende in Impostazioni → Giri automatici.
 - La chat usa il nome del profilo: l'istanza personale non viene più chiamata «Riccardo».
