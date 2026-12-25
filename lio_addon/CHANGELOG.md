@@ -1,5 +1,8 @@
 # Cambiamenti
 
+## 1.5.13
+- Casa: Home Assistant rifiutava la lettura di stanze e dispositivi, e Lio riprovava entità per entità restando bloccato oltre un minuto dopo ogni riavvio. Corretto.
+
 ## 1.5.12
 - SearXNG: l'indirizzo si scrive dall'app (Ricerca web → SearXNG). Nel repository c'è l'app «SearXNG (per Lio)» da installare sul Raspberry.
 
