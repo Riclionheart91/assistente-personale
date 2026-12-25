@@ -3,11 +3,13 @@ import json
 import os
 import sys
 import unittest
+from unittest import mock
 
 sys.path.insert(0, os.path.dirname(__file__))
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', 'appdaemon', 'apps', 'mail_assistant'))
 import chat_nativo as N  # noqa: E402
 import chat_strumenti as S  # noqa: E402
+import provider_ai  # noqa: E402
 import sources  # noqa: E402
 from test_chat_agente import app_con, chiedi  # noqa: E402
 
@@ -68,6 +70,16 @@ class Richieste(unittest.TestCase):
         router(GROQ, r, inviati).generate('s', 'p', True, 'chat')
         self.assertNotIn('tools', inviati[0])
         self.assertIn('response_format', inviati[0])
+
+
+class NomeDelClient(unittest.TestCase):
+    def test_nessuna_chiamata_ai_modelli_si_presenta_come_python_urllib(self):
+        for funzione in (sources._post_default, provider_ai._http_post):
+            with mock.patch('urllib.request.urlopen') as apri:
+                apri.return_value.__enter__.return_value.status = 200
+                apri.return_value.__enter__.return_value.read.return_value = b'{}'
+                funzione('https://x.example', {'Authorization': 'k'}, {})
+            self.assertIn('LioAssistant', apri.call_args[0][0].get_header('User-agent'))
 
 
 class Nativo:

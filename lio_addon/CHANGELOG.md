@@ -1,6 +1,7 @@
 # Cambiamenti
 
 ## 1.5.9
+- Groq rispondeva sempre 403 e non faceva da riserva quando Gemini non era disponibile: ora Lio si presenta con il proprio nome.
 - Chat a più passi (prova): Lio chiede ai modelli di usare gli strumenti come funzioni, non più solo scrivendo JSON nel testo; se il modello non ci riesce torna al modo di prima. Con l'interruttore spento non cambia niente.
 
 ## 1.5.8

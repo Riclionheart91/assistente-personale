@@ -777,10 +777,14 @@ class GraphClient:
 # Router IA con quote
 # ---------------------------------------------------------------------------
 
+# Groq (dietro Cloudflare) rifiuta con 403, errore 1010, il nome predefinito «Python-urllib»
+AGENTE_HTTP = "LioAssistant/1.0"
+
+
 def _post_default(url, headers, body, timeout=60):
     """POST JSON di default. Ritorna (status, dict). Se c'e' Retry-After lo riporto in dict['_retry_after'] (secondi)."""
     req = urllib.request.Request(url, data=json.dumps(body).encode(),
-                                 headers=dict(headers), method="POST")
+                                 headers={"User-Agent": AGENTE_HTTP, **headers}, method="POST")
     attesa = None
     try:
         with urllib.request.urlopen(req, timeout=timeout) as r:
