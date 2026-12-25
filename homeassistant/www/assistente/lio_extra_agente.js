@@ -454,6 +454,22 @@ export function montaImpostazioni(p, h, box) {
     });
   }
 
+  function foglioIndirizzo(attuale) {
+    p._foglio("Indirizzo di SearXNG", (c, chiudi) => {
+      const campo = h("input", { class: "ag-campo", type: "url", autocomplete: "off", "aria-label": "Indirizzo di SearXNG", placeholder: "http://..." });
+      campo.value = attuale || "http://7e9c44b6-searxng:8080";
+      c.appendChild(h("div", { class: "ag-s", text: "Se usi l'app SearXNG sul Raspberry lascia l'indirizzo proposto." }));
+      c.appendChild(campo);
+      const ok = h("button", { class: "btn primary" }, "Salva e usa");
+      ok.addEventListener("click", async () => {
+        ok.disabled = true;
+        try { await p.call("agente_web_collega", { servizio: "searxng", indirizzo: String(campo.value || "").trim(), conferma: true }); chiudi(); await carica(); } catch (e) { dire(e.message); }
+        ok.disabled = false;
+      });
+      c.appendChild(h("div", { class: "ag-btns" }, ok));
+    });
+  }
+
   function disegna() {
     vuota(corpo);
     if (!st) { corpo.appendChild(h("div", { class: "ag-vuoto", text: "L'Assistente non è ancora disponibile sul tuo Lio." })); return; }
@@ -492,16 +508,18 @@ export function montaImpostazioni(p, h, box) {
     })));
     corpo.appendChild(riga("Leggi anche le pagine", "Apre i primi risultati per un estratto breve.", interruttore("Leggi anche le pagine", !!c.web_fetch, (a) => config({ web_fetch: a }))));
     (st.web || []).forEach((w) => {
-      const carta = riga(w.nome, (w.collegato ? "Disponibile" : "Serve la chiave") + (w.scelto ? " · in uso" : "") + " · " + w.costo, null);
+      const carta = riga(w.nome, (w.collegato ? "Disponibile" : w.id === "searxng" ? "Serve l'indirizzo" : "Serve la chiave") + (w.scelto ? " · in uso" : "") + " · " + w.costo, null);
       const bt = h("div", { class: "ag-btns" });
       const us = h("button", { class: "btn plain" }, w.scelto ? "In uso" : "Usa");
       us.disabled = !!w.scelto;
       us.addEventListener("click", async () => {
-        if (w.id === "duckduckgo" || w.id === "searxng") { try { await p.call("agente_web_collega", { servizio: w.id, conferma: true }); await carica(); } catch (e) { dire(e.message); } }
+        if (w.id === "searxng" && !w.collegato) foglioIndirizzo(w.indirizzo);
+        else if (w.id === "duckduckgo" || w.id === "searxng") { try { await p.call("agente_web_collega", { servizio: w.id, conferma: true }); await carica(); } catch (e) { dire(e.message); } }
         else foglioChiave("Chiave " + w.nome, "agente_web_collega", { servizio: w.id }, w.nome);
       });
       bt.appendChild(us);
       if (w.scelto) { const pr = h("button", { class: "btn plain" }, "Prova"); pr.addEventListener("click", async () => { pr.disabled = true; try { const r = await p.call("agente_web_prova"); dire(r.messaggio); } catch (e) { dire(e.message); } pr.disabled = false; }); bt.appendChild(pr); }
+      if (w.id === "searxng") { const ind = h("button", { class: "btn plain" }, "Indirizzo"); ind.addEventListener("click", () => foglioIndirizzo(w.indirizzo)); bt.appendChild(ind); }
       carta.appendChild(bt);
       corpo.appendChild(carta);
     });

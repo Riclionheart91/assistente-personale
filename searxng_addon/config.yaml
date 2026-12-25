@@ -1,0 +1,13 @@
+name: SearXNG (per Lio)
+version: "1.0.0"
+slug: searxng
+description: Il tuo motore di ricerca, usato da Lio. Nessuna chiave, nessun piano. Non apre porte sulla rete di casa.
+url: https://github.com/Riclionheart91/assistente-personale
+arch:
+  - aarch64
+  - amd64
+init: false
+startup: application
+boot: auto
+options: {}
+schema: {}
