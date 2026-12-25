@@ -120,7 +120,13 @@ export function apri(p, h, o) {
 
   const svuota = (n) => { while (n.firstChild) n.removeChild(n.firstChild); };
 
-  const sess = C.creaSessione({
+  const base = {
+    manda: (t) => { if (!bus.api || !bus.api.manda) throw new Error("chat chiusa"); ultimoUtente = t; return bus.api.manda(t); },
+    onTesto: (t) => { testo.textContent = t; },
+    onCambio: (s) => disegna(s),
+  };
+  /* chiamata continua (prova): se e' pronta la sessione e' quella con microfono sempre aperto, altrimenti la solita a turni */
+  const sess = (typeof o.continua === "function" && prova(() => o.continua(base))) || C.creaSessione({
     SR, ss: W.speechSynthesis, Utt: W.SpeechSynthesisUtterance,
     pausaMic: /iP(hone|ad|od)/.test((W.navigator && W.navigator.userAgent) || "") || (/Macintosh/.test((W.navigator && W.navigator.userAgent) || "") && (W.navigator.maxTouchPoints || 0) > 1),
     manda: (t) => { if (!bus.api || !bus.api.manda) throw new Error("chat chiusa"); ultimoUtente = t; return bus.api.manda(t); },

@@ -40,6 +40,7 @@ from api_idee import IdeeMixin, modulo_idee  # noqa: E402
 from api_personalita import PersonalitaMixin, modulo_personalita  # noqa: E402
 from api_esporta import EsportaMixin, modulo_esporta  # noqa: E402
 from api_giri import GiriMixin, modulo_giri  # noqa: E402
+from api_chiamata import ChiamataMixin, modulo_chiamata  # noqa: E402
 from api_mcp import McpMixin, modulo_mcp  # noqa: E402
 from api_browser import BrowserMixin, modulo_browser  # noqa: E402
 from api_obiettivi import ObiettiviMixin, modulo_obiettivi  # noqa: E402
@@ -101,7 +102,7 @@ COMANDI_LENTI = frozenset({"contratto_analizza", "agente_provider_prova", "agent
                            # foto di documenti: scrivono file, leggono il testo (se c'e' un lettore) e parlano con MEGA
                            "documento_foto", "documento_proponi", "documento_crea", "documento_carica_mega"})
 
-class MailAssistant(GiriMixin, CasaMixin, ControlliMixin, OrchestratoreMixin, AgenteMixin, AcquistiMixin, ConnettoriMixin, SpesaMixin, SaluteMixin, ContrattiMixin, ObiettiviMixin, BrowserMixin, PagineMixin, EsportaMixin, IdeeMixin, PersonalitaMixin, OsservatoriMixin, RichiamiMixin, OutlookLoginMixin, MemoriaMixin, McpMixin, PermessiMixin, ControlloreMixin, AnagraficaMixin, CloudCollegaMixin, ChatMixin, hass.Hass):
+class MailAssistant(ChiamataMixin, GiriMixin, CasaMixin, ControlliMixin, OrchestratoreMixin, AgenteMixin, AcquistiMixin, ConnettoriMixin, SpesaMixin, SaluteMixin, ContrattiMixin, ObiettiviMixin, BrowserMixin, PagineMixin, EsportaMixin, IdeeMixin, PersonalitaMixin, OsservatoriMixin, RichiamiMixin, OutlookLoginMixin, MemoriaMixin, McpMixin, PermessiMixin, ControlloreMixin, AnagraficaMixin, CloudCollegaMixin, ChatMixin, hass.Hass):
     todo_attivo = True  # initialize() lo mette a False se apps.yaml non dice altrimenti
     metriche = None     # initialize() crea metriche.Metriche(); nei test resta None
     SUGG_FRESCO = 30.0     # secondi: una copia dei suggerimenti cosi' giovane si da' senza fare altro
@@ -156,6 +157,7 @@ class MailAssistant(GiriMixin, CasaMixin, ControlliMixin, OrchestratoreMixin, Ag
             r.aggiungi(modulo_libreria(self))
             r.aggiungi(modulo_esporta(self))
             r.aggiungi(modulo_giri(self))
+            r.aggiungi(modulo_chiamata(self))
             r.aggiungi(modulo_pagine(self))
             r.aggiungi(modulo_thread(self))
             r.aggiungi(modulo_anagrafica(self))

@@ -1,5 +1,8 @@
 # Cambiamenti
 
+## 1.5.7
+- Chiamata continua (prova), spenta di default: microfono sempre aperto e voce di Lio da un motore vocale di Home Assistant, interrompibile come al telefono. Si accende in Impostazioni → Giri automatici; serve Whisper e un motore vocale (meglio locale, es. Piper).
+
 ## 1.5.6
 - Casa: i sensori di temperatura esterni (modulo outdoor, giardino, balcone…) non generano più l'avviso «Fa freddo» come se fossero una stanza.
 

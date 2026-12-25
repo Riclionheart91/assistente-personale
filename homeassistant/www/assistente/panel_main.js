@@ -4839,9 +4839,11 @@ class AssistentePanel extends HTMLElement {
   _apriChiamata() {
     if (this._chiamata) { this._chiamata.mostra(); return; }
     if (!(EXTRA && EXTRA.caricaChiamata)) { this._toast("La chiamata a voce non \u00E8 disponibile."); return; }
-    EXTRA.caricaChiamata().then((M) => {
+    EXTRA.caricaChiamata().then(async (M) => {
       if (!M || !M.apri) { this._toast("La chiamata a voce non \u00E8 disponibile."); return; }
-      M.apri(this, h, { bus: this._voceBus, call: (c, a) => this.call(c, a), toast: (t) => this._toast(t) });
+      let continua = null;   // chiamata continua (prova): solo se accesa e pronta, altrimenti resta quella di prima
+      try { const D = await import("./lio_extra_dialogo.js" + SFX); continua = await D.preparaContinua(this); } catch (e) { continua = null; }
+      M.apri(this, h, { bus: this._voceBus, call: (c, a) => this.call(c, a), toast: (t) => this._toast(t), continua });
     }, () => this._toast("La chiamata a voce non \u00E8 disponibile."));
   }
 
@@ -5702,6 +5704,26 @@ class AssistentePanel extends HTMLElement {
       const lista = h("div", { class: "list" });
       b.appendChild(h("section", { class: "sec" }, lista));
       b.appendChild(h("div", { class: "imp-foot", text: "Spento: il controllo automatico salta, ma non cancello nulla. Le azioni a mano restano." }));
+      const cont = h("div", { class: "list" });
+      b.appendChild(h("section", { class: "sec" }, cont));
+      b.appendChild(h("div", { class: "imp-foot", text: "Chiamata continua (prova): il microfono resta aperto e Lio ha una voce vera di Home Assistant, così puoi interromperlo come al telefono. Serve Whisper e un motore vocale (meglio uno locale, come Piper). Il testo che Lio dice va solo al motore che scegli." }));
+      this.call("voce_continua_stato").then((d) => {
+        d = d || {};
+        const sw = h("button", { class: "sw", role: "switch", "aria-checked": d.attiva ? "true" : "false", "aria-label": "Chiamata continua" });
+        sw.addEventListener("click", () => {
+          const nuovo = sw.getAttribute("aria-checked") !== "true";
+          sw.setAttribute("aria-checked", nuovo ? "true" : "false");
+          this.call("voce_continua_imposta", { attiva: nuovo }).catch(() => { sw.setAttribute("aria-checked", nuovo ? "false" : "true"); this._toast("Non sono riuscito a cambiarlo."); });
+        });
+        cont.appendChild(h("div", { class: "sw-row" }, h("div", { class: "m" }, h("div", { class: "tt", text: "Chiamata continua (prova)" }), h("div", { class: "ss", text: "Spenta: la chiamata resta a turni" })), sw));
+        const sel = h("select", { "aria-label": "Motore vocale" }, h("option", { value: "" }, "Scegli il motore vocale"),
+          (d.motori || []).map((m) => h("option", { value: m }, m)));
+        sel.value = d.tts || "";
+        sel.addEventListener("change", () => {
+          this.call("voce_continua_imposta", { tts: sel.value }).then(() => this._toast(sel.value ? "Motore vocale scelto." : "Motore vocale tolto."), (e) => this._toast((e && e.message) || "Motore non valido."));
+        });
+        cont.appendChild(h("div", { class: "sw-row" }, h("div", { class: "m" }, h("div", { class: "tt", text: "Motore vocale" })), sel));
+      }, () => {});
       this._gruppoInterruttori(b, s, [["router_intenti", "Capisci più richieste (prova): meteo"]],
         "In prova, spento di default. Con l'interruttore acceso Lio risponde a «che tempo fa oggi?» leggendo il meteo di Home Assistant (devi consentirlo in Impostazioni > Casa).");
       this.call("giri_stato").then((d) => {
