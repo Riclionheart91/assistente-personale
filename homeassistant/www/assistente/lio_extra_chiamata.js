@@ -29,6 +29,17 @@ export const CSS = `
 .cm .imp{position:absolute;left:0;right:0;bottom:0;z-index:15;background:var(--card);border-radius:var(--r-sheet,28px) var(--r-sheet,28px) 0 0;padding:16px 18px calc(env(safe-area-inset-bottom,0px) + 16px);display:flex;flex-direction:column;gap:12px;box-shadow:0 -8px 30px rgba(0,0,0,.35)}
 .cm-mini{position:absolute;left:50%;transform:translateX(-50%);top:calc(env(safe-area-inset-top,0px) + 8px);z-index:14;display:flex;align-items:center;gap:8px;border:none;border-radius:var(--r-pill,22px);padding:8px 14px;background:var(--accent);color:var(--on-accent,#fff);font-weight:700;box-shadow:0 6px 20px rgba(0,0,0,.35);max-width:calc(100% - 28px)}
 .cm-mini[hidden]{display:none}
+.cm-lato{position:absolute;right:12px;top:calc(env(safe-area-inset-top,0px) + 10px);z-index:14;display:flex;flex-direction:column;gap:6px;padding:6px;border-radius:var(--r-pill,30px);background:var(--card);box-shadow:0 6px 20px rgba(0,0,0,.35)}
+.cm-lato[hidden]{display:none}
+.cm-lato button{width:48px;height:48px;border:none;border-radius:50%;background:transparent;color:var(--text);display:flex;align-items:center;justify-content:center;padding:0}
+.cm-lato .fine{color:#e5484d}
+.cm-lato [aria-pressed=true]{background:var(--accent);color:var(--on-accent,#fff)}
+.cm-lato svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
+.cm-lato .fine svg{fill:currentColor;stroke:none}
+:host([data-call]) .sheet.chatsheet.chatpage.muse .ch-h>.mu-destra{visibility:hidden}
+:host([data-call]) .sheet.chatsheet.chatpage.muse .ch-h>.mu-av{width:180px;height:180px}
+:host([data-call]) .sheet.chatsheet.chatpage.muse .pillfield .icon-btn[aria-pressed]{display:none}
+:host([data-call]) .sheet.chatsheet.chatpage.muse .sugg{display:none}
 .cm-mini i{width:9px;height:9px;border-radius:50%;background:currentColor;flex:none}
 .cm-imp-card{display:flex;flex-direction:column;gap:12px}
 .cm-imp-card label{display:flex;align-items:center;justify-content:space-between;gap:10px}
@@ -46,6 +57,18 @@ export function nomeAssistente(p) {
   try { n = (p && p._personalizzazione && p._personalizzazione.nome) || LS("lio_nome") || ""; } catch (e) { n = ""; }
   n = String(n).replace(/[<>]/g, "").trim().slice(0, 24);
   return n || "Lio";
+}
+/* Icone della pillola laterale: cornetta, microfono, espandi. */
+const ICONE = {
+  fine: "M12 9c-4.2 0-8 1.3-10.2 3.4-.5.5-.5 1.3 0 1.8l1.9 1.9c.5.5 1.2.5 1.8.1l2.6-1.9c.4-.3.6-.7.6-1.2v-2c2.1-.6 4.5-.6 6.6 0v2c0 .5.2.9.6 1.2l2.6 1.9c.5.4 1.3.4 1.8-.1l1.9-1.9c.5-.5.5-1.3 0-1.8C20 10.3 16.2 9 12 9z",
+  mic: "M12 3a3 3 0 00-3 3v5a3 3 0 006 0V6a3 3 0 00-3-3zM5 11a7 7 0 0014 0M12 18v3",
+  espandi: "M15 4h5v5M9 20H4v-5M20 4l-6 6M4 20l6-6",
+};
+function disegnoIcona(doc, d) {
+  const NS = "http://www.w3.org/2000/svg";
+  const s = doc.createElementNS(NS, "svg"), t = doc.createElementNS(NS, "path");
+  s.setAttribute("viewBox", "0 0 24 24"); s.setAttribute("aria-hidden", "true"); t.setAttribute("d", d); s.appendChild(t);
+  return s;
 }
 const urlAvatar = () => prova(() => new URL("icon-180.png", import.meta.url).href) || "icon-180.png";
 
@@ -118,6 +141,21 @@ export function apri(p, h, o) {
   if (p.shadowRoot && !p._cssChiamata) { p._cssChiamata = true; const st = doc.createElement("style"); st.textContent = CSS; p.shadowRoot.appendChild(st); }
   host.appendChild(root); host.appendChild(mini);
 
+  /* Come una chiamata dentro la chat: i messaggi restano a schermo, i comandi stanno in alto a destra. */
+  const tondo = (nomeIc, etichetta, classe) => { const b = h("button", { type: "button", class: classe || "", "aria-label": etichetta }); prova(() => b.appendChild(disegnoIcona(doc, ICONE[nomeIc]))); return b; };
+  const lFine = tondo("fine", "Chiudi la chiamata", "fine"), lMuto = tondo("mic", "Spegni il microfono"), lGrande = tondo("espandi", "Chiamata a tutto schermo");
+  lMuto.setAttribute("aria-pressed", "false");
+  const lato = h("div", { class: "cm-lato", role: "group", "aria-label": "Comandi della chiamata", hidden: "" }, lFine, lMuto, lGrande);
+  host.appendChild(lato);
+  const inChat = () => !!prova(() => p.shadowRoot.querySelector(".chatpage.muse .ch-h"));
+  const vedi = (n, si) => { n.hidden = !si; if (si) n.removeAttribute("hidden"); else n.setAttribute("hidden", ""); };
+  function colloca() {
+    const chat = minimizzata && inChat();
+    vedi(root, !minimizzata); vedi(lato, chat); vedi(mini, minimizzata && !chat);
+    prova(() => p.toggleAttribute("data-call", chat));
+  }
+  const segui = prova(() => { if (typeof MutationObserver !== "function" || !p._content) return null; const m = new MutationObserver(() => { if (vivo) colloca(); }); m.observe(p._content, { childList: true, subtree: true }); return m; });
+
   const svuota = (n) => { while (n.firstChild) n.removeChild(n.firstChild); };
 
   const base = {
@@ -146,6 +184,8 @@ export function apri(p, h, o) {
     else if (s.stato === "parlo") testo.textContent = "";
     else if (!s.interim && s.stato === "ascolto" && !s.fase) testo.textContent = "";
     bMuto.setAttribute("aria-pressed", s.muto ? "true" : "false");
+    lMuto.setAttribute("aria-pressed", s.muto ? "true" : "false");
+    prova(() => W.navigator.mediaSession.setMicrophoneActive(!s.muto));
     mini.lastChild.textContent = "In chiamata \u00B7 " + etichetta;
     svuota(avviso);
     if (s.messaggio) {
@@ -153,6 +193,7 @@ export function apri(p, h, o) {
       avviso.appendChild(h("div", { text: s.messaggio }));
       if (s.attiva && !s.micAcceso && !s.muto && SR) avviso.appendChild(h("button", { class: "btn primary", type: "button", onclick: () => sess.riprendi() }, "Riprendi il microfono"));
       if (!SR) avviso.appendChild(h("button", { class: "btn", type: "button", onclick: () => chiudi() }, "Torna alla chat"));
+      if (minimizzata) mostra();   // l'avviso (microfono negato, browser senza voce) deve vedersi
     } else { avviso.hidden = true; avviso.setAttribute("hidden", ""); }
   }
 
@@ -175,8 +216,8 @@ export function apri(p, h, o) {
   const tieniAcceso = async () => { try { if (W.navigator && W.navigator.wakeLock && !doc.hidden) wake = await W.navigator.wakeLock.request("screen"); } catch (e) { wake = null; } };
   if (doc.addEventListener) doc.addEventListener("visibilitychange", vis);
 
-  function riduci() { minimizzata = true; root.hidden = true; root.setAttribute("hidden", ""); mini.hidden = false; mini.removeAttribute("hidden"); }
-  function mostra() { minimizzata = false; root.hidden = false; root.removeAttribute("hidden"); mini.hidden = true; mini.setAttribute("hidden", ""); }
+  function riduci() { minimizzata = true; colloca(); }
+  function mostra() { minimizzata = false; colloca(); }
   function chiudi() {
     if (!vivo) return;
     vivo = false; clearTimeout(tm);
@@ -184,12 +225,24 @@ export function apri(p, h, o) {
     if (bus.fn) bus.fn = vecchio || null;
     if (doc.removeEventListener) doc.removeEventListener("visibilitychange", vis);
     try { if (wake && wake.release) wake.release(); } catch (e) { /* ok */ }
-    prova(() => root.remove()); prova(() => mini.remove());
+    collegaTasti(null);
+    prova(() => segui.disconnect());
+    prova(() => p.toggleAttribute("data-call", false));
+    prova(() => root.remove()); prova(() => mini.remove()); prova(() => lato.remove());
     p._chiamata = null;
   }
 
   scena.addEventListener("click", () => { sess.interrompi(); });
-  bMuto.addEventListener("click", () => { const s = sess.stato(); if (s.attiva && !s.micAcceso && !s.muto) sess.riprendi(); else sess.muto(!s.muto); });
+  const muta = () => { const s = sess.stato(); if (s.attiva && !s.micAcceso && !s.muto) sess.riprendi(); else sess.muto(!s.muto); };
+  bMuto.addEventListener("click", muta);
+  lMuto.addEventListener("click", muta);
+  /* Tasto della cuffia: dove il browser lo passa alla pagina (non sempre, su iPhone) accende e spegne il microfono. */
+  const tasti = ["togglemicrophone", "play", "pause"];
+  const media = () => (W.navigator && W.navigator.mediaSession) || null;
+  const collegaTasti = (fn) => { for (const a of tasti) prova(() => media().setActionHandler(a, fn)); };
+  collegaTasti(muta);
+  lGrande.addEventListener("click", mostra);
+  lFine.addEventListener("click", chiudi);
   bRiduci.addEventListener("click", riduci);
   mini.addEventListener("click", mostra);
   bFine.addEventListener("click", chiudi);
@@ -202,7 +255,8 @@ export function apri(p, h, o) {
     root.appendChild(foglio);
   });
 
-  p._chiamata = { chiudi, mostra, riduci, sess, minimizzata: () => minimizzata, root, mini };
+  p._chiamata = { chiudi, mostra, riduci, sess, minimizzata: () => minimizzata, root, mini, lato };
+  if (inChat()) riduci();   // si chiama restando sulla chat
   /* il tocco che ha aperto la chiamata e' l'unico consenso: il microfono parte qui e mai da solo */
   sess.avvia();
   disegna(sess.stato());
