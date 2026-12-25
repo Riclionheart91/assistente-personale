@@ -233,6 +233,7 @@ class MailAssistant(ChiamataMixin, GiriMixin, CasaMixin, ControlliMixin, Orchest
         provs = [p for p in (a.get("providers") or [])
                  if p.get("api_key") and not str(p["api_key"]).startswith("CHIAVE_")]
         self.llm = sources.LLMRouter(provs, self.db)
+        self.llm.chiave_app = lambda nome: self._ag_chiavi().dai(nome)
         self.metriche = metriche.Metriche()
         self.llm.misura = self.metriche.registra  # tempo e esito di ogni chiamata ai modelli
         self.assistant = core.Assistant(

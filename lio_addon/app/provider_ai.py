@@ -99,7 +99,8 @@ def _http_get_json(url, headers, timeout=20):
 # ------------------------------------------------------------------------------------------------ chiavi
 class Chiavi:
     """Chiavi incollate dall'app: file riservato (permessi 600) nella cartella dati DELL'ISTANZA. Mai restituite a nessuno:
-    si puo' solo sapere se c'e' (`ha`). Le chiavi di apps.yaml/secrets.yaml hanno la precedenza."""
+    si puo' solo sapere se c'e' (`ha`). Valgono al posto di quelle di apps.yaml/secrets.yaml (cosi' si cambiano senza toccare i file);
+    «Scollega» torna a quelle dei file."""
 
     def __init__(self, percorso):
         self.percorso = percorso
@@ -299,7 +300,7 @@ class Router:
         chiave = ex.get('api_key') or ex.get('chiave')
         if chiave and str(chiave).startswith('CHIAVE_'):
             chiave = None
-        p['chiave'] = chiave or self.chiavi.dai(nome)
+        p['chiave'] = self.chiavi.dai(nome) or chiave
         return p
 
     def elenco(self):
