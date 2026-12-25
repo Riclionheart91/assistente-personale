@@ -484,6 +484,11 @@ class ChatMixin:
             r = self._chat_dest_scelta(pend, text)
             if r:
                 return r
+        if pend and pend.get("tipo") == "evento_data" and tipo not in ("conferma", "annulla"):
+            d, ora, _ = core.parse_when(text, now) if hasattr(core, "parse_when") else parse_when(text, now)
+            if d:
+                self.db.kv_set("chat_pending", "")
+                return self._chat_evento({"titolo": pend.get("titolo") or "Appuntamento", "data": d, "ora": ora})
         if tipo == "altro" and pend and pend.get("tipo") == "invia":
             return self._chat_modifica_bozza(pend, text)
         if tipo == "altro" and pend and pend.get("tipo") == "invia_nuova":
@@ -1180,8 +1185,29 @@ class ChatMixin:
                 msg += " C'è anche una pratica aperta: «%s»." % trovate[0]["titolo"]
         return msg
 
+    _RX_TITOLO_CONTESTO = re.compile(r"\b(conciliazion\w*|udienz\w*|appuntament\w*|scadenz\w*|visit\w*|riunion\w*|assemble\w*|consegn\w*)\b[^.\n(]{0,70}", re.I)
+
+    def _titolo_da_contesto(self):
+        """Di cosa si parlava nell'ultima risposta di Lio («mettila nel calendario»). Vuoto se non lo so."""
+        try:
+            hist = json.loads(self.db.kv_get("chat_hist") or "[]")
+        except ValueError:
+            return ""
+        for x in reversed(hist[-4:]):
+            m = self._RX_TITOLO_CONTESTO.search(str(x[1]) if len(x) > 1 else "")
+            if m:
+                t = re.sub(r"\s+", " ", m.group(0)).strip(" ,;:")
+                return t[:1].upper() + t[1:]
+        return ""
+
     def _chat_evento(self, it):
+        if not it.get("titolo") and not it.get("data"):
+            it = dict(it, titolo=self._titolo_da_contesto())
         if not it["data"]:
+            titolo = (it.get("titolo") or "").strip()
+            if titolo:
+                self.db.kv_set("chat_pending", json.dumps({"tipo": "evento_data", "titolo": titolo[:120]}))
+                return "Per quando metto «%s» in calendario? Scrivimi il giorno, per esempio «28 gennaio alle 10»." % titolo
             return "Per quando lo metto? Scrivimi il giorno, per esempio «sabato alle 10»."
         titolo = it["titolo"] or "Appuntamento"
         self.db.kv_set("chat_pending", json.dumps({"titolo": titolo[:120], "data": it["data"].isoformat(),

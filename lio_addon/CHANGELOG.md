@@ -1,5 +1,8 @@
 # Cambiamenti
 
+## 1.5.5
+- «Mettila nel calendario» ora è un'azione: Lio ricorda di cosa parlavate, chiede la data se manca e poi conferma. Prima mostrava l'agenda del giorno.
+
 ## 1.5.4
 - Meteo in chat («che tempo fa oggi?», «piove domani?»), dal meteo di Home Assistant. In prova: spento di default, si accende da Impostazioni → Giri automatici.
 - L'entità meteo si può consentire in Impostazioni → Casa (sola lettura).

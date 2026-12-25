@@ -568,12 +568,15 @@ def chat_intent(text, now):
     if m and m.group(1).strip():
         d, ora, resto = parse_when(m.group(1), now)
         return {'tipo': 'promemoria', 'titolo': resto[:1].upper() + resto[1:], 'data': d, 'ora': ora}
-    if re.search(r'\b(aggiungi|metti|fissa|segna|crea|inserisci)\b.*\b(appuntament|event|calendario|riunion)', t) or \
+    if re.search(r'\b(aggiung\w*|mett\w*|fiss\w*|segn\w*|cre\w*|inserisc\w*)\b.*\b(appuntament|event|calendario|riunion)', t) or \
             re.search(r'\b(appuntamento|riunione|evento)\b.*\b(domani|oggi|lunedi|martedi|mercoledi|giovedi|venerdi|sabato|domenica|\d{1,2}/\d{1,2})', t) and \
             re.search(r'\b(aggiungi|metti|fissa|segna|crea)\b', t):
         d, ora, resto = parse_when(raw, now)
         resto = re.sub(r'(?i)\b(aggiungi|metti|fissa|segna|crea|inserisci|un|uno|il|in|al|nel|calendario|appuntamento|evento|riunione|per|di)\b', ' ', resto)
         resto = re.sub(r'\s+', ' ', resto).strip(' ,.;:')
+        resto = re.sub(r'(?i)\s+(del|della|di|il|alle|le|per|a)$', '', resto)
+        if re.search(r'\b(riesci|puoi|potresti|vuoi|ok|per favore|mett\w*la|mett\w*lo|aggiung\w*la|aggiung\w*lo|segn\w*la|segn\w*lo)\b', _senza_accenti(resto) + ' ' + t) and not d:
+            resto = ''      # «mettila nel calendario»: di cosa si parla lo dice la conversazione, non la frase
         return {'tipo': 'evento', 'titolo': resto[:1].upper() + resto[1:], 'data': d, 'ora': ora}
     if re.search(r'\b(appuntament|impegn|agenda|calendario|programma)\w*', t) or re.search(r'\bche (ho|cosa ho)\b', t):
         d, ora, _ = parse_when(raw, now)
