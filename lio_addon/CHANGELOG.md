@@ -1,5 +1,8 @@
 # Cambiamenti
 
+## 1.5.15
+- Chiamata: il microfono parte al tocco della cornetta; gli avvisi restano in chat; se la voce di casa non risponde parla il telefono.
+
 ## 1.5.14
 - Telefonata dentro la chat: i messaggi restano a schermo mentre parli; chiudi, microfono e tutto schermo in alto a destra. Il pulsante per chiamare è in alto, accanto alle impostazioni.
 - Muto dal tasto della cuffia, dove il telefono lo consente.

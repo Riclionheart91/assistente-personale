@@ -31,6 +31,8 @@ export const CSS = `
 .cm-mini[hidden]{display:none}
 .cm-lato{position:absolute;right:12px;top:calc(env(safe-area-inset-top,0px) + 10px);z-index:14;display:flex;flex-direction:column;gap:6px;padding:6px;border-radius:var(--r-pill,30px);background:var(--card);box-shadow:0 6px 20px rgba(0,0,0,.35)}
 .cm-lato[hidden]{display:none}
+.cm-nota{position:absolute;left:12px;right:12px;bottom:calc(env(safe-area-inset-bottom,0px) + 168px);z-index:14;padding:10px 14px;border-radius:18px;background:var(--card);color:var(--danger-fg,#ff8a80);box-shadow:0 6px 20px rgba(0,0,0,.35);font-size:14px;line-height:19px;display:flex;flex-direction:column;gap:6px}
+.cm-nota[hidden]{display:none}
 .cm-lato button{width:48px;height:48px;border:none;border-radius:50%;background:transparent;color:var(--text);display:flex;align-items:center;justify-content:center;padding:0}
 .cm-lato .fine{color:#e5484d}
 .cm-lato [aria-pressed=true]{background:var(--accent);color:var(--on-accent,#fff)}
@@ -147,11 +149,14 @@ export function apri(p, h, o) {
   lMuto.setAttribute("aria-pressed", "false");
   const lato = h("div", { class: "cm-lato", role: "group", "aria-label": "Comandi della chiamata", hidden: "" }, lFine, lMuto, lGrande);
   host.appendChild(lato);
+  const nota = h("div", { class: "cm-nota", role: "alert", hidden: "" });
+  host.appendChild(nota);
+  let avvisoOra = "";
   const inChat = () => !!prova(() => p.shadowRoot.querySelector(".chatpage.muse .ch-h"));
   const vedi = (n, si) => { n.hidden = !si; if (si) n.removeAttribute("hidden"); else n.setAttribute("hidden", ""); };
   function colloca() {
     const chat = minimizzata && inChat();
-    vedi(root, !minimizzata); vedi(lato, chat); vedi(mini, minimizzata && !chat);
+    vedi(root, !minimizzata); vedi(lato, chat); vedi(mini, minimizzata && !chat); vedi(nota, chat && !!avvisoOra);
     prova(() => p.toggleAttribute("data-call", chat));
   }
   const segui = prova(() => { if (typeof MutationObserver !== "function" || !p._content) return null; const m = new MutationObserver(() => { if (vivo) colloca(); }); m.observe(p._content, { childList: true, subtree: true }); return m; });
@@ -178,8 +183,8 @@ export function apri(p, h, o) {
     root.setAttribute("data-s", s.stato);
     const etichetta = C.testoStato(s.stato, { muto: s.muto || (s.stato === "ascolto" && !s.micAcceso), fase: s.stato === "ascolto" && s.micAcceso ? s.fase : "" });
     stato.textContent = etichetta;
-    micInd.className = "mic" + (s.micAcceso ? "" : " off");
-    micInd.lastChild.textContent = s.micAcceso ? "Microfono acceso" : "Microfono spento";
+    micInd.className = "mic" + (s.micAcceso && !s.muto ? "" : " off");
+    micInd.lastChild.textContent = s.micAcceso && !s.muto ? "Microfono acceso" : "Microfono spento";
     if (s.stato === "penso") testo.textContent = ultimoUtente ? "\u201C" + ultimoUtente + "\u201D" : "";
     else if (s.stato === "parlo") testo.textContent = "";
     else if (!s.interim && s.stato === "ascolto" && !s.fase) testo.textContent = "";
@@ -193,8 +198,15 @@ export function apri(p, h, o) {
       avviso.appendChild(h("div", { text: s.messaggio }));
       if (s.attiva && !s.micAcceso && !s.muto && SR) avviso.appendChild(h("button", { class: "btn primary", type: "button", onclick: () => sess.riprendi() }, "Riprendi il microfono"));
       if (!SR) avviso.appendChild(h("button", { class: "btn", type: "button", onclick: () => chiudi() }, "Torna alla chat"));
-      if (minimizzata) mostra();   // l'avviso (microfono negato, browser senza voce) deve vedersi
     } else { avviso.hidden = true; avviso.setAttribute("hidden", ""); }
+    /* in chat l'avviso compare sopra il campo di testo: la pagina non cambia */
+    avvisoOra = s.messaggio || "";
+    svuota(nota);
+    if (avvisoOra) {
+      nota.appendChild(h("div", { text: avvisoOra }));
+      if (s.attiva && !s.micAcceso && !s.muto && SR) nota.appendChild(h("button", { class: "btn primary", type: "button", onclick: () => sess.riprendi() }, "Riprendi il microfono"));
+    }
+    vedi(nota, !!avvisoOra && minimizzata && inChat());
   }
 
   /* risposte di Lio dalla chat: il pannello le legge gia' per la chat normale, qui le leggo io (il pannello tace durante la chiamata) */
@@ -228,7 +240,7 @@ export function apri(p, h, o) {
     collegaTasti(null);
     prova(() => segui.disconnect());
     prova(() => p.toggleAttribute("data-call", false));
-    prova(() => root.remove()); prova(() => mini.remove()); prova(() => lato.remove());
+    prova(() => root.remove()); prova(() => mini.remove()); prova(() => lato.remove()); prova(() => nota.remove());
     p._chiamata = null;
   }
 
@@ -240,7 +252,8 @@ export function apri(p, h, o) {
   const tasti = ["togglemicrophone", "play", "pause"];
   const media = () => (W.navigator && W.navigator.mediaSession) || null;
   const collegaTasti = (fn) => { for (const a of tasti) prova(() => media().setActionHandler(a, fn)); };
-  collegaTasti(muta);
+  const partita = Date.now();
+  collegaTasti(() => { if (Date.now() - partita > 3000) muta(); });   // all'avvio iPhone puo' mandare una "pausa" da solo
   lGrande.addEventListener("click", mostra);
   lFine.addEventListener("click", chiudi);
   bRiduci.addEventListener("click", riduci);
