@@ -92,4 +92,4 @@ Il Raspberry Pi 4 non basta per tutte le funzioni volute e non si compra un nuov
 | IA esterne | Ragionamento, con anonimizzazione come oggi |
 
 Ordine: Fase 0 (compresa la misura di RAM e CPU sul Pi), Fase 1, scarico dei lavori sul MacBook, app iPhone, poi fasi 2-4.
-Da sapere: RAM del Pi, modello e RAM del MacBook. Per TestFlight serve il programma sviluppatori Apple a pagamento.
+RAM del Pi: 4 GB. Da sapere ancora: modello e RAM del MacBook. Per TestFlight serve il programma sviluppatori Apple a pagamento.
