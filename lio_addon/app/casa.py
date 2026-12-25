@@ -13,7 +13,7 @@ from datetime import datetime, timedelta
 
 DOMINI_COMANDABILI = ('light', 'switch', 'cover', 'climate', 'media_player', 'scene', 'fan', 'water_heater', 'vacuum')
 DOMINI_SENSIBILI = ('lock', 'alarm_control_panel', 'camera', 'valve', 'siren')
-DOMINI_LETTURA = ('sensor', 'binary_sensor')          # solo da leggere, mai comandati
+DOMINI_LETTURA = ('sensor', 'binary_sensor', 'weather')          # solo da leggere, mai comandati
 DOMINI_MAI = ('script', 'automation')                 # mai eseguiti dalla chat, nemmeno elencati
 COVER_SENSIBILI = ('garage', 'gate', 'door')          # porte, garage e cancelli
 SENSORI_UTILI = ('temperature', 'humidity')
@@ -232,6 +232,8 @@ def classifica(eid, attrs=None):
         return 'normale'
     if e_ciclo(eid):
         return 'lettura'
+    if dom == 'weather':
+        return 'lettura'          # meteo: solo da leggere (chat: «che tempo fa»)
     if dom == 'sensor':
         return 'lettura' if dc in SENSORI_UTILI else None
     if dom == 'binary_sensor':
@@ -242,7 +244,7 @@ def classifica(eid, attrs=None):
 _ATTRS_UTILI = ('fan_speed', 'fan_speed_list', 'options', 'battery_level', 'operation_mode', 'operation_list', 'fan_mode', 'fan_modes', 'swing_mode', 'swing_modes', 'preset_mode', 'preset_modes',
                 'swing_horizontal_mode', 'swing_horizontal_modes', 'target_temp_step', 'device_class', 'brightness', 'current_position', 'temperature', 'current_temperature', 'hvac_mode', 'hvac_modes',
                 'volume_level', 'percentage', 'unit_of_measurement', 'min_temp', 'max_temp', 'current_humidity', 'media_title', 'media_artist', 'group_members',
-                'orario_fine', 'avanzamento')
+                'orario_fine', 'avanzamento', 'humidity', 'wind_speed', 'wind_speed_unit', 'temperature_unit')
 
 
 def costruisci_elenco(stati, aree=None, disp=None):

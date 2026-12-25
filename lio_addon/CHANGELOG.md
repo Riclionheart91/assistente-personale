@@ -1,5 +1,9 @@
 # Cambiamenti
 
+## 1.5.4
+- Meteo in chat («che tempo fa oggi?», «piove domani?»), dal meteo di Home Assistant. In prova: spento di default, si accende da Impostazioni → Giri automatici.
+- L'entità meteo si può consentire in Impostazioni → Casa (sola lettura).
+
 ## 1.5.3
 - Impostazioni → Giri automatici: interruttori per posta, spesa e acquisti, podcast. Spenti, il controllo automatico salta; nulla viene cancellato e le azioni a mano restano.
 

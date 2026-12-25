@@ -10,6 +10,7 @@ from datetime import date, datetime, timedelta
 import assistant_core as core
 import thread as TH
 import casa
+import meteo
 from core_base import FASCE, _senza_accenti, parse_when, segnaposto
 from emoji_eventi import titolo_evento
 from api_stile import scegli_destinatario
@@ -262,6 +263,12 @@ class ChatMixin:
             return {"ok": False, "data": None, "error": "Chat non trovata."}
         return {"ok": True, "error": None, "data": {"id": tid, "messaggi": th.messaggi(tid)}}
 
+    def _router_attivo(self):
+        try:
+            return bool(self.assistant.setting("router_intenti"))
+        except Exception:      # noqa: BLE001  - nel dubbio il router resta spento
+            return False
+
     def _chat_core(self, args):
         text = str(args.get("text", "")).strip()[:500]
         if not text:
@@ -281,6 +288,8 @@ class ChatMixin:
                 self._chat_segna_esito("corretta")
                 text = corr["domanda"] if corr["solo_sfogo"] else "%s. Correzione di Riccardo: %s" % (corr["domanda"], corr["nota"])
             it = core.chat_intent(text, now)
+            if it.get("tipo") in ("altro", "libera") and self._router_attivo():
+                it = meteo.riconosci(text) or it     # nuovo router degli intenti (spento di default): per ora solo il meteo
             persona = self._chat_persona(text, now) if (it.get("tipo") not in ("conferma", "annulla") and not corr) else None
             if persona:
                 self._chat_via = "persona"
@@ -510,6 +519,8 @@ class ChatMixin:
             return self.casa_annulla() or "Non ho niente da annullare: ricordo l'ultima azione sulla casa solo per un'ora."
         if tipo in ("casa", "casa_stato"):
             return self._chat_casa(it, text)
+        if tipo == "meteo":
+            return self.meteo_risposta(it)
         if tipo == "conferma":
             return self._chat_conferma(it.get("invio"))
         if tipo == "promemoria":

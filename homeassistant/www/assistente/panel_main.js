@@ -5702,6 +5702,8 @@ class AssistentePanel extends HTMLElement {
       const lista = h("div", { class: "list" });
       b.appendChild(h("section", { class: "sec" }, lista));
       b.appendChild(h("div", { class: "imp-foot", text: "Spento: il controllo automatico salta, ma non cancello nulla. Le azioni a mano restano." }));
+      this._gruppoInterruttori(b, s, [["router_intenti", "Capisci più richieste (prova): meteo"]],
+        "In prova, spento di default. Con l'interruttore acceso Lio risponde a «che tempo fa oggi?» leggendo il meteo di Home Assistant (devi consentirlo in Impostazioni > Casa).");
       this.call("giri_stato").then((d) => {
         for (const g of (d && d.giri) || []) {
           const sw = h("button", { class: "sw", role: "switch", "aria-checked": g.attivo ? "true" : "false", "aria-label": g.nome });

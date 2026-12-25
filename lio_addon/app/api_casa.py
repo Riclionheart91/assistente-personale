@@ -13,6 +13,7 @@ import time
 from datetime import datetime
 
 import casa
+import meteo
 from moduli import Comando, Modulo, LETTURA, SCRITTURA
 
 _TEMPLATE_AREE = ("{% set ns = namespace(d={}) %}{% for s in states %}{% if s.domain in " + repr(list(casa.DOMINI_TUTTI)) +
@@ -298,6 +299,25 @@ class CasaMixin:
         d['vuota'] = False
         d['messaggio'] = None
         return {'ok': True, 'error': None, 'data': d}
+
+    # --- meteo (sola lettura dell'entita' weather consentita) -------------
+    def meteo_risposta(self, it):
+        cfg = self._casa_cfg()
+        if casa.config_vuota(cfg):
+            return "Per dirti il meteo mi serve l'entità meteo di Home Assistant: consentila in Impostazioni > Casa."
+        ents = [e for e in casa.consentite(self._casa_tutte(), cfg) if e.get('dominio') == 'weather']
+        if not ents:
+            return "Non vedo un'entità meteo tra quelle consentite: aggiungila in Impostazioni > Casa (gruppo Meteo)."
+        e = sorted(ents, key=lambda x: (0 if 'home' in x['id'] or 'casa' in x['id'] else 1, x['id']))[0]
+        prev = []
+        if (it or {}).get('quando') != 'ora':
+            try:
+                r = self.call_service('weather/get_forecasts', entity_id=e['id'], type='daily')
+                r = (r or {}).get('service_response', r) if isinstance(r, dict) else {}
+                prev = ((r or {}).get(e['id']) or {}).get('forecast') or []
+            except Exception as ex:      # noqa: BLE001
+                self.log('meteo: previsioni non lette: %s' % type(ex).__name__)
+        return meteo.descrivi(e.get('stato'), e.get('attrs') or {}, prev, it)
 
     # --- domande di stato -----------------------------------------------
     def casa_stato(self, q):

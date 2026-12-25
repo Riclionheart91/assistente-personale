@@ -76,7 +76,8 @@ class Assistant(VitaMixin, PushMixin, IngestMixin, BriefingMixin, AzioniMixin, I
     SETTING_DEFAULTS = {'auto_move': False, 'bozze': True, 'briefing': True,
                         'promemoria': True, 'usa_ia': True, 'impara_inviata': True, 'giorni_sollecito': 4,
                         'ocr': False, 'archivia_allegati_auto': False, 'riepilogo_sera': True,
-                        'scadenze_auto': True, 'pratiche_proattive': True, 'proattive_max_giorno': 3}
+                        'scadenze_auto': True, 'pratiche_proattive': True, 'proattive_max_giorno': 3,
+                        'router_intenti': False}
     STR_DEFAULTS = {'mega_allegati_base': 'MEGA Docs/8. Assistente/Allegati', 'whisper_host': 'core-whisper'}
     NUM_SETTINGS = {'giorni_sollecito': (1, 30), 'proattive_max_giorno': (0, 10)}
 
