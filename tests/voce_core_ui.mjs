@@ -163,6 +163,23 @@ function mockSS() {
   p.accoda("Questa e la prima frase lunga. Questa e la seconda frase lunga."); const m = ss.dette.length; T.avanza(10000); assert.ok(ss.dette.length > m);
 }
 
+// ---- iPhone: il microfono si spegne mentre Lio parla (altrimenti la voce non si sente) e riparte dopo
+{
+  const T = tempo(), SR = mockSR(), { ss, Utt } = mockSS();
+  const s = C.creaSessione({ SR, ss, Utt, setT: T.setT, clearT: T.clearT, now: T.now, imp: () => ({ vel: 1 }), pausaMic: true, manda: async () => {} });
+  assert.equal(s.avvia(), true); assert.equal(s.stato().micAcceso, true);
+  const avvii = SR.avvii;
+  s.risposta({ testo: "Domani sole. Massima di venti gradi." });
+  assert.equal(s.stato().micAcceso, false, "mentre parla il microfono e' spento");
+  ss.finisci(); ss.finisci(); ss.finisci();
+  assert.equal(s.stato().micAcceso, true, "finito di parlare il microfono riparte");
+  assert.ok(SR.avvii > avvii, "il riconoscimento e' stato riavviato");
+  assert.equal(s.stato().stato, "ascolto");
+  // da muto non riparte da solo
+  s.muto(true); s.risposta({ testo: "Una frase che non sento." }); ss.finisci(); ss.finisci();
+  assert.equal(s.stato().micAcceso, false);
+}
+
 // ---- sessione completa
 {
   const T = tempo(), SR = mockSR(), { ss, Utt } = mockSS(), inviati = [], snap = [], msgs = [];

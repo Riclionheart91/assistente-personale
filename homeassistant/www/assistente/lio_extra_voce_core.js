@@ -366,14 +366,15 @@ export function creaSessione(o) {
   const setT = o.setT || ((f, ms) => setTimeout(f, ms)), clearT = o.clearT || ((t) => clearTimeout(t)), now = o.now || (() => Date.now());
   const s = { stato: "fermo", muto: false, fase: "", attiva: false, micAcceso: false, messaggio: "", interim: "" };
   let chiestoCodice = false, fineParlato = 0, ultimoParlato = "", prima = null;
+  let micSospeso = false;   // iPhone: con il microfono acceso la voce di sistema non si sente, quindi lo spengo mentre Lio parla e lo riaccendo dopo
   const cambia = () => { if (o.onCambio) o.onCambio(Object.assign({}, s)); };
   const imposta = (ev) => { const n = transizione(s.stato, ev); if (n !== s.stato) { s.stato = n; } cambia(); };
   const msg = (m) => { s.messaggio = m || ""; if (m && o.onMessaggio) o.onMessaggio(m); };
 
   const parlato = creaParlato({
     ss: o.ss, Utt: o.Utt, imp: o.imp, setT, clearT,
-    onInizio: (t) => { ultimoParlato = (ultimoParlato + " " + t).slice(-600); if (s.attiva && s.stato !== "penso" && s.stato !== "parlo") { s.stato = "parlo"; cambia(); } },
-    onVuota: () => { fineParlato = now(); if (s.stato === "parlo") { s.stato = s.micAcceso ? "ascolto" : "fermo"; } cambia(); },
+    onInizio: (t) => { if (o.pausaMic && !micSospeso && s.micAcceso) { micSospeso = true; ascolto.stop(); s.micAcceso = false; } ultimoParlato = (ultimoParlato + " " + t).slice(-600); if (s.attiva && s.stato !== "penso" && s.stato !== "parlo") { s.stato = "parlo"; cambia(); } },
+    onVuota: () => { fineParlato = now(); if (micSospeso) { micSospeso = false; if (!s.muto && s.attiva) ascolto.start(); } if (s.stato === "parlo") { s.stato = s.micAcceso ? "ascolto" : "fermo"; } cambia(); },
   });
 
   const ascolto = creaAscolto({
@@ -442,7 +443,7 @@ export function creaSessione(o) {
       else { s.messaggio = ""; if (s.attiva) { s.stato = "ascolto"; if (!ascolto.start()) s.stato = "fermo"; } }
       cambia();
     },
-    interrompi() { const era = parlato.ferma(); ultimoParlato = ""; s.stato = transizione(s.stato, "interrompi"); cambia(); return era; },
+    interrompi() { if (micSospeso) { micSospeso = false; if (!s.muto && s.attiva) ascolto.start(); } const era = parlato.ferma(); ultimoParlato = ""; s.stato = transizione(s.stato, "interrompi"); cambia(); return era; },
     /* risposta di Lio arrivata in chat */
     risposta(r) {
       if (!s.attiva) return;
