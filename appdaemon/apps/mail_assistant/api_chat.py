@@ -248,6 +248,14 @@ class ChatMixin:
             return {"ok": False, "data": None, "error": str(e)}
         return {"ok": True, "error": None, "data": t}
 
+    def thread_archivia(self, args):
+        a = args or {}
+        try:
+            t = self._thread().archivia(str(a.get("id") or ""), a.get("archiviata", True) is not False)
+        except ValueError as e:
+            return {"ok": False, "data": None, "error": str(e)}
+        return {"ok": True, "error": None, "data": t}
+
     def thread_elimina(self, args):
         a = args or {}
         if a.get("conferma") is not True:
@@ -1477,5 +1485,6 @@ def modulo_thread(app):
         c('thread_messaggi', app.thread_messaggi, LETTURA, descrizione='Messaggi di una chat'),
         c('thread_crea', app.thread_crea, SCRITTURA, descrizione='Nuova chat laterale'),
         c('thread_rinomina', app.thread_rinomina, SCRITTURA, descrizione='Rinomina una chat laterale'),
+        c('thread_archivia', app.thread_archivia, SCRITTURA, descrizione='Archivia o riporta una chat laterale'),
         c('thread_elimina', app.thread_elimina, SCRITTURA, conferma=True, descrizione='Elimina una chat laterale'),
     ], 'Chat a thread')

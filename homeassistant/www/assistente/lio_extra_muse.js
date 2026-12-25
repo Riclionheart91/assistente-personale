@@ -14,8 +14,8 @@ export const CSS = `
 .sheet.chatsheet.muse .grab{background:var(--tabsep)}
 .sheet.chatsheet.muse .ch-h{display:grid;grid-template-columns:52px minmax(0,1fr) 52px;grid-template-areas:"gear av menu" ". tit ." ". stato ." "tools tools fine";
   align-items:center;row-gap:2px;padding:4px 12px 10px;border-bottom:none}
-.sheet.chatsheet.muse .ch-h>.mu-gear{grid-area:gear;justify-self:start}
-.sheet.chatsheet.muse .ch-h>.mu-menu{grid-area:menu;justify-self:end}
+.sheet.chatsheet.muse .ch-h>.mu-gear{grid-area:menu;justify-self:end}
+.sheet.chatsheet.muse .ch-h>.mu-menu{grid-area:gear;justify-self:start}
 .sheet.chatsheet.muse .ch-h>.mu-av{grid-area:av;justify-self:center;width:68px;height:68px;border-radius:50%;object-fit:cover;background:var(--card);
   box-shadow:0 0 0 3px var(--bg),0 0 0 5px var(--accent)}
 .sheet.chatsheet.muse .ch-h>h2{grid-area:tit;text-align:center;font-size:calc(17px * var(--ts,1));font-weight:700;margin-top:6px}
@@ -209,9 +209,9 @@ export function svg(nome, dim) {
 export const SEZIONI = [
   { id: "chat", nome: "Chat", ico: "chat", barra: true },
   { id: "feed", nome: "Feed", ico: "feed", barra: true },
-  { id: "wallet", nome: "Soldi", ico: "portafoglio" },   // fuori dalla barra: si apre dal Menu, dalla Chat e dalle schede/notifiche (il dominio e' intatto)
-  { id: "obiettivi", nome: "Obiettivi", ico: "obiettivi", barra: true },
-  { id: "libreria", nome: "Libreria", ico: "libreria", barra: true },
+  { id: "wallet", nome: "Soldi", ico: "portafoglio", barra: true },
+  { id: "obiettivi", nome: "Obiettivi", ico: "obiettivi" },   // fuori dalla barra: si apre dal pannello laterale
+  { id: "libreria", nome: "Libreria", ico: "libreria" },
   { id: "idee", nome: "Idee", ico: "idee" },   // fuori dalla barra: scheda nella Chat e voce del Menu
   { id: "posta", nome: "Posta", ico: "posta" },
   { id: "casa", nome: "Casa", ico: "casa" },
@@ -369,8 +369,8 @@ export function decoraChat(p, h, o) {
   menu.appendChild(svg("menu", 22));
   const av = avatarSvg(doc);
   const stato = h("div", { class: "mu-stato", role: "status", "aria-live": "polite", hidden: "" });
-  ch.insertBefore(gear, ch.firstChild);
-  ch.appendChild(menu); ch.appendChild(av); ch.appendChild(stato);
+  ch.insertBefore(menu, ch.firstChild);   // a sinistra il pannello con le chat, a destra le impostazioni
+  ch.appendChild(gear); ch.appendChild(av); ch.appendChild(stato);
 
   /* riga di stato: segue la pillola del lavoro (stesso dato, nessuna chiamata in piu'); senza lavoro attivo sparisce */
   let oss = null, fermo = false, ultima = null;
@@ -461,16 +461,23 @@ export function apriMenu(p, h, opz) {
     }
     const tit = h("div", { class: "mu-tit", text: "Le tue chat" });
     tit.hidden = true;
-    corpo.appendChild(strumBox); corpo.appendChild(lista); corpo.appendChild(azioni); corpo.appendChild(tit); corpo.appendChild(chatBox);
+    const titArch = h("button", { class: "btn plain", type: "button", "aria-expanded": "false" }, "Chat archiviate");
+    const archBox = h("div", { class: "mu-lista" });
+    titArch.hidden = true; archBox.hidden = true;
+    titArch.addEventListener("click", () => { archBox.hidden = !archBox.hidden; titArch.setAttribute("aria-expanded", archBox.hidden ? "false" : "true"); });
+    prova(() => { const m = corpo.parentNode.parentNode; m.className = "modal lato"; });
+    corpo.appendChild(tit); corpo.appendChild(chatBox); corpo.appendChild(titArch); corpo.appendChild(archBox);
+    corpo.appendChild(lista); corpo.appendChild(azioni); corpo.appendChild(strumBox);
     const ordinaBtn = h("button", { class: "btn plain", type: "button", "aria-pressed": "false" }, "Riordina");
     const impBtn = h("button", { class: "btn plain", type: "button", onclick: () => { chiudi(); p._impApri("menu"); } }, "Visibilit\u00e0 e impostazioni");
     azioni.appendChild(ordinaBtn); azioni.appendChild(impBtn);
     const disegna = () => {
       while (lista.firstChild) lista.removeChild(lista.firstChild);
-      const visibili = elenco.filter((s) => !s.nascosta);
+      /* qui solo cio' che non sta gia' nella barra in basso; in riordino si vedono tutte */
+      const visibili = elenco.filter((s) => !s.nascosta && (riordina || !s.barra));
       let altre = false;
       visibili.forEach((s, i) => {
-        if (!s.barra && !altre) { altre = true; lista.appendChild(h("div", { class: "mu-tit", role: "presentation", text: "Altre schermate" })); }
+        if (!altre) { altre = true; lista.appendChild(h("div", { class: "mu-tit", role: "presentation", text: "Altre schermate" })); }
         const { voce, apri } = rigaSezione(p, h, s, { apri: () => { if (riordina) return; chiudi(); p._vaiSezione(s.id); } });
         voce.setAttribute("role", "listitem");
         if (riordina) {
@@ -510,16 +517,32 @@ export function apriMenu(p, h, opz) {
     });
     disegna();
     /* chat laterali (se il modulo delle chat risponde) */
-    prova(() => p.call("thread_elenco").then((r) => {
-      const chats = ((r && r.chat) || []).filter((c) => c && c.id && c.id !== "main").slice(0, 10);
-      if (!chats.length) return;
-      tit.hidden = false;
-      for (const c of chats) {
-        const ic = h("span", { class: "mu-ic", "aria-hidden": "true" }); ic.appendChild(svg("chat", 18));
-        chatBox.appendChild(h("div", { class: "mu-voce" }, h("button", { class: "mu-apri", type: "button", "aria-label": "Apri la chat " + testo(c.titolo || "senza titolo", 60),
-          onclick: () => { chiudi(); p._cambiaChat(c.id); } }, ic, h("span", { text: testo(c.titolo || "Chat", 60) }))));
+    const rigaChat = (c) => {
+      const ic = h("span", { class: "mu-ic", "aria-hidden": "true" }); ic.appendChild(svg("chat", 18));
+      const riga = h("div", { class: "mu-voce" }, h("button", { class: "mu-apri", type: "button", "aria-label": "Apri la chat " + testo(c.titolo || "senza titolo", 60),
+        onclick: () => { chiudi(); p._cambiaChat(c.id); } }, ic, h("span", { text: testo(c.titolo || "Chat", 60) })));
+      if (c.id !== "main") {
+        const nome = c.archiviata ? "Riporta" : "Archivia";
+        riga.appendChild(h("button", { class: "mu-arch", type: "button", style: "background:none;border:0;color:var(--ink-2,#999);font:inherit;font-size:13px;min-height:44px;padding:0 6px;flex:none", "aria-label": nome + " la chat " + testo(c.titolo || "senza titolo", 60),
+          onclick: () => prova(() => p.call("thread_archivia", { id: c.id, archiviata: !c.archiviata }).then(mostraChat, (e) => p._toast(e.message))) }, nome));
       }
-    }, () => {}));
+      return riga;
+    };
+    function mostraChat() {
+      return prova(() => p.call("thread_elenco").then((r) => {
+        const tutte = ((r && r.chat) || []).filter((c) => c && c.id);
+        const attive = tutte.filter((c) => !c.archiviata).slice(0, 15), arch = tutte.filter((c) => c.archiviata);
+        while (chatBox.firstChild) chatBox.removeChild(chatBox.firstChild);
+        while (archBox.firstChild) archBox.removeChild(archBox.firstChild);
+        tit.hidden = !attive.length;
+        attive.forEach((c) => chatBox.appendChild(rigaChat(c)));
+        titArch.hidden = !arch.length;
+        titArch.textContent = "Chat archiviate \u00b7 " + arch.length;
+        if (!arch.length) archBox.hidden = true;
+        arch.forEach((c) => archBox.appendChild(rigaChat(c)));
+      }, () => {}));
+    }
+    mostraChat();
   });
 }
 
@@ -529,7 +552,7 @@ export function montaOrdine(p, h, box, opz) {
   let elenco = leggiMenu(st);
   const lista = h("div", { class: "mu-lista", role: "list", "aria-label": "Sezioni del menu" });
   box.appendChild(lista);
-  box.appendChild(h("p", { class: "mu-nota", text: "Scegli quali sezioni vedere nel menu e in che ordine. La barra in basso mostra, nell'ordine scelto qui, fino a cinque fra Chat, Feed, Idee, Obiettivi e Libreria; le altre sezioni si aprono dal menu. Le scelte restano su questo telefono." }));
+  box.appendChild(h("p", { class: "mu-nota", text: "Scegli quali sezioni vedere nel menu e in che ordine. La barra in basso mostra, nell'ordine scelto qui, Chat, Feed e Soldi; le altre sezioni si aprono dal menu. Le scelte restano su questo telefono." }));
   const salva = () => { if (!salvaMenu(elenco, st)) prova(() => p._toast("Non riesco a ricordare le scelte su questo telefono.")); prova(() => p._drawTabs()); disegna(); };
   function disegna() {
     while (lista.firstChild) lista.removeChild(lista.firstChild);

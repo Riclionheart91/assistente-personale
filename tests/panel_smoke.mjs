@@ -93,6 +93,7 @@ function risp(cmd, args) {
 const etichetta = (el, t) => all(el.shadowRoot, (n) => n.tag === "button" && n.attrs["aria-label"] === t)[0];
 const vaiSoldi = async (el) => { el._go("wallet"); await tick(40); };
 const apriImpostazioni = async (el) => { await vaiSoldi(el); etichetta(el, "Impostazioni").click(); await tick(40); };
+const apriGruppo = async (el, nome) => { all(el.shadowRoot, (n) => n.tag === "button" && n.className === "imp-row" && n.textContent.startsWith(nome))[0].click(); await tick(40); };
 
 // 1. correlazione richiesta/risposta e rendering sicuro
 {
@@ -197,6 +198,7 @@ const apriImpostazioni = async (el) => { await vaiSoldi(el); etichetta(el, "Impo
   const { el, sent } = nuovo();
   await tick(30);
   await apriImpostazioni(el);
+  await apriGruppo(el, "Privacy e dati");
   all(el.shadowRoot, (n) => n.tag === "button" && n.className === "imp-row" && n.textContent.startsWith("Registro: cosa ha fatto Lio"))[0].click(); await tick(40);
   const r = sent.find((x) => x.cmd === "registro");
   assert.ok(r && r.args.limit === 100 && r.args.conferma === undefined, "registro in sola lettura");
@@ -308,7 +310,7 @@ const apriImpostazioni = async (el) => { await vaiSoldi(el); etichetta(el, "Impo
   const { el, sent } = nuovo();
   await tick(40);
   const nomi = all(el.shadowRoot, (n) => n.tag === "button").map((n) => n.attrs["aria-label"] || n.textContent);
-  for (const t of ["Chat", "Feed", "Obiettivi", "Libreria"]) assert.ok(nomi.includes(t), "scheda " + t);
+  for (const t of ["Chat", "Feed", "Soldi"]) assert.ok(nomi.includes(t), "scheda " + t);
   assert.ok(!nomi.includes("Oggi") && !nomi.includes("Wallet"), "niente schede Oggi e Wallet");
   etichetta(el, "Spese del mese").click(); await tick(30);
   const ch = sent.find((x) => x.cmd === "chat");
@@ -327,11 +329,15 @@ const apriImpostazioni = async (el) => { await vaiSoldi(el); etichetta(el, "Impo
   await tick(30);
   await apriImpostazioni(el);
   const t0 = el.shadowRoot.textContent;
-  for (const v of ["Integrazioni", "Notifiche", "Privacy e IA", "Soldi", "Memoria", "Copie e cloud", "Registro: cosa ha fatto Lio"]) assert.ok(t0.includes(v), "voce " + v);
+  for (const v of ["Intelligenza artificiale", "Memoria", "Notifiche", "Collegamenti", "Privacy e dati", "Avanzate"]) assert.ok(t0.includes(v), "voce " + v);
+  assert.equal(all(el.shadowRoot, (n) => n.tag === "button" && n.className === "imp-row").length, 6, "prima pagina: sei voci");
+  await apriGruppo(el, "Collegamenti");
+  for (const v of ["Integrazioni", "Posta", "Soldi", "Casa"]) assert.ok(el.shadowRoot.textContent.includes(v), "collegamenti: " + v);
+  el._impVai(null); await tick(40);
   assert.ok(!t0.includes("Briefing del mattino"), "i dettagli stanno nelle sotto-pagine");
   all(el.shadowRoot, (n) => n.tag === "button" && n.className === "imp-row" && n.textContent.startsWith("Notifiche"))[0].click(); await tick(30);
   assert.ok(el.shadowRoot.textContent.includes("Briefing del mattino"), "pagina Notifiche");
   all(el.shadowRoot, (n) => n.tag === "button" && n.attrs["aria-label"] === "Torna alle impostazioni")[0].click(); await tick(30);
-  assert.ok(el.shadowRoot.textContent.includes("Privacy e IA") && !el.shadowRoot.textContent.includes("Briefing del mattino"), "si torna all'elenco");
+  assert.ok(el.shadowRoot.textContent.includes("Privacy e dati") && !el.shadowRoot.textContent.includes("Briefing del mattino"), "si torna all'elenco");
 }
 console.log("panel_smoke: ok");

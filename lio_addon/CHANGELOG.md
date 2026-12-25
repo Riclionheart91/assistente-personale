@@ -1,5 +1,11 @@
 # Cambiamenti
 
+## 1.5.11
+- Barra in basso: solo Chat, Feed e Soldi. Obiettivi, Libreria e le altre schermate stanno nel pannello laterale, in alto a sinistra; le Impostazioni passano in alto a destra.
+- Pannello laterale con le chat: si possono archiviare e riportare senza perdere messaggi.
+- Impostazioni più corte: sei voci in prima pagina.
+- Ricerca web: tolti Brave e Tavily (avevano piani d'uso). Restano SearXNG e DuckDuckGo.
+
 ## 1.5.10
 - La chiave di Gemini si può cambiare dall'app (Assistente → Servizi di intelligenza artificiale → Gemini → Collega o Cambia chiave): vale subito anche per la chat, senza riavviare. «Scollega» torna a quella scritta nei file del Raspberry.
 

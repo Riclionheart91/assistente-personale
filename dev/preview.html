@@ -18,7 +18,10 @@ const risp = {
   settings_get: () => settings, settings_set: (a) => { settings[a.key] = a.value; return {}; },
   servizio_stato: () => [{ nome: "Outlook", stato: "collegato" }, { nome: "Wallet", stato: "da collegare" }],
   sposta_proponi: () => ({ cartella: "Bollette" }),
+  thread_elenco: () => ({ chat: chat, lavori: [] }),
+  thread_archivia: (a) => { const c = chat.find((x) => x.id === a.id); if (c) c.archiviata = a.archiviata; return c; },
 };
+const chat = [{ id: "main", titolo: "Chat principale", principale: true }, { id: "t1", titolo: "Vacanze di primavera" }, { id: "t2", titolo: "Bagno nuovo" }, { id: "t3", titolo: "Dichiarazione dei redditi", archiviata: true }];
 const listeners = [];
 const hass = {
   connection: { subscribeEvents: async (cb) => { listeners.push(cb); return () => {}; } },
