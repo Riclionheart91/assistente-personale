@@ -1,5 +1,8 @@
 # Cambiamenti
 
+## 1.5.6
+- Casa: i sensori di temperatura esterni (modulo outdoor, giardino, balcone…) non generano più l'avviso «Fa freddo» come se fossero una stanza.
+
 ## 1.5.5
 - «Mettila nel calendario» ora è un'azione: Lio ricorda di cosa parlavate, chiede la data se manca e poi conferma. Prima mostrava l'agenda del giorno.
 

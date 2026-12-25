@@ -923,13 +923,15 @@ def chat_vuole_annullare(text):
 TEMP_MIN, TEMP_MAX = 16.0, 27.0       # fuori da qui, in una stanza, vale la pena dirlo
 # sensori di temperatura che NON misurano l'aria di una stanza (acqua calda, caldaia, elettrodomestici, processori): niente avviso «fa caldo»
 TEMP_NON_AMBIENTE = ('scaldabagno', 'boiler', 'caldaia', 'acqua', 'water', 'heater', 'forno', 'oven', 'frigo', 'fridge', 'congelator', 'freezer',
-                     'cpu', 'processor', 'soc', 'batteria', 'battery', 'piscina', 'pool', 'serbatoio', 'tank', 'mandata', 'ritorno', 'pannello', 'solare')
+                     'esterno', 'esterna', 'esterni', 'esterne', 'outdoor', 'outside', 'exterior', 'external', 'fuori', 'giardino', 'balcone', 'terrazzo', 'terrazza',
+                     'namodule1', 'cpu', 'processor', 'soc', 'batteria', 'battery', 'piscina', 'pool', 'serbatoio', 'tank', 'mandata', 'ritorno', 'pannello', 'solare')
 TEMP_ARIA_MAX = 45.0                  # sopra questo valore non e' l'aria di una stanza
 
 
 def _temp_ambiente(e, v):
     """True se il sensore misura l'aria di una stanza (non uno scaldabagno, una caldaia o un elettrodomestico)."""
-    nome = ('%s %s' % (e.get('id') or '', e.get('nome') or '')).lower()
+    dev = e.get('dev') or {}
+    nome = ('%s %s %s %s' % (e.get('id') or '', e.get('nome') or '', dev.get('nome') or '', dev.get('modello') or '')).lower()
     return v <= TEMP_ARIA_MAX and not any(p in nome for p in TEMP_NON_AMBIENTE)
 
 ORA_NOTTE = 23                         # luci accese da qui in poi (fino alle 6) sono "dimenticate"

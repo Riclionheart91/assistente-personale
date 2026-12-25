@@ -54,3 +54,14 @@ class Contesto(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class TempEsterna(unittest.TestCase):
+    def test_sensore_esterno_non_e_una_stanza(self):
+        import casa
+        stanza = {'id': 'sensor.camera_temperatura', 'nome': 'Camera da letto Temperatura', 'area': 'Camera da letto'}
+        self.assertTrue(casa._temp_ambiente(stanza, 10.5))
+        esterno = dict(stanza, dev={'id': 'x', 'nome': 'Camera da letto', 'modello': 'Smart Outdoor Module', 'produttore': 'Netatmo'})
+        self.assertFalse(casa._temp_ambiente(esterno, 10.5))
+        self.assertFalse(casa._temp_ambiente(dict(stanza, nome='Temperatura esterna'), 10.5))
+        self.assertFalse(casa._temp_ambiente(dict(stanza, id='sensor.giardino_temp'), 10.5))
