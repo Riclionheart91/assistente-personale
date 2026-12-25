@@ -50,7 +50,7 @@ class FakeAssistant:
     def mark_brief_sent(self, now, ids, avvisi_keys=None): self.briefs += 1
     def pending_drafts(self, n): return []
     def pending_events(self, n): return []
-    def setting(self, k): return getattr(self, '_ia', False)
+    def setting(self, k): return k != 'agente_chat' and getattr(self, '_ia', False)
 
 
 class FakeDB:

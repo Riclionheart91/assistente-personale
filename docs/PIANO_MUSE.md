@@ -71,6 +71,11 @@ scrittura e test, escluse le prove sul Pi.
 ### In parallelo
 Spezzare `panel_main.js` quando si tocca un'area; eliminare la copia `appdaemon/` se ormai usi solo l'add-on.
 
+### Avanzamento (25 dic 2026)
+- Fase 0: nome del profilo nella chat; 10 casi a piu' passi nell'eval (**punteggio di partenza non misurato**: servono le chiavi, si lancia sul Pi). `panel_smoke.mjs` aggiornato solo in parte: dal passo Wallet in poi descrive un'interfaccia vecchia.
+- Fase 1, primo pezzo: interruttore `agente_chat` (spento). La chat fa fino a 6 passi e legge un elenco chiuso di comandi (`chat_strumenti.py`).
+- Fase 1, da fare: router dei modelli unico con chiamata nativa agli strumenti; passaggio completo a `orchestratore.py`; meno regole.
+
 ## 4. Cosa non copiare
 Pagamenti e invii automatici, agente con login nei tuoi account, dati in un computer nel cloud: restano le conferme e il dato a casa.
 Il modello e la potenza di Muse non sono replicabili su un Raspberry: la qualita' dipendera' dal provider scelto.

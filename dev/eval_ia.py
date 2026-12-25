@@ -216,7 +216,7 @@ def _prima_azione(testo):
     return j if isinstance(j, dict) else None
 
 
-def esegui_chat(casi, llm, ma=None):
+def esegui_chat(casi, llm, ma=None, agente=False):
     ma = ma or carica_mail_assistant()
     a = nuova_assistente(llm)
     for i, p in enumerate(casi.get("pratiche_chat", [])):
@@ -226,6 +226,7 @@ def esegui_chat(casi, llm, ma=None):
         a.db.q("UPDATE messaggi SET pratica_id=? WHERE key=?", (pid, k))
     app = ma.MailAssistant()
     app.assistant, app.db = a, a.db
+    app._agente_attivo = lambda: agente
     visti = []
     app._strumento = lambda nome, j, now: "(nessun dato: caso di prova)"
     orig_gen = a._gen
@@ -236,7 +237,7 @@ def esegui_chat(casi, llm, ma=None):
         return out
     a._gen = gen
     esiti = []
-    for c in casi["chat"]:
+    for c in casi["chat"] + (casi.get("chat_agente", []) if agente else []):
         del visti[:]
         a.db.kv_set("chat_hist", "[]")
         try:
@@ -398,7 +399,7 @@ def valida_casi(casi):
     for k in GRUPPI:
         if not isinstance(casi.get(k), list) or not casi[k]:
             err.append("gruppo %s mancante o vuoto" % k)
-    for c in casi.get("chat", []):
+    for c in casi.get("chat", []) + casi.get("chat_agente", []):
         if not c.get("frase") or not c.get("atteso") or not set(c["atteso"]) <= azioni:
             err.append("chat: caso non valido %r" % c.get("frase"))
     ids = set()
@@ -416,15 +417,15 @@ def valida_casi(casi):
     return err
 
 
-MailAssistantAzioni = ("cerca_posta", "leggi_mail", "pratiche", "agenda", "spese", "bollette", "splitwise",
+MailAssistantAzioni = ("comando", "cerca_posta", "leggi_mail", "pratiche", "agenda", "spese", "bollette", "splitwise",
                        "condominio", "importi", "promemoria", "evento", "sospeso", "chiudi", "bozza", "scrivi",
                        "categorizza", "risposta")
 
 
-def esegui(casi, llm, gruppi=GRUPPI):
+def esegui(casi, llm, gruppi=GRUPPI, agente=False):
     """Restituisce {gruppo: {passati, totali, esiti, fallimenti}}."""
     ma = carica_mail_assistant() if "chat" in gruppi else None
-    fn = {"chat": lambda: esegui_chat(casi, llm, ma), "bozze": lambda: esegui_bozze(casi, llm),
+    fn = {"chat": lambda: esegui_chat(casi, llm, ma, agente), "bozze": lambda: esegui_bozze(casi, llm),
           "stato": lambda: esegui_stato(casi, llm)}
     out = {}
     for g in gruppi:
@@ -442,6 +443,7 @@ def main(argv=None, llm=None, stdout=None):
     ap.add_argument("--finto", action="store_true", help="usa un LLM finto, senza rete e senza chiavi")
     ap.add_argument("--pausa", type=float, default=0.0, help="secondi di pausa tra le chiamate (limiti di quota)")
     ap.add_argument("--casi", default=os.path.join(QUI, "eval_casi.json"), help="file dei casi")
+    ap.add_argument("--agente", action="store_true", help="prova la chat a piu' passi (interruttore agente_chat)")
     args = ap.parse_args(argv)
     out = stdout or sys.stdout
     with open(args.casi, encoding="utf-8") as f:
@@ -461,7 +463,7 @@ def main(argv=None, llm=None, stdout=None):
             llm = sources.LLMRouter(provs, ac.DB(":memory:"))
     llm = LLMConPausa(llm, args.pausa)
     gruppi = (args.solo,) if args.solo else GRUPPI
-    res = esegui(casi, llm, gruppi)
+    res = esegui(casi, llm, gruppi, args.agente)
     tot = sum(r["totali"] for r in res.values())
     ok = sum(r["passati"] for r in res.values())
     quota = ok / tot if tot else 0.0
