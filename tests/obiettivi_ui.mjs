@@ -79,9 +79,9 @@ await mod.ev.click();
 const cr = chiam.filter((c) => c[0] === "obiettivo_crea").pop();
 assert.equal(cr[1].conferma, true);
 assert.equal(cr[1].modello, "ristrutturazione");
-// ora Obiettivi e' una voce della barra (5 voci); la card in Oggi resta
+// Obiettivi si apre dal pannello laterale (fuori dalla barra)
 const panel = fs.readFileSync(path.join(dir, "panel_main.js"), "utf8");
 assert.ok(/_viewObiettivi/.test(panel) && /_obiettiviOggi/.test(panel));
 const muse = await import(pathToFileURL(path.join(dir, "lio_extra_muse.js")).href);
-assert.ok(muse.vociBarra().some((v) => v[0] === "obiettivi"));
+assert.ok(muse.SEZIONI.some((s) => s.id === "obiettivi") && muse.TAB_VALIDI.includes("obiettivi"));
 console.log("obiettivi_ui: ok");

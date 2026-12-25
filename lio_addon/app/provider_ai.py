@@ -56,8 +56,6 @@ CATALOGO = {
                'locale': True, 'qualita': 2, 'costo': 'nessun costo, i dati non escono; serve un PC/server potente (sulla Pi e\' lento)'},
 }
 CATALOGO_WEB = {
-    'brave': {'nome': 'Brave Search', 'costo': 'chiave gratuita con limiti mensili; privacy buona'},
-    'tavily': {'nome': 'Tavily', 'costo': 'piano gratuito limitato; pensato per assistenti AI'},
     'searxng': {'nome': 'SearXNG (tuo server)', 'costo': 'gratis se lo ospiti tu; massima privacy'},
     'duckduckgo': {'nome': 'DuckDuckGo (risposte rapide)', 'costo': 'senza chiave, ma solo risposte istantanee: poche'},
 }
@@ -587,21 +585,7 @@ class Web:
         if self.gate is not None and self.gate(k, CATALOGO_WEB.get(k, {}).get('nome', k), ['web'], qs, motivo or 'ricerca web', jid) != 'ok':
             raise ErroreWeb('Hai vietato la ricerca web per questo servizio.')
         tit = []
-        if k == 'brave':
-            chiave = self._chiave_vera('brave')
-            if not chiave:
-                raise ErroreWeb('Brave non collegato.')
-            st, r = self._get_json('https://api.search.brave.com/res/v1/web/search?' + urllib.parse.urlencode({'q': qs, 'count': max_risultati}),
-                                   {'Accept': 'application/json', 'X-Subscription-Token': chiave}, 15)
-            tit = [(x.get('title'), x.get('url'), x.get('description')) for x in ((r.get('web') or {}).get('results') or [])] if st == 200 else None
-        elif k == 'tavily':
-            chiave = self._chiave_vera('tavily')
-            if not chiave:
-                raise ErroreWeb('Tavily non collegato.')
-            st, r = self._post('https://api.tavily.com/search', {'Content-Type': 'application/json', 'Authorization': 'Bearer ' + chiave},
-                               {'query': qs, 'max_results': max_risultati}, 20)
-            tit = [(x.get('title'), x.get('url'), x.get('content')) for x in (r.get('results') or [])] if st == 200 else None
-        elif k == 'searxng':
+        if k == 'searxng':
             base = str(self.config.get('searxng_url') or '').rstrip('/')
             if not base:
                 raise ErroreWeb('SearXNG non configurato.')

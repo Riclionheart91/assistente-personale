@@ -66,6 +66,18 @@ class Store(unittest.TestCase):
 
 
 class Chat(unittest.TestCase):
+    def test_archivia_e_riporta_senza_perdere_messaggi(self):
+        c = _Chat()
+        lat = c.thread_crea({'titolo': 'Vacanze'})['data']['id']
+        c._thread().aggiungi(lat, 'utente', 'ciao')
+        self.assertTrue(c.thread_archivia({'id': lat})['ok'])
+        voce = [t for t in c._thread().elenco() if t['id'] == lat][0]
+        self.assertTrue(voce['archiviata'])
+        self.assertEqual(len(c._thread().messaggi(lat)), 1)
+        self.assertTrue(c.thread_archivia({'id': lat, 'archiviata': False})['ok'])
+        self.assertFalse([t for t in c._thread().elenco() if t['id'] == lat][0]['archiviata'])
+        self.assertFalse(c.thread_archivia({'id': 'main'})['ok'])
+
     def test_la_conferma_resta_nella_sua_chat(self):
         c = _Chat()
         lat = c.thread_crea({'titolo': 'Posta'})['data']['id']

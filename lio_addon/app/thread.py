@@ -39,7 +39,8 @@ class Thread:
     def elenco(self):
         out = [{'id': PRINCIPALE, 'titolo': 'Chat principale', 'principale': True, 'aggiornata': self._ult(PRINCIPALE)}]
         for t in self._lista():
-            out.append({'id': t['id'], 'titolo': t['titolo'], 'principale': False, 'aggiornata': self._ult(t['id']) or t.get('creata')})
+            out.append({'id': t['id'], 'titolo': t['titolo'], 'principale': False, 'aggiornata': self._ult(t['id']) or t.get('creata'),
+                        'archiviata': bool(t.get('archiviata'))})
         return out
 
     def _ult(self, tid):
@@ -70,6 +71,16 @@ class Thread:
                 self._salva(lst)
                 return t
         raise ValueError('Chat non trovata.')
+
+    def archivia(self, tid, si=True):
+        """Toglie la chat dall'elenco senza cancellare niente; si riporta con si=False."""
+        lst = self._lista()
+        for t in lst:
+            if t['id'] == tid:
+                t['archiviata'] = bool(si)
+                self._salva(lst)
+                return t
+        raise ValueError('La chat principale non si archivia.' if tid == PRINCIPALE else 'Chat non trovata.')
 
     def elimina(self, tid):
         if tid == PRINCIPALE:

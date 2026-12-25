@@ -80,7 +80,7 @@ const LETTURA = import("./lio_extra_lettura.js" + SFX).then((m) => { LET = m; re
 const EXTRA = await import("./lio_extra_integra.js" + (typeof import.meta !== "undefined" ? new URL(import.meta.url).search : "")).catch(() => null);
 /* Barra in basso e menu: ordine e visibilita' delle sezioni (modulo facoltativo: senza, la barra ha le 5 voci di base). */
 const MUSE = await import("./lio_extra_muse.js" + (typeof import.meta !== "undefined" ? new URL(import.meta.url).search : "")).catch(() => null);
-const BARRA_BASE = [["chat", "Chat", "chat"], ["feed", "Feed", "feed"], ["obiettivi", "Obiettivi", "obiettivi"], ["libreria", "Libreria", "libreria"]];
+const BARRA_BASE = [["chat", "Chat", "chat"], ["feed", "Feed", "feed"], ["wallet", "Soldi", "portafoglio"]];
 const TAB_APRIBILI = ["chat", "feed", "idee", "obiettivi", "libreria", "posta", "agenda", "wallet", "casa"];
 const ICONS = {
   oggi: ["M12 8a4 4 0 100 8 4 4 0 000-8z", "M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"],
@@ -539,6 +539,9 @@ a.btn{display:inline-flex;align-items:center;justify-content:center;text-decorat
   .sheet.chatsheet{max-width:480px;height:100%;max-height:100%;border-radius:20px 0 0 20px}
 }
 @media (min-width:700px){.modal{align-items:center}.sheet{border-radius:20px}}
+.modal.lato{justify-content:flex-start;align-items:stretch;padding:0}
+.modal.lato .sheet{width:min(340px,86%);max-width:none;height:100%;max-height:100%;border-radius:0 20px 20px 0;box-sizing:border-box}
+.modal.lato .grab{display:none}
 .sheet .search,.sheet .field,.sheet select,.sheet input{background:var(--field);color:var(--text);border:none}
 .sheet input::placeholder,.sheet textarea::placeholder{color:var(--sub);opacity:1}
 .sheet label,.sheet .kv{color:var(--sub)}
@@ -1514,7 +1517,7 @@ class AssistentePanel extends HTMLElement {
     const chat = conImpostazioni && !this._senzaChat ? h("button", { class: "icon-btn", "aria-label": "Chiedi a Lio: scrivi o parla", onclick: () => this._apriChiedi() }, icon("chat", 22)) : null;
     // intestazione standard: titolo a sinistra, al massimo due azioni a destra (schermate principali: chat e impostazioni; sottoschermate: una sola azione di testo)
     const menu = conImpostazioni && !this._soloTab ? h("button", { class: "icon-btn", "aria-label": "Menu delle sezioni", onclick: () => this._apriMenu() }, icon("lista", 22)) : null;
-    const bottoni = [extra, chat, menu, imp].filter(Boolean);
+    const bottoni = [extra, imp, menu, chat].filter(Boolean);
     const h1 = h("h1", { text: titolo });
     this._ultimoH1 = h1;
     return h("header", { class: "head" },
@@ -5003,8 +5006,10 @@ class AssistentePanel extends HTMLElement {
     const box = h("div", { class: "page" });
     this._content.appendChild(box);
     const sez = this._impSez || null;
-    const titoli = { posta: "Posta", giri: "Giri automatici", notifiche: "Notifiche", privacy: "Privacy e IA", soldi: "Soldi", impara: "Memoria", appunti: "Memoria", copie: "Copie e cloud", assistente: "Assistente", cloud: "Copie e cloud", casa: "Casa", collegamenti: "Collegamenti", integrazioni: "Integrazioni", menu: "Menu e sezioni" };
-    if (sez) box.appendChild(h("button", { class: "back", "aria-label": "Torna alle impostazioni", onclick: () => this._impVai(null) }, icon("indietro", 22), "Impostazioni"));
+    const titoli = { posta: "Posta", giri: "Giri automatici", notifiche: "Notifiche", privacy: "Privacy e IA", soldi: "Soldi", impara: "Memoria", appunti: "Memoria", copie: "Copie e cloud", assistente: "Intelligenza artificiale", g_collega: "Collegamenti", g_dati: "Privacy e dati", g_avanzate: "Avanzate", cloud: "Copie e cloud", casa: "Casa", collegamenti: "Collegamenti", integrazioni: "Integrazioni", menu: "Menu e sezioni" };
+    const PADRE = { integrazioni: "g_collega", posta: "g_collega", soldi: "g_collega", casa: "g_collega", privacy: "g_dati", copie: "g_dati", giri: "g_avanzate", menu: "g_avanzate" };
+    const padre = PADRE[sez] || null;
+    if (sez) box.appendChild(h("button", { class: "back", "aria-label": "Torna alle impostazioni", onclick: () => this._impVai(padre) }, icon("indietro", 22), padre ? titoli[padre] : "Impostazioni"));
     else box.appendChild(h("button", { class: "back", "aria-label": "Torna indietro", onclick: () => { this._showSettings = false; this._go(this._tab); } }, icon("indietro", 22), "Indietro"));
     box.appendChild(h("header", { class: "head" }, h("div", { class: "t" }, h("h1", { class: sez ? "" : "big-t", text: sez ? (titoli[sez] || "Impostazioni") : "Impostazioni" }))));
     const corpo = h("div", { class: "page", style: "padding:0" });
@@ -5573,71 +5578,20 @@ class AssistentePanel extends HTMLElement {
     const sez = this._impSez || null;
     const elenco = Array.isArray(serv) ? serv : [];
     const okServ = (x) => /^(ok|collegato|attivo|attiva|connesso)$/i.test(String(x.stato));
+    const gruppo = (titolo, ...righe) => b.appendChild(h("section", { class: "sec" }, titolo ? h("div", { class: "eyebrow", text: titolo }) : null, h("div", { class: "list" }, righe)));
+    const vai = (ico, colore, nome, chiave) => this._impRiga(ico, colore, nome, "", () => this._impVai(chiave));
     if (!sez) {
+      /* Prima pagina corta: il resto sta dentro tre gruppi. */
       const daControllare = elenco.filter((x) => !okServ(x)).length;
-      const gruppo = (titolo, ...righe) => b.appendChild(h("section", { class: "sec" }, h("div", { class: "eyebrow", text: titolo }), h("div", { class: "list" }, righe)));
-      // Automazioni della casa (motori di Home Assistant): in cima e ben visibile; compare solo se il modulo c'e'
-      const listaAuto = h("div", { class: "list" });
-      const secAuto = h("section", { class: "sec", style: "display:none" }, h("div", { class: "eyebrow", text: "Automazioni" }), listaAuto);
-      b.appendChild(secAuto);
-      if (EXTRA && EXTRA.caricaAutomazioni) EXTRA.caricaAutomazioni().then((M) => {
-        const fn = M && M.apriAutomazioni;   // lio_extra_automazioni.js: apriAutomazioni(p, h)
-        if (typeof fn !== "function") return;
-        if (M.CSS && !this._cssAuto) { this._cssAuto = true; const st = document.createElement("style"); st.textContent = M.CSS; this.shadowRoot.appendChild(st); }
-        listaAuto.appendChild(this._impRiga("casa", "#A87B0B", "Automazioni della casa", "", () => { Promise.resolve(fn(this, h)).catch(() => this._toast("Non riesco ad aprire le automazioni adesso.")); }));
-        secAuto.style.display = "";
-      }, () => {});
-      // Persone con un codice personale (la partner): solo da qui, solo per chi e' dentro con Home Assistant
-      const listaPers = h("div", { class: "list" });
-      const secPers = h("section", { class: "sec", style: "display:none" }, h("div", { class: "eyebrow", text: "Persone" }), listaPers);
-      b.appendChild(secPers);
-      if (EXTRA && EXTRA.caricaPersone) EXTRA.caricaPersone().then((M) => {
-        const fn = M && M.apriPersone;
-        if (typeof fn !== "function") return;
-        if (M.CSS && !this._cssPers) { this._cssPers = true; const st = document.createElement("style"); st.textContent = M.CSS; this.shadowRoot.appendChild(st); }
-        const r = this._impRiga("persona", "#5E5CE6", "Persone con accesso a Lio", "", () => { Promise.resolve(fn(this, h)).catch(() => this._toast("Non riesco ad aprire le persone adesso.")); });
-        listaPers.appendChild(r);
-        secPers.style.display = "";
-        this.call("persone_elenco").then((d) => { const n = ((d && d.persone) || []).filter((x) => !x.revocata).length; if (n) r._v.textContent = String(n); }, () => { secPers.style.display = "none"; });
-      }, () => {});
-      // 1) Lio: cosa fa, cosa ricorda, come ti avvisa
-      const rLio = this._impRiga("lampo", "var(--accent)", "Centro di Lio", "", () => this._apriCentro());
-      { const gen0 = this._gen; LETTURA.then((L) => (L ? L.elencoProposte((c, a) => this.call(c, a)) : null)).then((r) => { if (r && gen0 === this._gen && r.voci.length) rLio._v.textContent = String(r.voci.length); }, () => {}); }
-      gruppo("Lio", rLio,
-        this._impRiga("lista", "#77776F", "Registro: cosa ha fatto Lio", "", () => { this._showRegistro = true; this._go(this._tab); }),
-        this._impRiga("lista", "#4F8F85", "Menu e sezioni", "", () => this._impVai("menu")),
-        this._impRiga("impara", "#7A4E8C", "Memoria", "", () => this._impVai("appunti")),
-        this._impRiga("notifiche", "#A52A1E", "Notifiche", "", () => this._impVai("notifiche")),
-        this._impRiga("lampo", "#B45309", "Giri automatici", "", () => this._impVai("giri")),
-        this._impRiga("privacy", "#4B5F7A", "Privacy e IA", "", () => this._impVai("privacy")));
-      // 2) Account: i servizi collegati e come si comportano
-      const rSoldi = this._impRiga("wallet", "#B45309", "Soldi", String(s.soglia_risparmio === undefined ? 30 : s.soglia_risparmio).replace(".", ",") + " \u20AC", () => this._impVai("soldi"));
-      this.call("wallet_regole").then((d) => { const n = ((d || {}).salvadanai || []).length; if (n) rSoldi._v.textContent = n + (n === 1 ? " salvadanaio" : " salvadanai"); }, () => {});
-      gruppo("Account",
-        this._impRiga("collega", "#2B7A9B", "Integrazioni", "", () => this._impVai("integrazioni")),
-        this._impRiga("posta", "#0F6E64", "Posta", "", () => this._impVai("posta")),
-        rSoldi,
-        this._impRiga("casa", "#A87B0B", "Casa", "", () => this._impVai("casa")));
-      // 3) Dati: copie e cloud
-      const rc = this._impRiga("nuvola", "#2B7A9B", "Copie e cloud", "", () => this._impVai("copie"));
-      const rAss = this._impRiga("agenda", "#7E6AD8", "Assistente", "", () => this._impVai("assistente"));
-      const listaDati = h("div", { class: "list" }, rc, rAss);
-      b.appendChild(h("section", { class: "sec" }, h("div", { class: "eyebrow", text: "Dati" }), listaDati));
-      // Regole della casa (Home Assistant): la voce compare solo se il modulo c'e'
-      const listaRegole = h("div", { class: "list" });
-      const secRegole = h("section", { class: "sec", style: "display:none" }, h("div", { class: "eyebrow", text: "Regole della casa" }), listaRegole);
-      b.appendChild(secRegole);
-      if (EXTRA && EXTRA.caricaRegole) EXTRA.caricaRegole().then((M) => {
-        const fn = M && M.apriRegole;   // lio_extra_regole.js: apriRegole(p, h)
-        if (typeof fn !== "function") return;
-        if (M.CSS && !this._cssRegole) { this._cssRegole = true; const st = document.createElement("style"); st.textContent = M.CSS; this.shadowRoot.appendChild(st); }
-        listaRegole.appendChild(this._impRiga("casa", "#A87B0B", "Regole di Home Assistant", "", () => { Promise.resolve(fn(this, h)).catch(() => this._toast("Non riesco ad aprire le regole adesso.")); }));
-        secRegole.style.display = "";
-      }, () => {});
-      // 4) Zona delicata: azioni che non si annullano
-      b.appendChild(h("section", { class: "sec" }, h("div", { class: "eyebrow", text: "Zona delicata" }),
-        h("div", { class: "list" }, this._impRiga("cestino", "#A52A1E", "Rimuovi la cartella Pratiche", "", () => this._rimuoviCartellaPratiche())),
-        h("div", { class: "imp-foot", text: "Rimette in Posta in arrivo le mail della cartella Pratiche creata da Lio e poi la elimina. Chiede conferma." })));
+      const rColl = vai("collega", "#2B7A9B", "Collegamenti", "g_collega");
+      if (daControllare) rColl._v.textContent = daControllare + " da controllare";
+      gruppo(null,
+        vai("agenda", "#7E6AD8", "Intelligenza artificiale", "assistente"),
+        vai("impara", "#7A4E8C", "Memoria", "appunti"),
+        vai("notifiche", "#A52A1E", "Notifiche", "notifiche"),
+        rColl,
+        vai("privacy", "#4B5F7A", "Privacy e dati", "g_dati"),
+        vai("lampo", "#B45309", "Avanzate", "g_avanzate"));
       if (this._ruoloMembro && this._esci) {   // persona con il suo Lio (codice personale): puo' uscire da questo telefono
         b.appendChild(h("div", { class: "btn-row" }, h("button", { class: "btn danger", onclick: async () => {
           const si = await this._conferma({ titolo: "Uscire da Lio?", conferma: "Esci", testo: "Per rientrare ti serve di nuovo il codice. I tuoi dati restano al sicuro nel tuo Lio." });
@@ -5647,12 +5601,53 @@ class AssistentePanel extends HTMLElement {
       let ver = "";
       try { ver = new URL(import.meta.url).searchParams.get("v") || ""; } catch (e) { ver = ""; }
       b.appendChild(h("div", { class: "imp-foot", style: "text-align:center", text: "Versione del pannello " + (ver || "sconosciuta") }));
+      return;
+    }
+    if (sez === "g_collega") {
+      const rSoldi = this._impRiga("wallet", "#B45309", "Soldi", String(s.soglia_risparmio === undefined ? 30 : s.soglia_risparmio).replace(".", ",") + " \u20AC", () => this._impVai("soldi"));
+      this.call("wallet_regole").then((d) => { const n = ((d || {}).salvadanai || []).length; if (n) rSoldi._v.textContent = n + (n === 1 ? " salvadanaio" : " salvadanai"); }, () => {});
+      gruppo(null, vai("collega", "#2B7A9B", "Integrazioni", "integrazioni"), vai("posta", "#0F6E64", "Posta", "posta"), rSoldi, vai("casa", "#A87B0B", "Casa", "casa"));
+      return;
+    }
+    if (sez === "g_dati") {
+      const rc = vai("nuvola", "#2B7A9B", "Copie e cloud", "copie");
+      gruppo(null, vai("privacy", "#4B5F7A", "Privacy e IA", "privacy"), rc,
+        this._impRiga("lista", "#77776F", "Registro: cosa ha fatto Lio", "", () => { this._showRegistro = true; this._go(this._tab); }));
+      const gen = this._gen;
+      this.call("mega_stato").then((d) => { if (gen === this._gen && d) rc._v.textContent = d.n ? d.n + (d.n === 1 ? " copia" : " copie") : "Nessuna"; }, () => {});
+      return;
+    }
+    if (sez === "g_avanzate") {
+      const rLio = this._impRiga("lampo", "var(--accent)", "Centro di Lio", "", () => this._apriCentro());
+      { const gen0 = this._gen; LETTURA.then((L) => (L ? L.elencoProposte((c, a) => this.call(c, a)) : null)).then((r) => { if (r && gen0 === this._gen && r.voci.length) rLio._v.textContent = String(r.voci.length); }, () => {}); }
+      gruppo(null, rLio, vai("lampo", "#B45309", "Giri automatici", "giri"), vai("lista", "#4F8F85", "Menu e sezioni", "menu"));
+      // voci che compaiono solo se il loro modulo c'e': automazioni, persone con un codice personale, regole di Home Assistant
+      const lista = h("div", { class: "list" });
+      const sec = h("section", { class: "sec", style: "display:none" }, h("div", { class: "eyebrow", text: "Casa e persone" }), lista);
+      b.appendChild(sec);
+      const extra = (carica, nomeFn, css, ico, colore, nome, errore, dopo) => {
+        if (!(EXTRA && carica)) return;
+        carica.call(EXTRA).then((M) => {
+          const fn = M && M[nomeFn];
+          if (typeof fn !== "function") return;
+          if (M.CSS && !this[css]) { this[css] = true; const st = document.createElement("style"); st.textContent = M.CSS; this.shadowRoot.appendChild(st); }
+          const r = this._impRiga(ico, colore, nome, "", () => { Promise.resolve(fn(this, h)).catch(() => this._toast(errore)); });
+          lista.appendChild(r);
+          sec.style.display = "";
+          if (dopo) dopo(r);
+        }, () => {});
+      };
+      extra(EXTRA && EXTRA.caricaAutomazioni, "apriAutomazioni", "_cssAuto", "casa", "#A87B0B", "Automazioni della casa", "Non riesco ad aprire le automazioni adesso.");
+      extra(EXTRA && EXTRA.caricaRegole, "apriRegole", "_cssRegole", "casa", "#A87B0B", "Regole di Home Assistant", "Non riesco ad aprire le regole adesso.");
+      extra(EXTRA && EXTRA.caricaPersone, "apriPersone", "_cssPers", "persona", "#5E5CE6", "Persone con accesso a Lio", "Non riesco ad aprire le persone adesso.",
+        (r) => this.call("persone_elenco").then((d) => { const n = ((d && d.persone) || []).filter((x) => !x.revocata).length; if (n) r._v.textContent = String(n); }, () => { r.hidden = true; }));
+      b.appendChild(h("section", { class: "sec" }, h("div", { class: "eyebrow", text: "Zona delicata" }),
+        h("div", { class: "list" }, this._impRiga("cestino", "#A52A1E", "Rimuovi la cartella Pratiche", "", () => this._rimuoviCartellaPratiche())),
+        h("div", { class: "imp-foot", text: "Rimette in Posta in arrivo le mail della cartella Pratiche creata da Lio e poi la elimina. Chiede conferma." })));
       try {
         const sc = W.screen || {}, st = !!(W.navigator && W.navigator.standalone);
         b.appendChild(h("div", { class: "imp-foot", style: "text-align:center", text: "Schermo " + sc.width + "\u00D7" + sc.height + " \u00B7 finestra " + W.innerWidth + "\u00D7" + W.innerHeight + " \u00B7 app " + (st ? "installata" : "nel browser") }));
       } catch (e) { /* ok */ }
-      const gen = this._gen;
-      this.call("mega_stato").then((d) => { if (gen === this._gen && d) rc._v.textContent = d.n ? d.n + (d.n === 1 ? " copia" : " copie") : "Nessuna"; }, () => {});
       return;
     }
     if (sez === "integrazioni" || sez === "menu") {
