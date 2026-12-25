@@ -193,7 +193,7 @@ assert.deepEqual(MUSE.vociBarra().map((v) => v[0]), ["chat", "feed", "obiettivi"
 assert.deepEqual(MUSE.vociBarra(MUSE.sezioniOrdinate({ ordine: ["idee", "chat", "feed", "obiettivi", "libreria", "wallet"] })).map((v) => v[0]), ["chat", "feed", "obiettivi", "libreria"]);
 assert.ok(!MUSE.vociBarra().some((v) => v[0] === "idee") && MUSE.SEZIONI.some((s) => s.id === "idee"), "Idee resta nel menu");
 assert.deepEqual(MUSE.vociBarra(MUSE.sezioniOrdinate({ nascoste: ["chat", "wallet", "idee", "feed", "obiettivi", "libreria"] })).map((v) => v[0]), ["chat"]);
-assert.equal(MUSE.vociBarra(MUSE.sezioniOrdinate({ ordine: ["oggi", "posta"] })).length, 5);
+assert.equal(MUSE.vociBarra(MUSE.sezioniOrdinate({ ordine: ["oggi", "posta"] })).length, 4);
 assert.ok(!MUSE.SEZIONI.some((s) => s.id === "oggi") && !MUSE.TAB_VALIDI.includes("oggi"));
 for (const id of ["posta", "wallet", "casa"]) assert.ok(MUSE.TAB_VALIDI.includes(id) && MUSE.SEZIONI.find((s) => s.id === id), id);
 assert.ok(MUSE.fraseSaluto("Buongiorno, Riccardo", { scadenze: [1, 2, 3] }).includes("3 scadenze"));
