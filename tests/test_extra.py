@@ -226,7 +226,7 @@ class TestApi(unittest.TestCase):
         self.assertEqual([b for b in bs if b['importo'] == 80][0]['anomalie'], [])
         self.assertFalse(a.api('bolletta_reclamo', {'id': 99})['ok'])
         self.assertFalse(a.api('bolletta_reclamo', {'id': bs[-1]['id'] if bs[-1]['importo'] != 150 else bs[0]['id']})['ok'])  # senza anomalie
-        r = a.api('bolletta_reclamo', {'id': ultima['id']})
+        r = a.api('bolletta_reclamo', {'id': ultima['id'], 'conferma': True})
         self.assertTrue(r['ok'])
         self.assertTrue(r['data']['ia'])
         self.assertIn('reclamo', llm.ultimo.lower() + 'reclamo')
@@ -236,7 +236,7 @@ class TestApi(unittest.TestCase):
         a, _ = self._con_anomalia()
         a.db.kv_set('setting:usa_ia', '0')
         bid = [b for b in a.api('bollette', {})['data']['bollette'] if b['importo'] == 150][0]['id']
-        r = a.api('bolletta_reclamo', {'id': bid})['data']
+        r = a.api('bolletta_reclamo', {'id': bid, 'conferma': True})['data']
         self.assertFalse(r['ia'])
         self.assertIn('150,00 euro', r['testo'])
         self.assertFalse(hasattr(a.graph, 'inviati'))
@@ -247,7 +247,7 @@ class TestApi(unittest.TestCase):
         orig = a._gen
         a._gen = lambda *x, **k: chiamate.append(x) or orig(*x, **k)
         bid = [b for b in a.api('bollette', {})['data']['bollette'] if b['importo'] == 150][0]['id']
-        a.api('bolletta_reclamo', {'id': bid})
+        a.api('bolletta_reclamo', {'id': bid, 'conferma': True})
         self.assertEqual(len(chiamate), 1)
         self.assertIn('150', chiamate[0][1])
 
@@ -264,9 +264,9 @@ class TestApi(unittest.TestCase):
         for i in range(4):
             self._inserisci(a, riga(i + 1, 90, '2026-0%d-01' % (2 * i + 1), '2026-0%d-28' % (2 * i + 2), 300, ricevuta='2026-0%d-28T09:00:00' % (2 * i + 2)))
         self.assertEqual(a.api('settings_get', {})['data']['soglia_risparmio'], 30)
-        self.assertFalse(a.api('settings_set', {'key': 'soglia_risparmio', 'value': 'boh'})['ok'])
-        self.assertFalse(a.api('settings_set', {'key': 'soglia_risparmio', 'value': -5})['ok'])
-        self.assertFalse(a.api('settings_set', {'key': 'soglia_risparmio', 'value': True})['ok'])
+        self.assertFalse(a.api('settings_set', {'conferma': True, 'key': 'soglia_risparmio', 'value': 'boh'})['ok'])
+        self.assertFalse(a.api('settings_set', {'conferma': True, 'key': 'soglia_risparmio', 'value': -5})['ok'])
+        self.assertFalse(a.api('settings_set', {'conferma': True, 'key': 'soglia_risparmio', 'value': True})['ok'])
         # offerte: serve la conferma
         self.assertFalse(a.api('offerta_salva', {'tipo': 'luce', 'prezzo': 0.25})['ok'])
         self.assertFalse(a.api('offerta_salva', {'tipo': 'luce', 'prezzo': 'x', 'conferma': True})['ok'])
@@ -283,7 +283,7 @@ class TestApi(unittest.TestCase):
         a.mark_brief_sent(NOW, [], b['avvisi_keys'])
         self.assertNotIn('offerta Tanto', a.build_brief(NOW)['text'])
         # alzando la soglia l'avviso sparisce dalla scheda
-        a.api('settings_set', {'key': 'soglia_risparmio', 'value': '500'})
+        a.api('settings_set', {'conferma': True, 'key': 'soglia_risparmio', 'value': '500'})
         self.assertEqual(a.setting('soglia_risparmio'), 500)
         self.assertEqual(a.api('bollette', {})['data']['avvisi_risparmio'], [])
         # contratto: serve la conferma e si valida
@@ -291,7 +291,7 @@ class TestApi(unittest.TestCase):
         self.assertFalse(a.api('contratto_salva', {'tipo': 'luce', 'fine': 'ieri', 'conferma': True})['ok'])
         self.assertFalse(a.api('contratto_salva', {'tipo': 'acqua', 'conferma': True})['ok'])
         self.assertFalse(a.api('contratto_salva', {'tipo': 'luce', 'penale': -1, 'conferma': True})['ok'])
-        a.api('settings_set', {'key': 'soglia_risparmio', 'value': '30'})
+        a.api('settings_set', {'conferma': True, 'key': 'soglia_risparmio', 'value': '30'})
         r = a.api('contratto_salva', {'tipo': 'luce', 'fine': '2027-11-30', 'penale': 400, 'preavviso': 30, 'bloccato': True, 'conferma': True})
         self.assertTrue(r['ok'])
         d = a.api('bollette', {})['data']

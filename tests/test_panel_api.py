@@ -34,6 +34,9 @@ class FakeGraph:
     def trash_message(self, gid):
         self.calls.append(('trash', gid))
 
+    def list_folders_tree(self, salta=None, tempo=None):
+        return [{'nome': n} for n in ('Pratiche/2026/Bollette', 'Pratiche/2026/Condominio', 'Pratiche/2026/Viaggi')]
+
 
 def mail(uid, subject, body='Testo', frm='Mario Rossi <mario@esempio.it>', date='2026-11-17T09:00:00'):
     nome, addr = frm.split(' <')
@@ -90,7 +93,7 @@ class TestComandi(Base):
         self.assertEqual(d['aperte'], 2)
         self.assertTrue(d['outlook_collegato'])
         self.assertTrue(d['ia_attiva'])
-        self.call('settings_set', key='usa_ia', value=False)
+        self.call('settings_set', conferma=True, key='usa_ia', value=False)
         self.assertFalse(self.call('status')['data']['ia_attiva'])
 
     def test_today(self):
@@ -138,9 +141,9 @@ class TestComandi(Base):
         self.assertTrue(r['ok'])
         nuova = r['data']['draft']['id']
         self.assertNotEqual(nuova, bid)
-        self.assertTrue(self.call('bozza', id=nuova, azione='send')['ok'])
+        self.assertTrue(self.call('bozza', id=nuova, azione='send', conferma=True)['ok'])
         self.assertEqual(len(self.sent), 1)
-        self.assertFalse(self.call('bozza', id=nuova, azione='send')['ok'])  # gia' inviata
+        self.assertFalse(self.call('bozza', id=nuova, azione='send', conferma=True)['ok'])  # gia' inviata
         bid2 = self.call('pratica', id=self.p2)['data']['bozze'][0]['id']
         self.assertTrue(self.call('bozza', id=bid2, azione='discard')['ok'])
         self.assertFalse(self.call('bozza', id=bid2, azione='boh')['ok'])
@@ -222,7 +225,7 @@ class TestCartelle(Base):
         self.call('chiudi', id=self.p2)
         self.assertEqual(self.a.auto_move_pending(), 0)  # flag spento: non muove
         self.assertEqual(self.a.graph.calls, [])
-        self.call('settings_set', key='auto_move', value=True)
+        self.call('settings_set', conferma=True, key='auto_move', value=True)
         self.assertEqual(self.a.auto_move_pending(), 1)
 
     def test_rifiuto_senza_conferma(self):
@@ -282,27 +285,28 @@ class TestImpostazioni(unittest.TestCase):
     def test_default_e_set(self):
         a, _ = make()
         d = a.api('settings_get')['data']
-        self.assertEqual(d, {'auto_move': False, 'bozze': True, 'briefing': True,
-                             'promemoria': True, 'usa_ia': True, 'impara_inviata': True, 'soglia_risparmio': 30,
-                             'giorni_sollecito': 4})
-        r = a.api('settings_set', {'key': 'auto_move', 'value': True})
+        attesi = {'auto_move': False, 'bozze': True, 'briefing': True,
+                  'promemoria': True, 'usa_ia': True, 'impara_inviata': True, 'soglia_risparmio': 30,
+                  'giorni_sollecito': 4}
+        self.assertEqual({k: d[k] for k in attesi}, attesi)   # le impostazioni aggiunte dopo non rompono i valori base
+        r = a.api('settings_set', {'conferma': True, 'key': 'auto_move', 'value': True})
         self.assertTrue(r['data']['auto_move'])
         self.assertTrue(a.auto_move_enabled())
-        self.assertFalse(a.api('settings_set', {'key': 'x', 'value': True})['ok'])
-        self.assertFalse(a.api('settings_set', {'key': 'bozze', 'value': 'forse'})['ok'])
-        a.api('settings_set', {'key': 'bozze', 'value': 'false'})
+        self.assertFalse(a.api('settings_set', {'conferma': True, 'key': 'x', 'value': True})['ok'])
+        self.assertFalse(a.api('settings_set', {'conferma': True, 'key': 'bozze', 'value': 'forse'})['ok'])
+        a.api('settings_set', {'conferma': True, 'key': 'bozze', 'value': 'false'})
         self.assertFalse(a.setting('bozze'))
 
     def test_usa_ia_false_non_chiama_llm(self):
         llm = FakeLLM()
         a, _ = make(llm)
-        a.api('settings_set', {'key': 'usa_ia', 'value': False})
+        a.api('settings_set', {'conferma': True, 'key': 'usa_ia', 'value': False})
         a.ingest('outlook', [mail('1', 'Convocazione', 'Il 25/11/2026. Fammi sapere.')])
         self.assertEqual(llm.n, 0)
 
     def test_bozze_false_nessuna_bozza_automatica(self):
         a, _ = make(FakeLLM())
-        a.api('settings_set', {'key': 'bozze', 'value': False})
+        a.api('settings_set', {'conferma': True, 'key': 'bozze', 'value': False})
         a.ingest('outlook', [mail('1', 'Convocazione', 'Il 25/11/2026. Fammi sapere.')])
         self.assertEqual(a.db.one('SELECT COUNT(*) n FROM bozze')['n'], 0)
 
@@ -311,11 +315,11 @@ class TestImpostazioni(unittest.TestCase):
         a.ingest('outlook', [mail('1', 'Convocazione', 'Il 25/11/2026. Fammi sapere.')])
         self.assertTrue(a.brief_enabled())
         self.assertIn('Da fare:', a.build_brief(NOW)['text'])
-        a.api('settings_set', {'key': 'promemoria', 'value': False})
+        a.api('settings_set', {'conferma': True, 'key': 'promemoria', 'value': False})
         b = a.build_brief(NOW)
         self.assertEqual(b['due_ids'], [])
         self.assertNotIn('Da fare:', b['text'])
-        a.api('settings_set', {'key': 'briefing', 'value': False})
+        a.api('settings_set', {'conferma': True, 'key': 'briefing', 'value': False})
         self.assertFalse(a.brief_enabled())
 
     def test_servizio_stato(self):
@@ -323,8 +327,8 @@ class TestImpostazioni(unittest.TestCase):
         a.flags = {'outlook': 'collegato', 'icloud': 'errore', 'ia_attiva': True}
         s = {x['nome']: x['stato'] for x in a.api('servizio_stato')['data']}
         self.assertEqual(s, {'Outlook': 'collegato', 'iCloud calendario': 'errore',
-                             'Wallet': 'non_configurato', 'IA': 'attiva'})
-        a.api('settings_set', {'key': 'usa_ia', 'value': False})
+                             'Wallet': 'non_configurato', 'Inventario': 'da configurare', 'IA': 'attiva'})
+        a.api('settings_set', {'conferma': True, 'key': 'usa_ia', 'value': False})
         self.assertEqual({x['nome']: x['stato'] for x in a.api('servizio_stato')['data']}['IA'], 'spenta')
 
 
@@ -882,10 +886,10 @@ class TestFollowUp(FollowBase):
 
     def test_giorni_sollecito_impostazione(self):
         self.assertEqual(self.a.api('settings_get')['data']['giorni_sollecito'], 4)
-        self.assertTrue(self.a.api('settings_set', {'key': 'giorni_sollecito', 'value': 2})['ok'])
+        self.assertTrue(self.a.api('settings_set', {'conferma': True, 'key': 'giorni_sollecito', 'value': 2})['ok'])
         self.assertEqual(self.a.setting('giorni_sollecito'), 2)
         for v in (0, 31, 'x', True, 2.5):
-            self.assertFalse(self.a.api('settings_set', {'key': 'giorni_sollecito', 'value': v})['ok'], v)
+            self.assertFalse(self.a.api('settings_set', {'conferma': True, 'key': 'giorni_sollecito', 'value': v})['ok'], v)
         self.assertEqual(self.a.setting('giorni_sollecito'), 2)
         p = self.invia()
         self.assertEqual(self.a._attesa_get(p['id'])['fino'], '2026-11-20')
@@ -894,7 +898,7 @@ class TestFollowUp(FollowBase):
         ids = self.a.ingest('outlook', [mail('1', 'Convocazione assemblea', 'Assemblea il 25/11/2026. Fammi sapere se confermi.')])
         bid = self.a.make_draft(ids[0])
         self.a.senders['outlook'] = lambda meta, subj, to, body: None
-        r = self.a.api('bozza', {'azione': 'send', 'id': bid})
+        r = self.a.api('bozza', {'azione': 'send', 'id': bid, 'conferma': True})
         self.assertTrue(r['ok'])
         at = self.a._attesa_get(ids[0])
         self.assertEqual(at['to'], ['mario@esempio.it'])
@@ -939,7 +943,7 @@ class TestFollowUp(FollowBase):
         self.giorno(5)
         self.a.prepara_solleciti()
         bid = self.a.db.one('SELECT id FROM bozze WHERE pratica_id=?', (p['id'],))['id']
-        r = self.a.api('bozza', {'azione': 'send', 'id': bid})
+        r = self.a.api('bozza', {'azione': 'send', 'id': bid, 'conferma': True})
         self.assertTrue(r['ok'])
         self.assertEqual(len(self.a.graph.inviate), 2)  # parte solo dopo l'azione esplicita
         self.assertEqual(self.a.graph.inviate[1][0], 'mario@esempio.it')

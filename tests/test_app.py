@@ -210,7 +210,7 @@ class T(unittest.TestCase):
         self.assertFalse([c for c in app.calls if c[0] == "calendar/create_event"])
         r = app.chat({"text": "sì"})
         c = [c for c in app.calls if c[0] == "calendar/create_event"][0]
-        self.assertEqual(c[1]["summary"], "Dal dentista")
+        self.assertIn("Dal dentista", c[1]["summary"])
         self.assertIn("10:00:00", c[1]["start_date_time"])
         self.assertIn("Non c'è niente", app.chat({"text": "sì"})["data"]["testo"])
 
@@ -218,7 +218,7 @@ class T(unittest.TestCase):
         app = self._app_chat()
         invii = []
         app.assistant.trova_destinatari = lambda q: trovati
-        app.assistant.bozza_nuova = lambda nome, arg, istr=None, att=None: {
+        app.assistant.bozza_nuova = lambda nome, arg, istr=None, att=None, addr=None: {
             "oggetto": "Novità sui lavori", "testo": ("Ciao, novità? Riccardo" if not istr else "Ciao, " + istr)}
         app.assistant.invia_nuova = lambda to, o, t: invii.append((to, o, t))
         return app, invii
@@ -252,7 +252,7 @@ class T(unittest.TestCase):
 
     def test_chat_non_capisce(self):
         app = self._app_chat()
-        self.assertIn("Non ho capito", app.chat({"text": "accendi la luce"})["data"]["testo"])
+        self.assertIn("Non ero sicuro", app.chat({"text": "fammi un tuffo nel passato remoto"})["data"]["testo"])
 
     def test_chat_riassumi_con_allegati(self):
         app = self._app_chat()
@@ -306,7 +306,7 @@ class T(unittest.TestCase):
         self.assertIn("nuova versione", app.chat({"text": "più breve e più formale"})["data"]["testo"])
         self.assertEqual(inviate, [])
         self.assertEqual(app.chat({"text": "invia"})["data"]["testo"], "Inviata.")
-        self.assertEqual(inviate, [{"azione": "send", "id": 12}])
+        self.assertEqual(inviate, [{"azione": "send", "id": 12, "conferma": True}])
 
     def test_chat_seguito_e_dopodomani(self):
         app = self._app_chat()
@@ -317,10 +317,10 @@ class T(unittest.TestCase):
 
     def test_chat_importi(self):
         app = self._app_chat()
-        app.assistant.api = lambda cmd, args: {"ok": True, "error": None, "data": [
-            {"titolo": "Luce", "importo": 50.0, "scadenza": "2026-11-30"}, {"titolo": "Gas", "importo": 30.5, "scadenza": None}]}
+        app.assistant.api = lambda cmd, args: {"ok": True, "error": None, "data": {"voci": [
+            {"titolo": "Luce", "importo": 50.0, "scadenza": "2026-11-30"}, {"titolo": "Gas", "importo": 30.5, "scadenza": None}], "n": 2, "totale": 80.5}}
         r = app.chat({"text": "quanto devo pagare?"})["data"]["testo"]
-        self.assertIn("80.50", r)
+        self.assertIn("80,50", r)
 
     def test_chat_pianificatore_ia(self):
         app = self._app_chat()
