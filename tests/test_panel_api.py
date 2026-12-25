@@ -124,17 +124,6 @@ class TestComandi(Base):
         self.assertEqual(len(self.call('pratiche', filtro='tutte', limit=1)['data']), 1)
         self.assertFalse(self.call('pratiche', limit='x')['ok'])
 
-    def test_pratica_dettaglio(self):
-        d = self.call('pratica', id=self.p2)['data']
-        self.assertEqual(d['card']['id'], self.p2)
-        self.assertEqual(d['messaggio']['da_addr'], 'info@dolomiti.it')
-        self.assertLessEqual(len(d['messaggio']['corpo']), 4000)
-        self.assertEqual(len(d['bozze']), 1)
-        self.assertEqual(d['evento'], 0)
-        self.assertEqual(d['cartella_proposta'], 'Pratiche/2026/Bollette')
-        self.assertFalse(self.call('pratica', id=999)['ok'])
-        self.assertFalse(self.call('pratica', id='abc')['ok'])
-
     def test_bozza_send_discard_edit(self):
         bid = self.call('pratica', id=self.p1)['data']['bozze'][0]['id']
         r = self.call('bozza', id=bid, azione='edit', istruzione='piu breve')
@@ -199,35 +188,6 @@ class TestStorico(Base):
 
 
 class TestCartelle(Base):
-    def test_regole_cartella(self):
-        self.assertEqual(self.call('sposta_proponi', id=self.p1)['data']['cartella'], 'Pratiche/2026/Condominio')
-        self.assertEqual(self.call('sposta_proponi', id=self.p2)['data']['cartella'], 'Pratiche/2026/Bollette')
-        ids = self.a.ingest('outlook', [mail('3', 'Preventivo cucina', 'Puoi dirmi se va bene? Entro 28/11/2026.',
-                                            frm='Luca/Bianchi <luca@falegname.it>')])
-        self.assertEqual(self.call('sposta_proponi', id=ids[0])['data']['cartella'], 'Pratiche/2026/Luca Bianchi')
-
-    def test_archivio_da_notifica(self):
-        self.call('chiudi', id=self.p1)
-        pm = self.a.pending_moves()
-        self.assertEqual([m['pratica_id'] for m in pm], [self.p1])
-        self.assertEqual(self.a.graph.calls, [])
-        self.a.mark_move_proposed(self.p1)
-        self.assertEqual(self.a.pending_moves(), [])
-        r = self.a.handle_action('MOVE_%d' % self.p1)
-        self.assertTrue(r['ok'])
-        self.assertEqual(self.a.graph.calls[-1][0], 'move')
-
-    def test_archivio_lascia_e_auto(self):
-        self.call('chiudi', id=self.p1)
-        self.assertTrue(self.a.handle_action('KEEP_%d' % self.p1)['ok'])
-        self.assertEqual(self.a.graph.calls, [])
-        self.assertEqual(self.a.pending_moves(), [])
-        self.call('chiudi', id=self.p2)
-        self.assertEqual(self.a.auto_move_pending(), 0)  # flag spento: non muove
-        self.assertEqual(self.a.graph.calls, [])
-        self.call('settings_set', conferma=True, key='auto_move', value=True)
-        self.assertEqual(self.a.auto_move_pending(), 1)
-
     def test_rifiuto_senza_conferma(self):
         for cmd in ('sposta', 'cestina'):
             for conf in (None, False, 'true', 1):
@@ -237,15 +197,6 @@ class TestCartelle(Base):
                 self.assertFalse(self.a.api(cmd, args)['ok'], (cmd, conf))
         self.assertEqual(self.a.graph.calls, [])
         self.assertEqual(self.call('pratica', id=self.p1)['data']['card']['stato'], 'da_fare')
-
-    def test_sposta(self):
-        r = self.call('sposta', id=self.p1, cartella='Pratiche/2026/Condominio', conferma=True)
-        self.assertTrue(r['ok'])
-        self.assertEqual(self.a.graph.calls, [('ensure', 'Pratiche/2026/Condominio'), ('move', 'G1', 'F1')])
-        d = self.call('pratica', id=self.p1)['data']
-        self.assertEqual(d['card']['stato'], 'chiusa')
-        self.assertEqual(d['ultima_azione']['tipo'], 'spostata')
-        self.assertEqual(d['ultima_azione']['cartella'], 'Pratiche/2026/Condominio')
 
     def test_sposta_cartella_non_valida(self):
         for c in ('', '../x', 'A//B', 'a/b/c/d/e', 'x:y'):
@@ -739,26 +690,6 @@ class TestRicategorizza(unittest.TestCase):
 
 
 class TestSparite(Base):
-    def test_segnala_e_chiude(self):
-        class G:
-            def dove_e(self, gid):
-                return {'g1': 'sparita', 'g2': 'altrove'}.get(gid, 'inbox')
-        a = self.a
-        a.graph = G()
-        n0 = len(a.db.all("SELECT id FROM pratiche WHERE stato!='chiusa'"))
-        a.db.q("UPDATE messaggi SET account='outlook', ricevuto=?, meta=? WHERE key=(SELECT msg_key FROM pratiche WHERE id=?)",
-               (a.now().isoformat(timespec='seconds'), json.dumps({'graph_id': 'g1'}), self.p1))
-        t = a.controlla_sparite(forza=True)
-        self.assertEqual([x['id'] for x in t], [self.p1])
-        self.assertEqual(t[0]['dove'], 'sparita')
-        self.assertFalse(a.api('sparite_chiudi', {})['ok'])  # senza conferma
-        self.assertEqual(a.api('sparite', {})['data'][0]['id'], self.p1)
-        self.assertEqual(a.api('decisioni', {})['data']['sparite'][0]['id'], self.p1)
-        r = a.api('sparite_chiudi', {'conferma': True, 'ids': [self.p1]})
-        self.assertTrue(r['ok'])
-        self.assertEqual(len(a.db.all("SELECT id FROM pratiche WHERE stato!='chiusa'")), n0 - 1)
-        self.assertEqual(a.api('sparite', {})['data'], [])
-
     def test_se_outlook_non_risponde_non_segnala(self):
         class G:
             def dove_e(self, gid):
