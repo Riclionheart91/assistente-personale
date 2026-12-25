@@ -1,5 +1,5 @@
 /* Lio - grafica "morbida" (scuro caldo, bordi molto arrotondati, spazi ariosi). Solo linguaggio di design generico: nessun marchio, logo o testo di altre app.
-   Contiene: rifiniture della chat (avatar al centro con riga di stato, ingranaggio a sinistra, menu a destra, campo a pillola con "+", microfono e invio),
+   Contiene: rifiniture della chat (avatar al centro con riga di stato, menu a sinistra, telefono e impostazioni a destra, campo a pillola con "+", microfono e invio),
    il Menu delle sezioni (riordinabili) e l'hub Integrazioni.
    Modulo facoltativo: ogni pezzo e' in try/catch, se qualcosa manca il pannello funziona lo stesso. Nessun segreto passa da qui: si leggono solo nomi e stati. */
 
@@ -14,7 +14,8 @@ export const CSS = `
 .sheet.chatsheet.muse .grab{background:var(--tabsep)}
 .sheet.chatsheet.muse .ch-h{display:grid;grid-template-columns:52px minmax(0,1fr) 52px;grid-template-areas:"gear av menu" ". tit ." ". stato ." "tools tools fine";
   align-items:center;row-gap:2px;padding:4px 12px 10px;border-bottom:none}
-.sheet.chatsheet.muse .ch-h>.mu-gear{grid-area:menu;justify-self:end}
+.sheet.chatsheet.muse .ch-h>.mu-destra{grid-area:menu;justify-self:end;display:flex;gap:2px;background:var(--card);border-radius:var(--r-pill,22px);align-self:start}
+.sheet.chatsheet.muse .ch-h>.mu-destra .icon-btn{background:transparent}
 .sheet.chatsheet.muse .ch-h>.mu-menu{grid-area:gear;justify-self:start}
 .sheet.chatsheet.muse .ch-h>.mu-av{grid-area:av;justify-self:center;width:68px;height:68px;border-radius:50%;object-fit:cover;background:var(--card);
   box-shadow:0 0 0 3px var(--bg),0 0 0 5px var(--accent)}
@@ -27,7 +28,7 @@ export const CSS = `
 .sheet.chatsheet.muse .ch-h>div:not(.mu-stato){grid-area:tools;justify-self:start;display:flex;gap:6px}
 .sheet.chatsheet.muse .ch-h>.link{grid-area:fine;justify-self:end;min-width:44px;min-height:44px}
 .sheet.chatsheet.muse .ch-h .icon-btn{width:44px;height:44px;background:var(--card);color:var(--sub);border-radius:var(--r-pill,22px)}
-.sheet.chatsheet.muse .ch-h .icon-btn.mu-gear,.sheet.chatsheet.muse .ch-h .icon-btn.mu-menu{color:var(--text)}
+.sheet.chatsheet.muse .ch-h .icon-btn.mu-gear,.sheet.chatsheet.muse .ch-h .icon-btn.mu-tel,.sheet.chatsheet.muse .ch-h .icon-btn.mu-menu{color:var(--text)}
 /* chat: messaggi e campo a pillola */
 .sheet.chatsheet.muse .bubbles{gap:6px;padding:var(--sp-3,12px) var(--sp-4,16px)}
 .sheet.chatsheet.muse .b{border-radius:var(--r-bolla,22px);padding:11px 16px;font-size:calc(16px * var(--ts,1));line-height:22px}
@@ -138,8 +139,9 @@ export const CSS = `
 
 /* ---- Chat home, versione 2 (come il mockup): avatar grande, banner sottile, una sola card, chip uguali ---- */
 .sheet.chatsheet.muse .ch-h>.mu-av{width:96px;height:96px;border-radius:50%;box-shadow:none;background:none;object-fit:initial}
-.sheet.chatsheet.chatpage.muse .ch-h{grid-template-columns:52px minmax(0,1fr) 52px;grid-template-areas:"gear av menu" ". tit ." ". stato .";align-items:start;padding:var(--sp-2,8px) var(--sp-4,16px) var(--sp-2,8px)}
-.sheet.chatsheet.chatpage.muse .ch-h>.mu-gear,.sheet.chatsheet.chatpage.muse .ch-h>.mu-menu{align-self:start}
+.sheet.chatsheet.chatpage.muse .ch-h{grid-template-columns:92px minmax(0,1fr) 92px;grid-template-areas:"gear av menu" ". tit ." ". stato .";align-items:start;padding:var(--sp-2,8px) var(--sp-4,16px) var(--sp-2,8px)}
+.sheet.chatsheet.chatpage.muse .ch-h>.mu-menu{align-self:start}
+.sheet.chatsheet.chatpage.muse .composer button[aria-label^="Chiamata a voce continua"]{display:none}
 .sheet.chatsheet.chatpage.muse .ch-h>h2{margin-top:6px;font-size:calc(20px * var(--ts,1));font-weight:600}
 .sheet.chatsheet.chatpage.muse .ch-h>.mu-stato{font-size:calc(14px * var(--ts,1));margin-top:2px}
 .sheet.chatsheet.chatpage.muse .ch-h>.mu-stato.pronto i{animation:none}
@@ -190,6 +192,7 @@ export const ICONE = {
   obiettivi: ["M12 3a9 9 0 100 18 9 9 0 000-18z", "M12 8a4 4 0 100 8 4 4 0 000-8z", "M12 12h.01"],
   libreria: ["M3 7a2 2 0 012-2h4l2 2h8a2 2 0 012 2v8a2 2 0 01-2 2H5a2 2 0 01-2-2z"],
   integrazioni: ["M10 13a5 5 0 007 0l3-3a5 5 0 00-7-7l-1 1", "M14 11a5 5 0 00-7 0l-3 3a5 5 0 007 7l1-1"],
+  telefono: ["M22 16.9v3a2 2 0 01-2.2 2 19.8 19.8 0 01-8.6-3.1 19.5 19.5 0 01-6-6A19.8 19.8 0 012.1 4.2 2 2 0 014.1 2h3a2 2 0 012 1.7c.1 1 .4 1.9.7 2.8a2 2 0 01-.5 2.1L8.1 9.9a16 16 0 006 6l1.3-1.3a2 2 0 012.1-.4c.9.3 1.8.6 2.8.7a2 2 0 011.7 2z"],
   ingranaggio: ["M12 9a3 3 0 100 6 3 3 0 000-6z", "M19.4 15a1.7 1.7 0 00.3 1.8l.1.1a2 2 0 11-2.8 2.8l-.1-.1a1.7 1.7 0 00-1.8-.3 1.7 1.7 0 00-1 1.5V21a2 2 0 11-4 0v-.1a1.7 1.7 0 00-1.1-1.5 1.7 1.7 0 00-1.8.3l-.1.1a2 2 0 11-2.8-2.8l.1-.1a1.7 1.7 0 00.3-1.8 1.7 1.7 0 00-1.5-1H3a2 2 0 110-4h.1a1.7 1.7 0 001.5-1.1 1.7 1.7 0 00-.3-1.8l-.1-.1a2 2 0 112.8-2.8l.1.1a1.7 1.7 0 001.8.3H9a1.7 1.7 0 001-1.5V3a2 2 0 114 0v.1a1.7 1.7 0 001 1.5 1.7 1.7 0 001.8-.3l.1-.1a2 2 0 112.8 2.8l-.1.1a1.7 1.7 0 00-.3 1.8V9a1.7 1.7 0 001.5 1H21a2 2 0 110 4h-.1a1.7 1.7 0 00-1.5 1z"],
   menu: ["M4 7h16", "M4 12h16", "M4 17h16"],
   oggi: ["M12 8a4 4 0 100 8 4 4 0 000-8z", "M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"],
@@ -367,10 +370,13 @@ export function decoraChat(p, h, o) {
   gear.appendChild(svg("ingranaggio", 22));
   const menu = h("button", { class: "icon-btn mu-menu", type: "button", "aria-label": "Menu delle sezioni", onclick: () => { prova(o.chiudi); p._apriMenu(); } });
   menu.appendChild(svg("menu", 22));
+  const tel = h("button", { class: "icon-btn mu-tel", type: "button", "aria-label": "Chiama Lio", onclick: () => p._apriChiamata() });
+  tel.appendChild(svg("telefono", 22));
+  const destra = h("span", { class: "mu-destra" }, tel, gear);
   const av = avatarSvg(doc);
   const stato = h("div", { class: "mu-stato", role: "status", "aria-live": "polite", hidden: "" });
   ch.insertBefore(menu, ch.firstChild);   // a sinistra il pannello con le chat, a destra le impostazioni
-  ch.appendChild(gear); ch.appendChild(av); ch.appendChild(stato);
+  ch.appendChild(destra); ch.appendChild(av); ch.appendChild(stato);
 
   /* riga di stato: segue la pillola del lavoro (stesso dato, nessuna chiamata in piu'); senza lavoro attivo sparisce */
   let oss = null, fermo = false, ultima = null;

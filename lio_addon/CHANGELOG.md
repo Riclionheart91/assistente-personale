@@ -1,5 +1,9 @@
 # Cambiamenti
 
+## 1.5.14
+- Telefonata dentro la chat: i messaggi restano a schermo mentre parli; chiudi, microfono e tutto schermo in alto a destra. Il pulsante per chiamare è in alto, accanto alle impostazioni.
+- Muto dal tasto della cuffia, dove il telefono lo consente.
+
 ## 1.5.13
 - Casa: Home Assistant rifiutava la lettura di stanze e dispositivi, e Lio riprovava entità per entità restando bloccato oltre un minuto dopo ogni riavvio. Corretto.
 
