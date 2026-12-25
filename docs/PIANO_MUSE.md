@@ -1,0 +1,82 @@
+# Lio verso Muse: revisione e piano
+
+Data: 25 dic 2026. Stato: proposta, nulla di quanto segue e' implementato.
+
+## 1. Il riferimento
+Muse (Meta, settembre 2026) e' un agente personale che porta avanti compiti lunghi anche ad app chiusa, mostra l'azione esatta
+e aspetta l'ok prima di inviare o comprare, ricorda preferenze che l'utente puo' leggere e correggere, e propone cose di sua iniziativa.
+Schermate descritte dalle recensioni: chat, Feed, Idee, Obiettivi, Libreria, attivita' programmate, registro delle azioni.
+Limite: le pagine ufficiali erano bloccate dalla rete della sessione; il quadro viene da estratti di ricerca, in buona parte di terzi.
+
+## 2. Dove siamo
+**Gia' allineato:** chat come prima schermata, Feed, Idee, Obiettivi, Libreria, chiamata vocale, avatar, memoria modificabile,
+osservatori, lavori in secondo piano, proposte con conferma, permessi per collegamento, controllore (secondo modello),
+controllo di uscita. La grafica somiglia gia'; la sicurezza e' un punto forte.
+
+**Il divario e' nel comportamento.** La chat non e' un agente.
+
+| # | Constatazione nel codice | Effetto |
+|---|---|---|
+| 1 | La chat decide con regex (`core_base.chat_intent`, `intenti.py`, `casa.riconosci`); l'IA arriva dopo | Capisce bene solo le frasi previste |
+| 2 | Tre cicli agentici separati: `api_chat._chat_pianifica` (4 passi, strumenti scritti nel prompt), `orchestratore.py` (registro comandi, usato da `lio_chiedi` nel Centro), `agente.py` (lavori lunghi) | Ogni capacita' nuova va collegata piu' volte |
+| 3 | Due livelli per i modelli: `sources.LLMRouter` (chat, Gemini/Groq) e `provider_ai.Router` (Assistente, anche Claude) | Due quote, due contatori, la chat non usa i modelli migliori |
+| 4 | La chat non avvia ricerche, analisi o compiti di `agente.py` | «Cercami il miglior contratto luce» non diventa un lavoro |
+| 5 | La risposta arriva tutta insieme (richiesta/risposta, timeout 25 s) | Nessun «sto guardando la posta…», nessuna continuazione |
+| 6 | Tanti giri a timer indipendenti; non ho trovato attivita' ricorrenti definite dall'utente | Proattivita' rumorosa o assente; manca «ogni venerdi' fammi il punto» |
+| 7 | La memoria si riempie da comandi e schermate, non dalla conversazione | Lio non «impara» parlando |
+| 8 | «Riccardo» scritto nei prompt della chat (`api_chat.py`), anche se esiste `_nome()` | L'istanza partner si sente chiamare col nome sbagliato |
+
+**Manutenzione:** `panel_main.js` ha 5850 righe; il backend e' duplicato (`appdaemon/` e `lio_addon/app/`, tenuti uguali con
+`tools/sync_addon.py`). Test: 1060 Python passati; `tests/panel_smoke.mjs` fallisce perche' il suo finto DOM non ha `classList.contains`.
+
+## 3. Piano
+Ogni fase sta dietro un interruttore, si prova sul Pi e si accende solo se i criteri sono soddisfatti. Stime: tempo mio di
+scrittura e test, escluse le prove sul Pi.
+
+### Fase 0 — Basi (circa mezza giornata)
+- Correggere `panel_smoke.mjs` e il nome nei prompt.
+- Allargare `dev/eval_casi.json` con 30-40 richieste vere a piu' passi, e misurare oggi: senza numeri non sappiamo se miglioriamo.
+- **Fatto quando:** test tutti verdi, punteggio di partenza scritto.
+
+### Fase 1 — Un solo cervello (1-2 giornate) · il salto principale
+- La chat usa `Orchestratore` sul registro dei comandi (gia' con permessi, controllore e proposte); gli strumenti scritti a mano
+  in `_chat_pianifica` diventano comandi del registro.
+- Un solo router dei modelli (`provider_ai.Router`), con chiamata nativa agli strumenti dove il provider la offre e il
+  protocollo JSON come ripiego.
+- Le regole restano solo per si'/no, comandi casa immediati e funzionamento senza IA.
+- **Invariato:** nessuna scrittura senza conferma; dopo aver letto mail o file niente comandi alla casa.
+- **Fatto quando:** l'eval supera il punteggio di partenza, nessun test di sicurezza cambia, risposta semplice entro pochi secondi.
+
+### Fase 2 — Lavori dalla chat, con avanzamento (1-2 giornate)
+- Strumento «avvia lavoro» (ricerca, analisi, compito, osservatore) dalla conversazione.
+- Stato in tempo reale nella chat (`stato_lavoro.py` c'e' gia') via eventi, risultato come messaggio e notifica.
+- Approvazioni come schede nel thread: cosa fara', verso chi, con quale contenuto; Approva / Modifica / No.
+- **Fatto quando:** chiedo una ricerca, chiudo l'app, ricevo il risultato nella stessa conversazione.
+
+### Fase 3 — Iniziativa e routine (1-2 giornate)
+- «Programmati»: attivita' ricorrenti dette a parole («ogni lunedi' alle 8 …»), elenco, pausa, elimina.
+- Un solo «battito»: raccoglie gli eventi dei giri esistenti, sceglie cosa merita una notifica, il resto va nel riepilogo;
+  silenzio notturno, tetto giornaliero, «meno/piu' spesso».
+- **Fatto quando:** non piu' di N notifiche al giorno (N lo scegli tu) e nessun doppione.
+
+### Fase 4 — Memoria che cresce (circa 1 giornata)
+- Dopo la conversazione Lio propone cosa ricordare; salvi con un tocco (regole di `memoria.py` invariate, mai dati sensibili).
+- La memoria guida suggerimenti, idee e obiettivi; «perche' me lo dici?» mostra la fonte.
+- **Fatto quando:** una preferenza detta oggi cambia una risposta di domani, ed e' visibile e cancellabile.
+
+### Fase 5 — Voce, browser, connettori (da decidere dopo)
+- Chiamata con risposta a flusso; browser isolato (`browser_worker/`) per compiti veri fino al passo prima del pagamento;
+  connettori MCP proposti dalla chat.
+
+### In parallelo
+Spezzare `panel_main.js` quando si tocca un'area; eliminare la copia `appdaemon/` se ormai usi solo l'add-on.
+
+## 4. Cosa non copiare
+Pagamenti e invii automatici, agente con login nei tuoi account, dati in un computer nel cloud: restano le conferme e il dato a casa.
+Il modello e la potenza di Muse non sono replicabili su un Raspberry: la qualita' dipendera' dal provider scelto.
+
+## 5. Decisioni tue
+1. Per la chat posso usare un modello a pagamento (es. Claude) con un tetto mensile, o restiamo su Gemini/Groq gratuiti?
+   Cambia molto il risultato della Fase 1. Con un provider esterno il testo passa dall'anonimizzazione, ma esce di casa.
+2. Usi ancora AppDaemon o solo l'add-on?
+3. Parto da Fase 0 + 1?
