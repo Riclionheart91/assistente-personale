@@ -1,5 +1,8 @@
 # Cambiamenti
 
+## 1.5.12
+- SearXNG: l'indirizzo si scrive dall'app (Ricerca web → SearXNG). Nel repository c'è l'app «SearXNG (per Lio)» da installare sul Raspberry.
+
 ## 1.5.11
 - Barra in basso: solo Chat, Feed e Soldi. Obiettivi, Libreria e le altre schermate stanno nel pannello laterale, in alto a sinistra; le Impostazioni passano in alto a destra.
 - Pannello laterale con le chat: si possono archiviare e riportare senza perdere messaggi.

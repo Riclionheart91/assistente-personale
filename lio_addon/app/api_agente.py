@@ -715,9 +715,15 @@ class AgenteMixin:
             k = str(args.get('servizio') or '')
             if k not in PA.CATALOGO_WEB:
                 return _err('Servizio sconosciuto.')
-            if k not in ('duckduckgo', 'searxng'):
-                self._ag_chiavi().metti('web_' + k, args.get('chiave'))
             c = self._ag_impost().leggi()
+            if k == 'searxng':
+                if args.get('indirizzo') is not None:
+                    url = PA.indirizzo_searxng(args.get('indirizzo'))
+                    if not url:
+                        return _err('Indirizzo non valido: deve iniziare con http:// o https://.')
+                    c['searxng_url'] = url
+                elif not self._ag_web().base_searxng():
+                    return _err('Scrivi prima l\'indirizzo del tuo SearXNG.')
             c['web_provider'], c['web'] = k, True
             self._ag_impost().salva(c)
             self._ag_reg('assistente', 'Ricerca web: %s' % k)

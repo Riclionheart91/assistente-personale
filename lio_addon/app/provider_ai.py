@@ -62,6 +62,21 @@ CATALOGO_WEB = {
 _NOME_OK = re.compile(r'^[a-z0-9_]{2,24}$')
 
 
+def indirizzo_searxng(v):
+    """L'indirizzo del proprio SearXNG (anche di casa): solo http/https con un nome, senza credenziali, domanda o ancora. '' se non va."""
+    s = str(v or '').strip().rstrip('/')
+    if not s or len(s) > 200 or any(ch.isspace() for ch in s):
+        return ''
+    try:
+        p = urllib.parse.urlsplit(s)
+        p.port  # noqa: B018  alza se la porta non e' un numero
+    except ValueError:
+        return ''
+    if p.scheme not in ('http', 'https') or not p.hostname or '@' in p.netloc or p.query or p.fragment:
+        return ''
+    return s
+
+
 class ErroreProvider(Exception):
     pass
 
@@ -158,7 +173,7 @@ def _json(v, d):
 class Impostazioni:
     """Interruttori e tetti, in kv dell'istanza (mai chiavi)."""
     DEFAULT = {'attivi': {}, 'categorie': {c: True for c in CATEGORIE_DATI}, 'privacy': AN.RIGOROSO, 'web': False, 'web_fetch': False,
-               'web_provider': '', 'budget_mese': BUDGET_MESE_DEFAULT, 'budget_job': BUDGET_JOB_DEFAULT, 'ereditati': False}
+               'web_provider': '', 'searxng_url': '', 'budget_mese': BUDGET_MESE_DEFAULT, 'budget_job': BUDGET_JOB_DEFAULT, 'ereditati': False}
 
     def __init__(self, kv_get, kv_set):
         self._get, self._set = kv_get, kv_set
@@ -172,6 +187,7 @@ class Impostazioni:
         for k in ('web', 'web_fetch', 'ereditati'):
             c[k] = bool(d.get(k, False))
         c['web_provider'] = d.get('web_provider') if d.get('web_provider') in CATALOGO_WEB else ''
+        c['searxng_url'] = indirizzo_searxng(d.get('searxng_url'))
         for k, mx in (('budget_mese', 20_000_000), ('budget_job', 2_000_000)):
             try:
                 v = int(d.get(k, self.DEFAULT[k]))
@@ -549,18 +565,16 @@ class Web:
         c = self.impost.leggi()
         out = []
         for k, v in CATALOGO_WEB.items():
-            collegato = k == 'duckduckgo' or bool(self._chiave(k)) or (k == 'searxng' and bool(self.config.get('searxng_url')))
-            out.append({'id': k, 'nome': v['nome'], 'costo': v['costo'], 'collegato': collegato, 'scelto': c['web_provider'] == k})
+            collegato = k == 'duckduckgo' or (k == 'searxng' and bool(self.base_searxng()))
+            voce = {'id': k, 'nome': v['nome'], 'costo': v['costo'], 'collegato': collegato, 'scelto': c['web_provider'] == k}
+            if k == 'searxng':
+                voce['indirizzo'] = self.base_searxng()
+            out.append(voce)
         return out
 
-    def _chiave(self, k):
-        return self._chiave_vera(k)
-
-    def _chiave_vera(self, k):
-        v = self.config.get(k + '_key')
-        if v and not str(v).startswith('CHIAVE_'):
-            return v
-        return self.chiavi.dai('web_' + k)
+    def base_searxng(self):
+        """Quello scritto dall'app; altrimenti quello dei file sul Raspberry."""
+        return self.impost.leggi().get('searxng_url') or str(self.config.get('searxng_url') or '').rstrip('/')
 
     def query_sicura(self, q):
         """La domanda come esce verso Internet: anonimizzata (fail-closed), senza segnaposto, breve."""
@@ -586,7 +600,7 @@ class Web:
             raise ErroreWeb('Hai vietato la ricerca web per questo servizio.')
         tit = []
         if k == 'searxng':
-            base = str(self.config.get('searxng_url') or '').rstrip('/')
+            base = self.base_searxng()
             if not base:
                 raise ErroreWeb('SearXNG non configurato.')
             st, r = self._get_json(base + '/search?' + urllib.parse.urlencode({'q': qs, 'format': 'json', 'language': 'it'}), {'Accept': 'application/json'}, 15)
