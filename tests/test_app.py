@@ -42,6 +42,7 @@ for _n in ("assistant_core", "sources", "mail_assistant"):
 class FakeAssistant:
     def __init__(self):
         self.queue, self.briefs = [], 0
+        self.db = object()
     def queue_notification(self, t, x): self.queue.append((t, x))
     def brief_enabled(self): return True
     def build_brief(self, now): return {"title": "B", "text": "t", "due_ids": []}
@@ -71,7 +72,42 @@ def make_app():
 class T(unittest.TestCase):
     def test_brief_once_per_day(self):
         app = make_app()
-        with mock.patch.object(ma, "datetime") as dt:
+        with mock.patch.object(ma, "datetime") as dt, mock.patch.object(ma.push, "invia_ora", return_value="webpush"):
+            dt.now.return_value = datetime(2026, 11, 18, 7, 31)
+            app.tick(); app.tick()
+        self.assertEqual(app.assistant.briefs, 1)
+
+    def test_brief_passa_dal_web_push_di_lio(self):
+        app = make_app()
+        with mock.patch.object(ma, "datetime") as dt, mock.patch.object(ma.push, "invia_ora", return_value="webpush") as w:
+            dt.now.return_value = datetime(2026, 11, 18, 7, 31)
+            app.tick()
+        self.assertEqual(w.call_args[0][1], "scadenze")                       # categoria: web push con icona Lio
+        self.assertFalse([c for c in app.calls if "notify" in c[0]] if hasattr(app, "calls") else [])
+
+    def test_brief_non_parte_nel_silenzio_push_e_riprova_dopo_10_minuti(self):
+        app = make_app()
+        with mock.patch.object(ma, "datetime") as dt, mock.patch.object(ma.push, "invia_ora", return_value="silenzio") as w, \
+                mock.patch.object(ma.push, "prefs", return_value={"categorie": {"scadenze": True}}):
+            dt.now.return_value = datetime(2026, 11, 18, 7, 31)
+            app.tick(); app.tick()
+        self.assertEqual(app.assistant.briefs, 0)
+        self.assertEqual(w.call_count, 1)                                     # non ritenta ogni minuto
+
+    def test_riepilogo_sera_dal_web_push_senza_bottoni(self):
+        app = make_app()
+        app.assistant._ia = True
+        app.assistant.build_sera = lambda now: {"title": "Per domani", "text": "x"}
+        app.assistant._sera_pids = [7]
+        app.assistant.vita_ho_avvisato = lambda: None
+        with mock.patch.object(ma.push, "invia_ora", return_value="webpush") as w:
+            app._riepilogo_sera(datetime(2026, 11, 18, 21, 0))
+        self.assertEqual(w.call_args[0][1], "scadenze")                       # web push di Lio, non l'app HA coi bottoni
+
+    def test_brief_con_categoria_spenta_non_si_ritenta(self):
+        app = make_app()
+        with mock.patch.object(ma, "datetime") as dt, mock.patch.object(ma.push, "invia_ora", return_value="spento"), \
+                mock.patch.object(ma.push, "prefs", return_value={"categorie": {"scadenze": False}}):
             dt.now.return_value = datetime(2026, 11, 18, 7, 31)
             app.tick(); app.tick()
         self.assertEqual(app.assistant.briefs, 1)

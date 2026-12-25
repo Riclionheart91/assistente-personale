@@ -612,9 +612,16 @@ class MailAssistant(CasaMixin, ControlliMixin, OrchestratoreMixin, AgenteMixin, 
                 last = self._last_brief_date or self.db.kv_get("last_brief_date")
                 if isinstance(last, str):
                     last = datetime.strptime(last[:10], "%Y-%m-%d").date()
-                if self.assistant.brief_enabled() and core.brief_due(now, last):
+                if self.assistant.brief_enabled() and core.brief_due(now, last) and now >= getattr(self, "_brief_riprova", now):
                     brief = self.assistant.build_brief(now)
-                    if self.notify(brief["title"], brief["text"], tag="brief", now=now):
+                    # dal web push di Lio (icona Lio; il tocco apre l'app). Se non parte (silenzio push, tetto) riprovo tra 10 minuti
+                    inviata = self.notify(brief["title"], brief["text"], tag="brief", now=now, categoria="scadenze")
+                    if not inviata:
+                        if not push.prefs(self.assistant.db)["categorie"].get("scadenze", False):
+                            inviata = True          # categoria spenta dall'utente: il briefing di oggi e' deciso, non lo ritento
+                        else:
+                            self._brief_riprova = now + timedelta(minutes=10)
+                    if inviata:
                         # segnato PRIMA del resto: se qualcosa dopo fallisce, il briefing non riparte ogni minuto
                         self._last_brief_date = now.date()
                         self.assistant.mark_brief_sent(now, brief.get("due_ids", []), brief.get("avvisi_keys", []))
@@ -628,7 +635,7 @@ class MailAssistant(CasaMixin, ControlliMixin, OrchestratoreMixin, AgenteMixin, 
                     ("variazioni", lambda: getattr(self.assistant, "recupera_variazioni_costo", lambda: 0)()),
                     ("scadenze", lambda: getattr(self.assistant, "riapri_scadenze_chiuse", lambda: 0)()),
                     ("doppie", lambda: getattr(self.assistant, "pulisci_pratiche_doppie", lambda: 0)()),
-                    ("osservatori", lambda: [self.notify(t, x, tag="osserva", now=now) for t, x in self.assistant.controlla_osservatori()]),
+                    ("osservatori", lambda: [self.notify(t, x, tag="osserva", now=now, categoria="proposte") for t, x in self.assistant.controlla_osservatori()]),
                     ("login", lambda: self.poll_login()),
                     ("auto_move", lambda: self.assistant.auto_move_pending()),
                     ("solleciti", lambda: getattr(self.assistant, "prepara_solleciti", lambda: None)()),
@@ -686,10 +693,9 @@ class MailAssistant(CasaMixin, ControlliMixin, OrchestratoreMixin, AgenteMixin, 
         r = self.assistant.build_sera(now)
         if r:
             pids = getattr(self.assistant, "_sera_pids", None) or []
-            acts = None
-            if len(pids) == 1:      # un solo candidato: due tocchi diretti dalla notifica. Con piu' pratiche si apre l'app.
-                acts = [{"action": "CLOSE_%d" % pids[0], "title": "Chiudi"}, {"action": "LATER_%d" % pids[0], "title": "Rimanda"}]
-            if self.notify(r["title"], r["text"], acts, tag="sera", now=now) and pids:
+            # dal web push di Lio (icona Lio, il tocco apre l'app: Chiudi/Rimanda stanno nella scheda «Adesso»).
+            # I bottoni nella notifica c'erano solo sul canale HA: se il web push non raggiunge nessun telefono, ripiega li' senza bottoni.
+            if self.notify(r["title"], r["text"], None, tag="sera", now=now, categoria="scadenze") and pids:
                 self.assistant.vita_ho_avvisato()
 
     def aggiungi_scadenze_auto(self):
