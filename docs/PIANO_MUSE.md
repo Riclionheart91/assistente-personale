@@ -93,3 +93,8 @@ Il Raspberry Pi 4 non basta per tutte le funzioni volute e non si compra un nuov
 
 Ordine: Fase 0 (compresa la misura di RAM e CPU sul Pi), Fase 1, scarico dei lavori sul MacBook, app iPhone, poi fasi 2-4.
 RAM del Pi: 4 GB. Da sapere ancora: modello e RAM del MacBook. Per TestFlight serve il programma sviluppatori Apple a pagamento.
+
+### Misura del 25 dic 2026 (una lettura, a riposo, dalle schermate di Home Assistant)
+Pi: 3 GB usati su 4, CPU 16%. RAM per app: Immich 15,3%, Whisper 7,2%, Jellyfin 3,2%, Lio 2%, Postgres 1,9%.
+Lio non e' cio' che satura il Pi. Le fasi 0-4 si possono fare sul Pi; il browser (Chromium) resta da spostare sul MacBook.
+Picchi (Immich che elabora, Whisper che trascrive) non misurati.
