@@ -28,6 +28,7 @@ Serve solo Python 3, senza installare altro. Una corsa fa circa 55-80 chiamate: 
 
 ## Opzioni
 
+- `--agente`: prova la chat a più passi. Lancia `--solo chat` con e senza per confrontare. Aggiunge i 10 casi a più passi (`chat_agente`).
 - `--solo chat|bozze|stato`: un gruppo solo.
 - `--json`: risultato in JSON (utile per confrontare due corse).
 - `--soglia 0.8`: quota minima di casi passati (default 80%). Sotto la soglia esce con codice 1.

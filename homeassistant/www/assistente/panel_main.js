@@ -5726,6 +5726,8 @@ class AssistentePanel extends HTMLElement {
       }, () => {});
       this._gruppoInterruttori(b, s, [["router_intenti", "Capisci più richieste (prova)"]],
         "In prova, spento di default. Acceso, Lio capisce anche: «che tempo fa oggi?» (meteo di Home Assistant, da consentire in Impostazioni > Casa), «che ore sono», «cosa ho domani» e «cerca nella posta …». Sono solo letture.");
+      this._gruppoInterruttori(b, s, [["agente_chat", "Chat a più passi (prova)"]],
+        "In prova, spento di default. Acceso, per domande che toccano più cose Lio legge più dati prima di rispondere (decisioni, pagamenti, movimenti, obiettivi…). Sono solo letture; usa più richieste all'IA.");
       this.call("giri_stato").then((d) => {
         for (const g of (d && d.giri) || []) {
           const sw = h("button", { class: "sw", role: "switch", "aria-checked": g.attivo ? "true" : "false", "aria-label": g.nome });

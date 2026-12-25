@@ -14,7 +14,7 @@ class Node_ {
   click() { (this.listeners.click || []).forEach((f) => f({ target: this, currentTarget: this })); }
   focus() {}
   querySelector() { return null; }
-  get classList() { const s = this; return { toggle(c, on) { const l = (s.className || "").split(" ").filter(Boolean).filter((x) => x !== c); if (on) l.push(c); s.className = l.join(" "); } }; }
+  get classList() { const s = this; return { contains: (c) => (s.className || "").split(" ").includes(c), toggle(c, on) { const l = (s.className || "").split(" ").filter(Boolean).filter((x) => x !== c); if (on) l.push(c); s.className = l.join(" "); } }; }
   set textContent(v) { this.children = []; this._text = String(v); }
   get textContent() { return this._text + this.children.map((c) => c.textContent).join(""); }
 }
@@ -117,16 +117,18 @@ function risp(cmd, args) {
   await tick(30);
   el._apriDettaglio(1); await tick(30);   // la riga della pratica non e' piu' in "Oggi": si apre il dettaglio direttamente
   assert.ok(sent.some((s) => s.cmd === "pratica"));
-  byText(el.shadowRoot, "Sposta nel cestino")[0].click(); await tick(10);
+  // il cestino sta in "Altro" (ultima voce), lo spostamento nella barra del dettaglio
+  const ultimo = (testo) => { const l = byText(el.shadowRoot, testo); assert.ok(l.length, "manca il pulsante " + testo); return l[l.length - 1]; };
+  const cestina = async () => { ultimo("Altro").click(); await tick(10); ultimo("Cestina").click(); await tick(10); };
+  await cestina();
   assert.ok(!sent.some((s) => s.cmd === "cestina"), "nessun cestina prima della conferma");
-  byText(el.shadowRoot, "Annulla")[0].click(); await tick(10);
+  ultimo("Annulla").click(); await tick(10);
   assert.ok(!sent.some((s) => s.cmd === "cestina"), "annullato: nessun cestina");
-  byText(el.shadowRoot, "Sposta in Bollette")[0].click(); await tick(10);
+  ultimo("Sposta").click(); await tick(30);
   assert.ok(!sent.some((s) => s.cmd === "sposta"), "nessuno sposta prima della conferma");
-  byText(el.shadowRoot, "Annulla")[0].click(); await tick(10);
-  byText(el.shadowRoot, "Sposta nel cestino")[0].click(); await tick(10);
-  const conf = all(el.shadowRoot, (n) => n.tag === "button" && n.textContent === "Sposta nel cestino");
-  conf[conf.length - 1].click(); await tick(30);
+  ultimo("Annulla").click(); await tick(10);
+  await cestina();
+  ultimo("Sposta nel cestino").click(); await tick(30);
   const c = sent.find((s) => s.cmd === "cestina");
   assert.ok(c && c.args.conferma === true, "cestina con conferma:true dopo il tocco");
 }
@@ -134,7 +136,7 @@ function risp(cmd, args) {
 {
   const { el, sent } = nuovo();
   await tick(30);
-  all(el.shadowRoot, (n) => n.tag === "button" && n.attrs["aria-label"] === "Soldi")[0].click(); await tick(40);
+  el._go("wallet"); await tick(40);   // Soldi non e' piu' nella barra: si apre da Menu, Chat e notifiche
   assert.ok(sent.some((s) => s.cmd === "wallet_scheda") && sent.some((s) => s.cmd === "wallet_verifica"));
   assert.ok(el.shadowRoot.textContent.includes("Foorban"), "mostra la spesa da verificare");
   byText(el.shadowRoot, "Approva tutte (1)")[0].click(); await tick(10);

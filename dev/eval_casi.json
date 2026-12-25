@@ -34,6 +34,18 @@
     {"frase": "quanto ho speso a settembre", "atteso": ["spese"], "campi": {"mese": "2026-09"}},
     {"frase": "spegni il riscaldamento", "atteso": ["risposta"]}
   ],
+  "chat_agente": [
+    {"frase": "cosa devo pagare e cosa ho domani?", "atteso": ["bollette", "agenda", "comando"]},
+    {"frase": "fammi il punto della situazione", "atteso": ["comando", "pratiche", "sospeso"]},
+    {"frase": "cosa aspetta una mia decisione?", "atteso": ["comando", "pratiche", "sospeso"]},
+    {"frase": "come vanno i miei obiettivi?", "atteso": ["comando"]},
+    {"frase": "quanto ho pagato al supermercato ultimamente?", "atteso": ["comando", "spese"]},
+    {"frase": "cosa stai tenendo d'occhio per me?", "atteso": ["comando"]},
+    {"frase": "cosa hai fatto oggi?", "atteso": ["comando", "risposta"]},
+    {"frase": "il condominio mi ha scritto e quanto c'è nel salvadanaio?", "atteso": ["cerca_posta", "leggi_mail", "condominio"]},
+    {"frase": "ho tempo giovedì pomeriggio per passare dal notaio che mi ha scritto?", "atteso": ["agenda", "cerca_posta", "leggi_mail"]},
+    {"frase": "quali sono le prossime scadenze e posso permettermele questo mese?", "atteso": ["comando", "bollette", "spese"]}
+  ],
   "pratiche_chat": [
     {"titolo": "Assemblea condominiale", "scadenza": "2026-11-25"},
     {"titolo": "Preventivo cucina", "scadenza": "2026-11-28"},
