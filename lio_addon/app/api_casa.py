@@ -16,13 +16,6 @@ import casa
 import meteo
 from moduli import Comando, Modulo, LETTURA, SCRITTURA
 
-_TEMPLATE_AREE = ("{% set ns = namespace(d={}) %}{% for s in states %}{% if s.domain in " + repr(list(casa.DOMINI_TUTTI)) +
-                  " %}{% set did = device_id(s.entity_id) %}{% set a = area_name(s.entity_id) %}"
-                  "{% if a or did %}{% set _ = ns.d.update({s.entity_id: {'a': a or '', 'i': did or '', "
-                  "'n': (device_attr(did, 'name_by_user') or device_attr(did, 'name') or '') if did else '', "
-                  "'m': (device_attr(did, 'model') or '') if did else '', 'p': (device_attr(did, 'manufacturer') or '') if did else ''}}) %}{% endif %}"
-                  "{% endif %}{% endfor %}{{ ns.d | tojson }}")
-
 MSG_VUOTO = ("Per ora non comando niente in casa: scegli cosa posso toccare in Impostazioni > Casa. "
              "Finché non scegli, non accendo e non spengo niente.")
 
@@ -43,12 +36,13 @@ class CasaMixin:
     def _casa_tpl(ids):
         """Template per un piccolo blocco di entita': un errore non rovina le altre (default su ogni valore)."""
         elenco = json.dumps(list(ids))
-        return ("{% set ns = namespace(d={}) %}{% for e in " + elenco + " %}"
+        # niente dict.update: la sandbox dei template di Home Assistant lo rifiuta (SecurityError)
+        return ("{% set ns = namespace(d=[]) %}{% for e in " + elenco + " %}"
                 "{% set did = device_id(e) %}{% set a = area_name(e) %}"
-                "{% set _ = ns.d.update({e: {'a': a or '', 'i': did or '', "
+                "{% set ns.d = ns.d + [(e, {'a': a or '', 'i': did or '', "
                 "'n': (device_attr(did, 'name_by_user') or device_attr(did, 'name') or '') if did else '', "
                 "'m': (device_attr(did, 'model') or '') if did else '', "
-                "'p': (device_attr(did, 'manufacturer') or '') if did else ''}}) %}{% endfor %}{{ ns.d | tojson }}")
+                "'p': (device_attr(did, 'manufacturer') or '') if did else ''})] %}{% endfor %}{{ dict(ns.d) | tojson }}")
 
     @staticmethod
     def _casa_norm(r, meta):
