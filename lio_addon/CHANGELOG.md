@@ -1,5 +1,8 @@
 # Cambiamenti
 
+## 1.5.10
+- La chiave di Gemini si può cambiare dall'app (Assistente → Servizi di intelligenza artificiale → Gemini → Collega o Cambia chiave): vale subito anche per la chat, senza riavviare. «Scollega» torna a quella scritta nei file del Raspberry.
+
 ## 1.5.9
 - Groq rispondeva sempre 403 e non faceva da riserva quando Gemini non era disponibile: ora Lio si presenta con il proprio nome.
 - Chat a più passi (prova): Lio chiede ai modelli di usare gli strumenti come funzioni, non più solo scrivendo JSON nel testo; se il modello non ci riesce torna al modo di prima. Con l'interruttore spento non cambia niente.

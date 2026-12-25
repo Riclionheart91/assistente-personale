@@ -1419,6 +1419,8 @@ class LLMRouter:
         self._log = log
         self._clock = clock
         # Interruttore per provider (solo in memoria: dopo un riavvio si riprova). Nessuna chiamata mentre e' acceso.
+        self.chiave_app = None  # facoltativa: funzione(nome) -> chiave incollata dall'app; se c'e' vale al posto di quella dei file
+        self._ultima_chiave = {}
         self.misura = None     # facoltativa: funzione(voce, ms, ok) che registra i tempi di ogni chiamata (metriche.py)
         self._pausa = {}       # nome -> istante (clock) fino al quale non lo chiamo
         self._esaurito = {}    # nome -> giorno (isoformat) in cui ha risposto 429: fino a mezzanotte
@@ -1427,6 +1429,20 @@ class LLMRouter:
             self._post_timeout = "timeout" in par or any(x.kind == x.VAR_KEYWORD for x in par.values())
         except (TypeError, ValueError):
             self._post_timeout = False
+
+    def _con_chiave_app(self, p):
+        """La chiave cambiata dall'app vale subito, senza riavvio: con una chiave nuova tolgo anche pausa e quota esaurita."""
+        nome = p["name"]
+        try:
+            k = self.chiave_app(nome) if self.chiave_app else None
+        except Exception as e:
+            self._log(f"[llm] {nome}: chiave dell'app non leggibile ({type(e).__name__})")
+            k = None
+        if self._ultima_chiave.get(nome) != k:
+            self._ultima_chiave[nome] = k
+            self._pausa.pop(nome, None)
+            self._esaurito.pop(nome, None)
+        return dict(p, api_key=k) if k else p
 
     def _disponibile(self, nome, giorno):
         if self._esaurito.get(nome) == giorno:
@@ -1466,6 +1482,7 @@ class LLMRouter:
         giorno = self._today().isoformat()
         frazione = _QUOTE_SCOPO.get(purpose, 0.6)
         for p in self.providers:
+            p = self._con_chiave_app(p)
             nome = p["name"]
             consentite = int(p.get("daily_limit", 0) * frazione)
             if self.db.llm_count(giorno, nome) >= consentite:
