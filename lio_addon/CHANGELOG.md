@@ -1,5 +1,9 @@
 # Cambiamenti
 
+## 1.5.2
+- Notifiche con l'icona di Lio: briefing del mattino, riepilogo «Per domani» delle 21 e avvisi degli osservatori passano dal Web Push di Lio (il tocco apre l'app). Se il push non raggiunge nessun telefono si ripiega su Home Assistant, senza pulsanti.
+- Bollette già pagate in Wallet non contano più tra quelle da pagare.
+
 ## 1.5.1
 - Libreria: le schede (Ricerca, Analisi, Compiti, Acquisto, Osservatori, Pagine web, Richiami) vanno a capo come chip e non si schiacciano più lettera per lettera.
 - «Fa molto caldo» solo per l'aria di una stanza: niente più avvisi per scaldabagno, caldaia, elettrodomestici o valori sopra 45 °C.
