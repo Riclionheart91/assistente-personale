@@ -20,6 +20,7 @@ hassapi = types.ModuleType("appdaemon.plugins.hass.hassapi")
 hassapi.Hass = _Hass
 sys.modules["appdaemon.plugins.hass.hassapi"] = hassapi
 
+_prima = set(sys.modules)
 core = types.ModuleType("assistant_core")
 core.can_notify = lambda now: not (now.hour >= 22 or (now.hour, now.minute) < (7, 30))
 core.brief_due = lambda now, last: last != now.date() and (now.hour, now.minute) >= (7, 30)
@@ -35,7 +36,7 @@ core.chat_intent, core.sanitize = _reale.chat_intent, _reale.sanitize
 import mail_assistant as ma  # noqa: E402
 
 # Tolgo i moduli finti, cosi' gli altri test importano quelli veri.
-for _n in ("assistant_core", "sources", "mail_assistant"):
+for _n in ("assistant_core", "sources", "mail_assistant", *[m for m in set(sys.modules) - _prima if getattr(sys.modules[m], "__file__", "") and "mail_assistant" in (sys.modules[m].__file__ or "")]):
     sys.modules.pop(_n, None)
 
 

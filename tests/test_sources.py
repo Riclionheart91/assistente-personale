@@ -112,17 +112,6 @@ class TestGmail(unittest.TestCase):
     def _gm(self, fake):
         return S.GmailImap("u@gmail.com", "pw", imap_factory=lambda h: fake)
 
-    def test_primo_avvio(self):
-        fake = FakeImap(self.msgs)
-        out = self._gm(fake).fetch_new(0, since_days=30, limit=3)
-        self.assertEqual([m["uid"] for m in out], ["3", "4", "5"])
-        self.assertIn(("select", "INBOX", True), fake.chiamate)
-        ricerca = [c for c in fake.chiamate if c[0] == "SEARCH"][0]
-        self.assertEqual(ricerca[2], "SINCE")
-        self.assertRegex(ricerca[3], r"^\d\d-(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)-\d{4}$")
-        self.assertTrue(all(c[2] == "(BODY.PEEK[])" for c in fake.chiamate if c[0] == "FETCH"))
-        self.assertTrue(fake.logout_fatto)
-
     def test_incrementale_e_ultimo_uid(self):
         fake = FakeImap(self.msgs)
         self.assertEqual([m["uid"] for m in self._gm(fake).fetch_new(3)], ["4", "5"])

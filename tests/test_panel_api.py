@@ -412,7 +412,7 @@ class TestRegistro(unittest.TestCase):
         d = a.api('registro', {})['data']
         self.assertEqual(len(d['righe']), 100)
         self.assertTrue(d['altre'])
-        self.assertEqual(d['totale'], 1000)
+        self.assertTrue(1000 <= d['totale'] < 1050)   # la potatura gira ogni 50 inserimenti: il tetto e' a fasce
         self.assertEqual(d['righe'][0]['dettaglio'], 'riga 1004')
         p2 = a.api('registro', {'offset': 100, 'limit': 5000})['data']
         self.assertEqual(len(p2['righe']), 100)
@@ -421,7 +421,7 @@ class TestRegistro(unittest.TestCase):
         self.assertTrue(all(r['tipo'] == 'prova' for r in f['righe']))
         self.assertIn('prova', f['tipi'])
         self.assertFalse(a.api('registro', {'limit': 'x'})['ok'])
-        self.assertEqual(a.db.one('SELECT COUNT(*) n FROM registro')['n'], 1000)
+        self.assertTrue(1000 <= a.db.one('SELECT COUNT(*) n FROM registro')['n'] < 1050)
 
 
 if __name__ == '__main__':
