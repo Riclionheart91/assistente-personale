@@ -80,7 +80,7 @@ const LETTURA = import("./lio_extra_lettura.js" + SFX).then((m) => { LET = m; re
 const EXTRA = await import("./lio_extra_integra.js" + (typeof import.meta !== "undefined" ? new URL(import.meta.url).search : "")).catch(() => null);
 /* Barra in basso e menu: ordine e visibilita' delle sezioni (modulo facoltativo: senza, la barra ha le 5 voci di base). */
 const MUSE = await import("./lio_extra_muse.js" + (typeof import.meta !== "undefined" ? new URL(import.meta.url).search : "")).catch(() => null);
-const BARRA_BASE = [["chat", "Chat", "chat"], ["feed", "Feed", "feed"], ["wallet", "Soldi", "portafoglio"], ["obiettivi", "Obiettivi", "obiettivi"], ["libreria", "Libreria", "libreria"]];
+const BARRA_BASE = [["chat", "Chat", "chat"], ["feed", "Feed", "feed"], ["obiettivi", "Obiettivi", "obiettivi"], ["libreria", "Libreria", "libreria"]];
 const TAB_APRIBILI = ["chat", "feed", "idee", "obiettivi", "libreria", "posta", "agenda", "wallet", "casa"];
 const ICONS = {
   oggi: ["M12 8a4 4 0 100 8 4 4 0 000-8z", "M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"],

@@ -209,7 +209,7 @@ export function svg(nome, dim) {
 export const SEZIONI = [
   { id: "chat", nome: "Chat", ico: "chat", barra: true },
   { id: "feed", nome: "Feed", ico: "feed", barra: true },
-  { id: "wallet", nome: "Soldi", ico: "portafoglio", barra: true },
+  { id: "wallet", nome: "Soldi", ico: "portafoglio" },   // fuori dalla barra: si apre dal Menu, dalla Chat e dalle schede/notifiche (il dominio e' intatto)
   { id: "obiettivi", nome: "Obiettivi", ico: "obiettivi", barra: true },
   { id: "libreria", nome: "Libreria", ico: "libreria", barra: true },
   { id: "idee", nome: "Idee", ico: "idee" },   // fuori dalla barra: scheda nella Chat e voce del Menu
