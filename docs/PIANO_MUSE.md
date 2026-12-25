@@ -80,3 +80,16 @@ Il modello e la potenza di Muse non sono replicabili su un Raspberry: la qualita
    Cambia molto il risultato della Fase 1. Con un provider esterno il testo passa dall'anonimizzazione, ma esce di casa.
 2. Usi ancora AppDaemon o solo l'add-on?
 3. Parto da Fase 0 + 1?
+
+## 6. Aggiornamento: solo l'hardware gia' disponibile
+Il Raspberry Pi 4 non basta per tutte le funzioni volute e non si compra un nuovo server. Ripartizione proposta (da verificare):
+
+| Dispositivo | Ruolo |
+|---|---|
+| Raspberry Pi 4 (sempre acceso) | Home Assistant, dati di Lio, chat, giri essenziali |
+| MacBook (quando e' acceso) | Lavori pesanti: browser (`browser_worker/`, gia' separabile), OCR, trascrizione; se spento il lavoro resta in coda |
+| iPhone | App: OCR dei documenti e voce eseguiti sul telefono |
+| IA esterne | Ragionamento, con anonimizzazione come oggi |
+
+Ordine: Fase 0 (compresa la misura di RAM e CPU sul Pi), Fase 1, scarico dei lavori sul MacBook, app iPhone, poi fasi 2-4.
+Da sapere: RAM del Pi, modello e RAM del MacBook. Per TestFlight serve il programma sviluppatori Apple a pagamento.
