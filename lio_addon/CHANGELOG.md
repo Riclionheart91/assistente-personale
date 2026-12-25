@@ -1,6 +1,7 @@
 # Cambiamenti
 
 ## 1.5.7
+- Tabella unica degli intenti della chat (prova, dietro «Capisci più richieste»): meteo, che ore sono, cosa ho in agenda, cerca nella posta. Solo letture.
 - Chiamata continua (prova), spenta di default: microfono sempre aperto e voce di Lio da un motore vocale di Home Assistant, interrompibile come al telefono. Si accende in Impostazioni → Giri automatici; serve Whisper e un motore vocale (meglio locale, es. Piper).
 
 ## 1.5.6

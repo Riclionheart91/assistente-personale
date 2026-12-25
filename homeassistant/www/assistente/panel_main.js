@@ -5724,8 +5724,8 @@ class AssistentePanel extends HTMLElement {
         });
         cont.appendChild(h("div", { class: "sw-row" }, h("div", { class: "m" }, h("div", { class: "tt", text: "Motore vocale" })), sel));
       }, () => {});
-      this._gruppoInterruttori(b, s, [["router_intenti", "Capisci più richieste (prova): meteo"]],
-        "In prova, spento di default. Con l'interruttore acceso Lio risponde a «che tempo fa oggi?» leggendo il meteo di Home Assistant (devi consentirlo in Impostazioni > Casa).");
+      this._gruppoInterruttori(b, s, [["router_intenti", "Capisci più richieste (prova)"]],
+        "In prova, spento di default. Acceso, Lio capisce anche: «che tempo fa oggi?» (meteo di Home Assistant, da consentire in Impostazioni > Casa), «che ore sono», «cosa ho domani» e «cerca nella posta …». Sono solo letture.");
       this.call("giri_stato").then((d) => {
         for (const g of (d && d.giri) || []) {
           const sw = h("button", { class: "sw", role: "switch", "aria-checked": g.attivo ? "true" : "false", "aria-label": g.nome });

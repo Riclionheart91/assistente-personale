@@ -10,7 +10,7 @@ from datetime import date, datetime, timedelta
 import assistant_core as core
 import thread as TH
 import casa
-import meteo
+import intenti
 from core_base import FASCE, _senza_accenti, parse_when, segnaposto
 from emoji_eventi import titolo_evento
 from api_stile import scegli_destinatario
@@ -263,6 +263,22 @@ class ChatMixin:
             return {"ok": False, "data": None, "error": "Chat non trovata."}
         return {"ok": True, "error": None, "data": {"id": tid, "messaggi": th.messaggi(tid)}}
 
+    def _chat_cerca_posta(self, q):
+        """Risultati della ricerca nella posta gia' letta, per l'utente (solo lettura)."""
+        if not q.strip():
+            return "Cosa cerco nella posta?"
+        el = self.assistant.cerca_posta(q)
+        if not el:
+            return "Non trovo mail su «%s» tra quelle che ho già letto." % q[:60]
+        righe = []
+        for e in el[:5]:
+            quando = str(e.get("data") or "")[:10]
+            righe.append("• %s/%s — %s: %s" % (quando[8:10], quando[5:7], str(e.get("da") or "mittente ignoto")[:40], str(e.get("oggetto") or "(senza oggetto)")[:80]))
+            if getattr(self, "_chat_fonti", None) is not None:
+                self._chat_fonti.append("%s, %s" % (str(e.get("da") or "mittente ignoto")[:40], quando))
+        piu = "" if len(el) <= 5 else "\n…e altre %d." % (len(el) - 5)
+        return "Ho trovato %d %s:\n%s%s" % (len(el), "mail" if len(el) != 1 else "mail", "\n".join(righe), piu)
+
     def _router_attivo(self):
         try:
             return bool(self.assistant.setting("router_intenti"))
@@ -288,8 +304,8 @@ class ChatMixin:
                 self._chat_segna_esito("corretta")
                 text = corr["domanda"] if corr["solo_sfogo"] else "%s. Correzione di Riccardo: %s" % (corr["domanda"], corr["nota"])
             it = core.chat_intent(text, now)
-            if it.get("tipo") in ("altro", "libera") and self._router_attivo():
-                it = meteo.riconosci(text) or it     # nuovo router degli intenti (spento di default): per ora solo il meteo
+            if self._router_attivo() and it.get("tipo") not in ("conferma", "annulla"):
+                it = intenti.riconosci(text, now) or it     # tabella unica degli intenti (spenta di default): vale prima delle regole storiche
             persona = self._chat_persona(text, now) if (it.get("tipo") not in ("conferma", "annulla") and not corr) else None
             if persona:
                 self._chat_via = "persona"
@@ -526,6 +542,10 @@ class ChatMixin:
             return self._chat_casa(it, text)
         if tipo == "meteo":
             return self.meteo_risposta(it)
+        if tipo == "ora":
+            return "Sono le %s." % now.strftime("%H:%M")
+        if tipo == "strumento" and it.get("nome") == "cerca_posta":
+            return self._chat_cerca_posta(str((it.get("j") or {}).get("q") or ""))
         if tipo == "conferma":
             return self._chat_conferma(it.get("invio"))
         if tipo == "promemoria":
