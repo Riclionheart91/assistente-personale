@@ -85,12 +85,13 @@ class Assistant(VitaMixin, PushMixin, IngestMixin, BriefingMixin, AzioniMixin, I
 
 
     # ----- IA
-    def _gen(self, system, prompt, want_json=False, purpose='analisi'):
+    def _gen(self, system, prompt, want_json=False, purpose='analisi', strumenti=None):
         if self.llm is None or not self.setting('usa_ia'):
             return None
         try:
             mp = {}
-            out = self.llm.generate(mask_reversibile(system, mp), mask_reversibile(prompt, mp), want_json, purpose)
+            extra = {'strumenti': strumenti} if strumenti else {}
+            out = self.llm.generate(mask_reversibile(system, mp), mask_reversibile(prompt, mp), want_json, purpose, **extra)
             return smaschera(out, mp) if (out and mp) else out
         except Exception as e:  # mai crash per colpa dell'IA
             self.log('llm errore: %s' % e)

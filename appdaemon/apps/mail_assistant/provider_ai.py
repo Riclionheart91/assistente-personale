@@ -69,7 +69,7 @@ class ErroreProvider(Exception):
 
 
 def _http_post(url, headers, body, timeout=60):
-    req = urllib.request.Request(url, data=json.dumps(body).encode(), headers=dict(headers), method='POST')
+    req = urllib.request.Request(url, data=json.dumps(body).encode(), headers={'User-Agent': 'LioAssistant/1.0', **headers}, method='POST')
     try:
         with urllib.request.urlopen(req, timeout=timeout) as r:
             st, raw = r.status, r.read(2_000_000)
@@ -83,7 +83,7 @@ def _http_post(url, headers, body, timeout=60):
 
 
 def _http_get_json(url, headers, timeout=20):
-    req = urllib.request.Request(url, headers=dict(headers), method='GET')
+    req = urllib.request.Request(url, headers={'User-Agent': 'LioAssistant/1.0', **headers}, method='GET')
     try:
         with urllib.request.urlopen(req, timeout=timeout) as r:
             st, raw = r.status, r.read(2_000_000)

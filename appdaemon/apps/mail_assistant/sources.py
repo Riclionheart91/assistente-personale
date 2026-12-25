@@ -25,6 +25,8 @@ from email.utils import formatdate, make_msgid, parseaddr, parsedate_to_datetime
 from html import unescape
 from html.parser import HTMLParser
 
+import chat_nativo
+
 # ---------------------------------------------------------------------------
 # Parsing email
 # ---------------------------------------------------------------------------
@@ -775,10 +777,14 @@ class GraphClient:
 # Router IA con quote
 # ---------------------------------------------------------------------------
 
+# Groq (dietro Cloudflare) rifiuta con 403, errore 1010, il nome predefinito «Python-urllib»
+AGENTE_HTTP = "LioAssistant/1.0"
+
+
 def _post_default(url, headers, body, timeout=60):
     """POST JSON di default. Ritorna (status, dict). Se c'e' Retry-After lo riporto in dict['_retry_after'] (secondi)."""
     req = urllib.request.Request(url, data=json.dumps(body).encode(),
-                                 headers=dict(headers), method="POST")
+                                 headers={"User-Agent": AGENTE_HTTP, **headers}, method="POST")
     attesa = None
     try:
         with urllib.request.urlopen(req, timeout=timeout) as r:
@@ -1403,6 +1409,8 @@ class SplitwiseClient:
 
 
 class LLMRouter:
+    strumenti_nativi = True     # generate() accetta `strumenti` (chiamata nativa alle funzioni)
+
     def __init__(self, providers, db, today=date.today, http_post=None, log=print, clock=time.time):
         self.providers = list(providers)
         self.db = db
@@ -1452,7 +1460,9 @@ class LLMRouter:
                 pass
 
     def generate(self, system: str, prompt: str, want_json: bool = False,
-                 purpose: str = "analisi"):
+                 purpose: str = "analisi", strumenti=None):
+        """Con `strumenti` (dichiarazioni con name, description, parameters) il modello deve chiamarne una e il testo
+        restituito e' il JSON {"azione": nome, ...argomenti} (chat_nativo.azione)."""
         giorno = self._today().isoformat()
         frazione = _QUOTE_SCOPO.get(purpose, 0.6)
         for p in self.providers:
@@ -1463,7 +1473,7 @@ class LLMRouter:
             if not self._disponibile(nome, giorno):
                 continue
             try:
-                url, hdr, body = self._richiesta(p, system, prompt, want_json, _MAX_TOKEN_SCOPO.get(purpose, _MAX_TOKEN_DEFAULT))
+                url, hdr, body = self._richiesta(p, system, prompt, want_json, _MAX_TOKEN_SCOPO.get(purpose, _MAX_TOKEN_DEFAULT), strumenti)
             except Exception as e:
                 self._log(f"[llm] {nome}: configurazione non valida ({type(e).__name__})")
                 continue
@@ -1494,7 +1504,7 @@ class LLMRouter:
                     self._log(f"[llm] {nome}: http {stato}")
                 continue
             try:
-                testo = self._estrai(p, r)
+                testo = self._estrai_chiamata(p, r) if strumenti else self._estrai(p, r)
             except Exception:
                 self._log(f"[llm] {nome}: risposta inattesa")
                 self._scarta_conteggio(giorno, nome)
@@ -1513,7 +1523,7 @@ class LLMRouter:
         return None
 
     @staticmethod
-    def _richiesta(p, system, prompt, want_json, max_token=None):
+    def _richiesta(p, system, prompt, want_json, max_token=None, strumenti=None):
         if p["kind"] == "gemini":
             url = ("https://generativelanguage.googleapis.com/v1beta/models/"
                    f"{p['model']}:generateContent")
@@ -1521,13 +1531,16 @@ class LLMRouter:
             cfg = {"temperature": 0.3}
             if max_token:
                 cfg["maxOutputTokens"] = int(max_token)
-            if want_json:
+            if want_json and not strumenti:     # Gemini non accetta insieme funzioni e risposta JSON
                 cfg["responseMimeType"] = "application/json"
             body = {
                 "systemInstruction": {"parts": [{"text": system}]},
                 "contents": [{"role": "user", "parts": [{"text": prompt}]}],
                 "generationConfig": cfg,
             }
+            if strumenti:
+                body["tools"] = [{"functionDeclarations": list(strumenti)}]
+                body["toolConfig"] = {"functionCallingConfig": {"mode": "ANY"}}
             return url, hdr, body
         if p["kind"] == "openai":
             url = p["base_url"].rstrip("/") + "/chat/completions"
@@ -1542,7 +1555,10 @@ class LLMRouter:
             if max_token:
                 # i modelli che ragionano (gpt-oss) contano anche i token di ragionamento nel limite: lascio margine
                 body["max_tokens"] = int(max_token) + (1500 if "gpt-oss" in str(p.get("model", "")) else 0)
-            if want_json:
+            if strumenti:
+                body["tools"] = [{"type": "function", "function": s} for s in strumenti]
+                body["tool_choice"] = "required"
+            elif want_json:
                 body["response_format"] = {"type": "json_object"}
             return url, hdr, body
         raise ValueError("kind sconosciuto")
@@ -1552,3 +1568,20 @@ class LLMRouter:
         if p["kind"] == "gemini":
             return r["candidates"][0]["content"]["parts"][0]["text"]
         return r["choices"][0]["message"]["content"]
+
+    @staticmethod
+    def _estrai_chiamata(p, r):
+        """La prima funzione chiamata, come JSON del protocollo. Se il modello ha scritto testo, ritorno quello:
+        lo accetta il controllo JSON di generate()."""
+        if p["kind"] == "gemini":
+            parti = r["candidates"][0]["content"]["parts"]
+            for parte in parti:
+                c = parte.get("functionCall")
+                if c:
+                    return json.dumps(chat_nativo.azione(c["name"], c.get("args")), ensure_ascii=False)
+            return "".join(x.get("text", "") for x in parti)
+        m = r["choices"][0]["message"]
+        for c in m.get("tool_calls") or []:
+            f = c["function"]
+            return json.dumps(chat_nativo.azione(f["name"], json.loads(f.get("arguments") or "{}")), ensure_ascii=False)
+        return m.get("content")

@@ -71,12 +71,13 @@ class LLMConPausa:
 
     def __init__(self, llm, pausa=0.0):
         self.llm, self.pausa, self.chiamate = llm, pausa, 0
+        self.strumenti_nativi = getattr(llm, "strumenti_nativi", False)
 
-    def generate(self, system, prompt, want_json=False, purpose="analisi"):
+    def generate(self, system, prompt, want_json=False, purpose="analisi", **extra):
         if self.pausa and self.chiamate:
             time.sleep(self.pausa)
         self.chiamate += 1
-        return self.llm.generate(system, prompt, want_json, purpose)
+        return self.llm.generate(system, prompt, want_json, purpose, **extra)
 
 
 def providers_da_env(env=None):
@@ -231,9 +232,11 @@ def esegui_chat(casi, llm, ma=None, agente=False):
     app._strumento = lambda nome, j, now: "(nessun dato: caso di prova)"
     orig_gen = a._gen
 
-    def gen(system, prompt, want_json=False, purpose="analisi"):
-        out = orig_gen(system, prompt, want_json, purpose)
-        visti.append(_prima_azione(out))
+    def gen(system, prompt, want_json=False, purpose="analisi", strumenti=None):
+        out = orig_gen(system, prompt, want_json, purpose, strumenti)
+        j = _prima_azione(out)
+        if j is not None or not strumenti:     # una chiamata nativa fallita ha ancora il ripiego JSON
+            visti.append(j)
         return out
     a._gen = gen
     esiti = []
@@ -444,6 +447,8 @@ def main(argv=None, llm=None, stdout=None):
     ap.add_argument("--pausa", type=float, default=0.0, help="secondi di pausa tra le chiamate (limiti di quota)")
     ap.add_argument("--casi", default=os.path.join(QUI, "eval_casi.json"), help="file dei casi")
     ap.add_argument("--agente", action="store_true", help="prova la chat a piu' passi (interruttore agente_chat)")
+    ap.add_argument("--json-nel-testo", action="store_true",
+                    help="con --agente: niente chiamata nativa agli strumenti, per confronto")
     args = ap.parse_args(argv)
     out = stdout or sys.stdout
     with open(args.casi, encoding="utf-8") as f:
@@ -463,6 +468,8 @@ def main(argv=None, llm=None, stdout=None):
             llm = sources.LLMRouter(provs, ac.DB(":memory:"))
     llm = LLMConPausa(llm, args.pausa)
     gruppi = (args.solo,) if args.solo else GRUPPI
+    if args.json_nel_testo:
+        llm.strumenti_nativi = False
     res = esegui(casi, llm, gruppi, args.agente)
     tot = sum(r["totali"] for r in res.values())
     ok = sum(r["passati"] for r in res.values())

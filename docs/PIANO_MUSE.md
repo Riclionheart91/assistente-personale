@@ -74,7 +74,8 @@ Spezzare `panel_main.js` quando si tocca un'area; eliminare la copia `appdaemon/
 ### Avanzamento (25 dic 2026)
 - Fase 0: nome del profilo nella chat; 10 casi a piu' passi nell'eval (**punteggio di partenza non misurato**: servono le chiavi, si lancia sul Pi). `panel_smoke.mjs` aggiornato solo in parte: dal passo Wallet in poi descrive un'interfaccia vecchia.
 - Fase 1, primo pezzo: interruttore `agente_chat` (spento). La chat fa fino a 6 passi e legge un elenco chiuso di comandi (`chat_strumenti.py`).
-- Fase 1, da fare: router dei modelli unico con chiamata nativa agli strumenti; passaggio completo a `orchestratore.py`; meno regole.
+- Fase 1, secondo pezzo (1.5.9): chiamata nativa agli strumenti nella chat a più passi (`chat_nativo.py`), con ripiego sul JSON. Provata solo con finti modelli, non con Gemini/Groq veri.
+- Fase 1, da fare: router dei modelli unico; passaggio completo a `orchestratore.py`; meno regole.
 
 ## 4. Cosa non copiare
 Pagamenti e invii automatici, agente con login nei tuoi account, dati in un computer nel cloud: restano le conferme e il dato a casa.
