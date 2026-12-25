@@ -106,3 +106,6 @@ Browser interno all'app (WKWebView) per i siti dove serve il tuo account, per pr
   eccezione decisa sito per sito: navigare dentro la sessione che hai aperto tu.
 - Conferma prima di ogni passo che spende o invia; il pagamento lo fai tu. Il testo delle pagine resta dato non attendibile.
 - Ordine: insieme all'app iPhone, dopo le fasi 0 e 1. Richiede l'installazione dal Mac o TestFlight.
+
+## 8. VM Oracle
+Se la VM viene concessa, il browser automatico va li' invece che sul MacBook (sempre accesa). Vedi `VM_ORACLE.md`.

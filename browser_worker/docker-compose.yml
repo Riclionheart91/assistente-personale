@@ -4,7 +4,7 @@ services:
     build: {context: .., dockerfile: browser_worker/Dockerfile}
     restart: unless-stopped
     environment: [BROWSER_TOKEN]
-    ports: ["127.0.0.1:5060:5060"]     # solo la macchina locale; per Lio su un'altra macchina usa la rete Docker o Tailscale, mai Internet
+    ports: ["${BIND_IP:-127.0.0.1}:5060:5060"]   # solo locale; su una VM metti in .env l'indirizzo Tailscale, mai quello pubblico
     read_only: true
     tmpfs: [/tmp:size=512m]
     cap_drop: [ALL]
