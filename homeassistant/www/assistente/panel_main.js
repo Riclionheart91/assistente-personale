@@ -5001,7 +5001,7 @@ class AssistentePanel extends HTMLElement {
     const box = h("div", { class: "page" });
     this._content.appendChild(box);
     const sez = this._impSez || null;
-    const titoli = { posta: "Posta", notifiche: "Notifiche", privacy: "Privacy e IA", soldi: "Soldi", impara: "Memoria", appunti: "Memoria", copie: "Copie e cloud", assistente: "Assistente", cloud: "Copie e cloud", casa: "Casa", collegamenti: "Collegamenti", integrazioni: "Integrazioni", menu: "Menu e sezioni" };
+    const titoli = { posta: "Posta", giri: "Giri automatici", notifiche: "Notifiche", privacy: "Privacy e IA", soldi: "Soldi", impara: "Memoria", appunti: "Memoria", copie: "Copie e cloud", assistente: "Assistente", cloud: "Copie e cloud", casa: "Casa", collegamenti: "Collegamenti", integrazioni: "Integrazioni", menu: "Menu e sezioni" };
     if (sez) box.appendChild(h("button", { class: "back", "aria-label": "Torna alle impostazioni", onclick: () => this._impVai(null) }, icon("indietro", 22), "Impostazioni"));
     else box.appendChild(h("button", { class: "back", "aria-label": "Torna indietro", onclick: () => { this._showSettings = false; this._go(this._tab); } }, icon("indietro", 22), "Indietro"));
     box.appendChild(h("header", { class: "head" }, h("div", { class: "t" }, h("h1", { class: sez ? "" : "big-t", text: sez ? (titoli[sez] || "Impostazioni") : "Impostazioni" }))));
@@ -5606,6 +5606,7 @@ class AssistentePanel extends HTMLElement {
         this._impRiga("lista", "#4F8F85", "Menu e sezioni", "", () => this._impVai("menu")),
         this._impRiga("impara", "#7A4E8C", "Memoria", "", () => this._impVai("appunti")),
         this._impRiga("notifiche", "#A52A1E", "Notifiche", "", () => this._impVai("notifiche")),
+        this._impRiga("lampo", "#B45309", "Giri automatici", "", () => this._impVai("giri")),
         this._impRiga("privacy", "#4B5F7A", "Privacy e IA", "", () => this._impVai("privacy")));
       // 2) Account: i servizi collegati e come si comportano
       const rSoldi = this._impRiga("wallet", "#B45309", "Soldi", String(s.soglia_risparmio === undefined ? 30 : s.soglia_risparmio).replace(".", ",") + " \u20AC", () => this._impVai("soldi"));
@@ -5695,6 +5696,23 @@ class AssistentePanel extends HTMLElement {
       if (EXTRA) EXTRA.impostazioniExtra(this, W, b, h);
       this._gruppoInterruttori(b, s, [["briefing", "Briefing del mattino"], ["riepilogo_sera", "Riepilogo serale (21:00)"], ["scadenze_auto", "Scadenze in calendario"], ["promemoria", "Promemoria pratiche aperte"], ["pratiche_proattive", "Lio chiude e propone sulle pratiche ferme"]],
         "Questi arrivano dall'app Home Assistant. Briefing: 7:30 (lun-gio), 8:30 (ven), 9:00 (weekend). Niente avvisi dalle 22 alle 7:30.");
+      return;
+    }
+    if (sez === "giri") {
+      const lista = h("div", { class: "list" });
+      b.appendChild(h("section", { class: "sec" }, lista));
+      b.appendChild(h("div", { class: "imp-foot", text: "Spento: il controllo automatico salta, ma non cancello nulla. Le azioni a mano restano." }));
+      this.call("giri_stato").then((d) => {
+        for (const g of (d && d.giri) || []) {
+          const sw = h("button", { class: "sw", role: "switch", "aria-checked": g.attivo ? "true" : "false", "aria-label": g.nome });
+          sw.addEventListener("click", () => {
+            const nuovo = sw.getAttribute("aria-checked") !== "true";
+            sw.setAttribute("aria-checked", nuovo ? "true" : "false");
+            this.call("giri_imposta", { id: g.id, attivo: nuovo }).catch(() => { sw.setAttribute("aria-checked", nuovo ? "false" : "true"); this._toast("Non sono riuscito a cambiarlo."); });
+          });
+          lista.appendChild(h("div", { class: "sw-row" }, h("div", { class: "m" }, h("div", { class: "tt", text: g.nome }), h("div", { class: "ss", text: g.info })), sw));
+        }
+      }, () => { lista.appendChild(h("div", { class: "imp-foot", text: "Non riesco a leggerli ora." })); });
       return;
     }
     if (sez === "privacy") {

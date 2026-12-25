@@ -1,5 +1,8 @@
 # Cambiamenti
 
+## 1.5.3
+- Impostazioni → Giri automatici: interruttori per posta, spesa e acquisti, podcast. Spenti, il controllo automatico salta; nulla viene cancellato e le azioni a mano restano.
+
 ## 1.5.2
 - Notifiche con l'icona di Lio: briefing del mattino, riepilogo «Per domani» delle 21 e avvisi degli osservatori passano dal Web Push di Lio (il tocco apre l'app). Se il push non raggiunge nessun telefono si ripiega su Home Assistant, senza pulsanti.
 - Bollette già pagate in Wallet non contano più tra quelle da pagare.

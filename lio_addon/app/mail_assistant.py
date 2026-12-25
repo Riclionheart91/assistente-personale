@@ -39,6 +39,7 @@ from api_outlook_login import OutlookLoginMixin, modulo_outlook_login  # noqa: E
 from api_idee import IdeeMixin, modulo_idee  # noqa: E402
 from api_personalita import PersonalitaMixin, modulo_personalita  # noqa: E402
 from api_esporta import EsportaMixin, modulo_esporta  # noqa: E402
+from api_giri import GiriMixin, modulo_giri  # noqa: E402
 from api_mcp import McpMixin, modulo_mcp  # noqa: E402
 from api_browser import BrowserMixin, modulo_browser  # noqa: E402
 from api_obiettivi import ObiettiviMixin, modulo_obiettivi  # noqa: E402
@@ -100,7 +101,7 @@ COMANDI_LENTI = frozenset({"contratto_analizza", "agente_provider_prova", "agent
                            # foto di documenti: scrivono file, leggono il testo (se c'e' un lettore) e parlano con MEGA
                            "documento_foto", "documento_proponi", "documento_crea", "documento_carica_mega"})
 
-class MailAssistant(CasaMixin, ControlliMixin, OrchestratoreMixin, AgenteMixin, AcquistiMixin, ConnettoriMixin, SpesaMixin, SaluteMixin, ContrattiMixin, ObiettiviMixin, BrowserMixin, PagineMixin, EsportaMixin, IdeeMixin, PersonalitaMixin, OsservatoriMixin, RichiamiMixin, OutlookLoginMixin, MemoriaMixin, McpMixin, PermessiMixin, ControlloreMixin, AnagraficaMixin, CloudCollegaMixin, ChatMixin, hass.Hass):
+class MailAssistant(GiriMixin, CasaMixin, ControlliMixin, OrchestratoreMixin, AgenteMixin, AcquistiMixin, ConnettoriMixin, SpesaMixin, SaluteMixin, ContrattiMixin, ObiettiviMixin, BrowserMixin, PagineMixin, EsportaMixin, IdeeMixin, PersonalitaMixin, OsservatoriMixin, RichiamiMixin, OutlookLoginMixin, MemoriaMixin, McpMixin, PermessiMixin, ControlloreMixin, AnagraficaMixin, CloudCollegaMixin, ChatMixin, hass.Hass):
     todo_attivo = True  # initialize() lo mette a False se apps.yaml non dice altrimenti
     metriche = None     # initialize() crea metriche.Metriche(); nei test resta None
     SUGG_FRESCO = 30.0     # secondi: una copia dei suggerimenti cosi' giovane si da' senza fare altro
@@ -154,6 +155,7 @@ class MailAssistant(CasaMixin, ControlliMixin, OrchestratoreMixin, AgenteMixin, 
             r.aggiungi(modulo_memoria(self))
             r.aggiungi(modulo_libreria(self))
             r.aggiungi(modulo_esporta(self))
+            r.aggiungi(modulo_giri(self))
             r.aggiungi(modulo_pagine(self))
             r.aggiungi(modulo_thread(self))
             r.aggiungi(modulo_anagrafica(self))
@@ -294,7 +296,7 @@ class MailAssistant(CasaMixin, ControlliMixin, OrchestratoreMixin, AgenteMixin, 
             self.run_in(self.casa_nuovi_giro, 120)  # nuovi dispositivi: la prima volta memorizza lo stato attuale
             self.run_every(self.casa_nuovi_giro, "now+21720", 6 * 3600)  # poi ogni 6 ore: propone, non aggiunge mai da solo
         threading.Thread(target=push.assicura_cryptography, args=(self.log,), daemon=True).start()
-        self.run_every(self.sync_mail, "now+30", self.ingest_minutes * 60)
+        self.run_every(self.sync_mail_giro, "now+30", self.ingest_minutes * 60)
         self.run_daily(self.notte, "03:30:00")
         if self.assistant.wallet:
             self.run_every(self.sync_wallet, "now+180", 30 * 60)

@@ -204,6 +204,8 @@ class AcquistiMixin:
 
     # ----- monitor dei prezzi (ogni ora, dentro i tetti: mai a raffica, mai senza consenso)
     def acquisti_giro(self, kwargs=None):
+        if not self.giro_attivo('spesa'):
+            return
         try:
             self._acq_giro()
         except Exception as e:      # noqa: BLE001

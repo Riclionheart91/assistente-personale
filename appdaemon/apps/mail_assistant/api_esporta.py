@@ -217,6 +217,8 @@ class EsportaMixin:
 
     def podcast_tick(self, kwargs=None):
         """Ogni minuto: se e' l'ora programmata, crea il podcast (una volta al giorno). Mai cose a pagamento o invii."""
+        if not self.giro_attivo('podcast'):
+            return
         try:
             pr = self.podcast_prefs()['data']
             if not pr['programmato']:
