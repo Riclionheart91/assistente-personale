@@ -38,12 +38,13 @@ export function creaMic(W) {
       if (stream && stream.getTracks().some((t) => t.readyState === "live")) { stream.getTracks().forEach((t) => { t.enabled = true; }); spento = false; return true; }
       const md = W.navigator && W.navigator.mediaDevices;
       if (!md || !md.getUserMedia) return false;
+      const AC = W.AudioContext || W.webkitAudioContext;
+      if (!AC) return false;
+      ac = new AC();   // prima di ogni attesa: su iPhone si accende solo dentro il tocco
+      if (ac.state === "suspended") prova(() => ac.resume());
       try {
         stream = await md.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
       } catch (e) { return false; }
-      const AC = W.AudioContext || W.webkitAudioContext;
-      if (!AC) return false;
-      ac = new AC();
       if (ac.state === "suspended") prova(() => ac.resume());
       const src = ac.createMediaStreamSource(stream);
       node = ac.createScriptProcessor(4096, 1, 1);
@@ -79,18 +80,28 @@ export function creaPlayer(W) {
   return {
     /* dentro un tocco dell'utente: su iPhone l'audio si sblocca solo cosi' */
     sblocca() {
+      prova(() => { const u = new W.SpeechSynthesisUtterance(" "); u.volume = 0; W.speechSynthesis.speak(u); });
       el.src = "data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQAAAAA=";
       prova(() => { const pr = el.play(); if (pr && pr.catch) pr.catch(() => {}); });
     },
     suona(d) {
       return new Promise((risolvi) => {
         fine = risolvi;
+        if (d.locale) {   // il motore di casa non ha risposto: parla il telefono
+          try {
+            const u = new W.SpeechSynthesisUtterance(d.locale);
+            u.lang = "it-IT"; u.onend = u.onerror = () => chiudi();
+            setTimeout(() => { if (fine === risolvi) chiudi(); }, 4000 + d.locale.length * 90);
+            W.speechSynthesis.speak(u);
+          } catch (e) { chiudi(); }
+          return;
+        }
         el.src = "data:" + d.mime + ";base64," + d.audio;
         const pr = prova(() => el.play());
         if (pr && pr.catch) pr.catch(() => chiudi());
       });
     },
-    ferma() { prova(() => el.pause()); chiudi(); },
+    ferma() { prova(() => el.pause()); prova(() => W.speechSynthesis.cancel()); chiudi(); },
   };
 }
 
@@ -108,7 +119,10 @@ export async function preparaContinua(p, W) {
         const r = await p.call("voce_trascrivi", { audio: aBase64(new Uint8Array(pcm.buffer, pcm.byteOffset, pcm.byteLength)) }, 90000);
         return (r && r.testo) || "";
       },
-      parla: (frase) => p.call("voce_parla", { testo: frase }, 60000),
+      parla: (frase) => p.call("voce_parla", { testo: frase }, 60000).catch((e) => {
+        if (!W.speechSynthesis || !W.SpeechSynthesisUtterance) throw e;
+        return { audio: "telefono", locale: frase };
+      }),
       manda: base.manda, onCambio: base.onCambio, onTesto: base.onTesto, onMessaggio: base.onMessaggio,
     });
   };

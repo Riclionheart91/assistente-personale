@@ -4819,6 +4819,7 @@ class AssistentePanel extends HTMLElement {
       this._chatExtra = C.installa(this, h, { foglio, campo, invia, mic, chiudi, apriVoce: () => this._apriVoce(mic), apriChiamata: () => this._apriChiamata(), apriAssistente: () => { chiudi(); this._apriAssistente(); } });
     }, () => {});
     this._museCarica().then((M) => { if (M && vivo && M.decoraChat) { try { M.decoraChat(this, h, { foglio, campo, invia, mic, piu, chiudi, icon }); } catch (e) { /* la chat funziona lo stesso */ } } });
+    this._preparaChiamata().catch(() => {});
     if (this._voceOk === undefined) this.call("voce_stato").then((st) => { this._voceOk = !!(st && st.disponibile); }, () => { this._voceOk = false; });
     if (ascolta) {
       let schermo = false;
@@ -4842,12 +4843,23 @@ class AssistentePanel extends HTMLElement {
   _apriChiamata() {
     if (this._chiamata) { this._chiamata.mostra(); return; }
     if (!(EXTRA && EXTRA.caricaChiamata)) { this._toast("La chiamata a voce non \u00E8 disponibile."); return; }
-    EXTRA.caricaChiamata().then(async (M) => {
-      if (!M || !M.apri) { this._toast("La chiamata a voce non \u00E8 disponibile."); return; }
+    const apri = (x) => {
+      if (!x || !x.M || !x.M.apri) { this._toast("La chiamata a voce non \u00E8 disponibile."); return; }
+      x.M.apri(this, h, { bus: this._voceBus, call: (c, a) => this.call(c, a), toast: (t) => this._toast(t), continua: x.continua });
+    };
+    if (this._chiamataPronta) { apri(this._chiamataPronta); return; }   // subito, dentro il tocco: il microfono parte
+    this._preparaChiamata().then(apri);
+  }
+
+  /* Carica la chiamata prima del tocco: su iPhone, dopo un'attesa il tocco non vale piu' per accendere il microfono. */
+  _preparaChiamata() {
+    if (!(EXTRA && EXTRA.caricaChiamata)) return Promise.resolve(null);
+    return EXTRA.caricaChiamata().then(async (M) => {
       let continua = null;   // chiamata continua (prova): solo se accesa e pronta, altrimenti resta quella di prima
       try { const D = await import("./lio_extra_dialogo.js" + SFX); continua = await D.preparaContinua(this); } catch (e) { continua = null; }
-      M.apri(this, h, { bus: this._voceBus, call: (c, a) => this.call(c, a), toast: (t) => this._toast(t), continua });
-    }, () => this._toast("La chiamata a voce non \u00E8 disponibile."));
+      this._chiamataPronta = { M, continua };
+      return this._chiamataPronta;
+    }, () => null);
   }
 
   /* Grafica Muse-like: modulo a parte (lio_extra_muse.js). Se non c'e' o fallisce, il pannello resta com'e'. */
@@ -5708,14 +5720,14 @@ class AssistentePanel extends HTMLElement {
         sw.addEventListener("click", () => {
           const nuovo = sw.getAttribute("aria-checked") !== "true";
           sw.setAttribute("aria-checked", nuovo ? "true" : "false");
-          this.call("voce_continua_imposta", { attiva: nuovo }).catch(() => { sw.setAttribute("aria-checked", nuovo ? "false" : "true"); this._toast("Non sono riuscito a cambiarlo."); });
+          this._chiamataPronta = null; this.call("voce_continua_imposta", { attiva: nuovo }).catch(() => { sw.setAttribute("aria-checked", nuovo ? "false" : "true"); this._toast("Non sono riuscito a cambiarlo."); });
         });
         cont.appendChild(h("div", { class: "sw-row" }, h("div", { class: "m" }, h("div", { class: "tt", text: "Chiamata continua (prova)" }), h("div", { class: "ss", text: "Spenta: la chiamata resta a turni" })), sw));
         const sel = h("select", { "aria-label": "Motore vocale" }, h("option", { value: "" }, "Scegli il motore vocale"),
           (d.motori || []).map((m) => h("option", { value: m }, m)));
         sel.value = d.tts || "";
         sel.addEventListener("change", () => {
-          this.call("voce_continua_imposta", { tts: sel.value }).then(() => this._toast(sel.value ? "Motore vocale scelto." : "Motore vocale tolto."), (e) => this._toast((e && e.message) || "Motore non valido."));
+          this._chiamataPronta = null; this.call("voce_continua_imposta", { tts: sel.value }).then(() => this._toast(sel.value ? "Motore vocale scelto." : "Motore vocale tolto."), (e) => this._toast((e && e.message) || "Motore non valido."));
         });
         cont.appendChild(h("div", { class: "sw-row" }, h("div", { class: "m" }, h("div", { class: "tt", text: "Motore vocale" })), sel));
       }, () => {});
