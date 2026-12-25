@@ -702,6 +702,20 @@ class LioHost:
                 self.end_headers()
                 self.wfile.write(raw)
 
+            def _scarta_corpo(self):
+                """Rifiuto senza usare il corpo: lo leggo comunque (con un tetto) e chiudo, altrimenti chi sta ancora
+                inviando trova la connessione chiusa invece della risposta."""
+                try:
+                    resta = min(int(self.headers.get('Content-Length') or 0), 8 * 1024 * 1024)
+                except ValueError:
+                    resta = 0
+                while resta > 0:
+                    pezzo = self.rfile.read(min(resta, 65536))
+                    if not pezzo:
+                        break
+                    resta -= len(pezzo)
+                self.close_connection = True
+
             def do_OPTIONS(self):
                 self.send_response(204)
                 self.send_header('Content-Length', '0')
@@ -718,12 +732,14 @@ class LioHost:
                 m = re.match(r'^/api/appdaemon/([A-Za-z0-9_]{1,40})$', self.path.split('?')[0])
                 cb = host._endpoint.get(m.group(1)) if m else None
                 if cb is None:
+                    self._scarta_corpo()
                     return self._rispondi(404, {'ok': False, 'error': 'Non trovato.'})
                 try:
                     n = int(self.headers.get('Content-Length') or 0)
                 except ValueError:
                     n = -1
                 if n < 0 or n > 2 * 1024 * 1024:
+                    self._scarta_corpo()
                     return self._rispondi(413, {'ok': False, 'error': 'Richiesta troppo grande.'})
                 try:
                     dati = json.loads(self.rfile.read(n).decode('utf-8') or '{}') if n else {}
