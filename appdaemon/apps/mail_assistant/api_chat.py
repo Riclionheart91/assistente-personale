@@ -545,7 +545,11 @@ class ChatMixin(LavoriChatMixin):
         # una richiesta semplice: li' non spendo ne' tempo ne' quota (le regole restano il ripiego per il resto)
         # dopo una correzione («errore», «intendevo...») la strada delle regole ha gia' sbagliato una volta: decide il modello
         forzato = bool(getattr(self, "_chat_correzione", None))
-        if tipo not in ("conferma", "annulla", "casa_annulla") and len(text) > 3 and (forzato or not self._intento_certo(it, text, now)):
+        if self._cervello_attivo():     # comandi di casa immediati e lavori chiesti a parole restano alle regole
+            decide = tipo not in ("casa", "casa_stato", "lavoro")
+        else:
+            decide = forzato or not self._intento_certo(it, text, now)
+        if tipo not in ("conferma", "annulla", "casa_annulla") and len(text) > 3 and decide:
             p = self._chat_pianifica(text, now)
             if p:
                 it, tipo = p, p["tipo"]
@@ -1026,6 +1030,14 @@ class ChatMixin(LavoriChatMixin):
         f = getattr(self.assistant, "_nome", None)
         return str(f()) if f else "Riccardo"
 
+    def _cervello_attivo(self):
+        """«Un solo cervello»: con un modello disponibile capisce lui; le regole restano per si'/no, casa e ripiego."""
+        try:
+            return bool(self.assistant.setting("cervello_unico") and self.assistant.setting("usa_ia")
+                        and getattr(self.assistant.llm, "providers", None))
+        except Exception:      # noqa: BLE001  - nel dubbio resta la chat di sempre
+            return False
+
     def _agente_attivo(self):
         try:
             return bool(self.assistant.setting("agente_chat"))
@@ -1052,8 +1064,9 @@ class ChatMixin(LavoriChatMixin):
         if not self.assistant.setting("usa_ia"):
             return None
         nome = self._chat_nome()
-        agente = self._agente_attivo()
-        extra = chat_strumenti.disponibili(self.moduli) if agente else []
+        cervello = self._cervello_attivo()
+        agente = cervello or self._agente_attivo()
+        extra = chat_strumenti.disponibili(self.moduli, cervello) if agente else []
         max_passi = 6 if agente else 4
         r = self.assistant.api("pratiche", {"filtro": "aperte", "limit": 12})
         prat = "\n".join("- %s%s" % (c["titolo"], (" (scad. %s)" % c["scadenza"]) if c.get("scadenza") else "")
