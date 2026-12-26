@@ -4558,14 +4558,15 @@ class AssistentePanel extends HTMLElement {
           } else {
             const args = ctx ? { text: t, mail_key: ctx.key } : { text: t, thread: tid };
             if (davoce) args.voce = true;
-            const r = await this.call("chat", args);
+            const r = await this.call("chat", args, 90000);   // piu' modelli in fila possono superare i 25 secondi
             risposta = (r && r.testo) || "Non ho una risposta per questo.";
             if (this._tid === tid) { tocco = (r && r.tocco) || null; scelte = (r && Array.isArray(r.scelte)) ? r.scelte.slice(0, 6) : []; }
             lista.push({ da: "ai", testo: risposta, proposta: r && r.memoria_proposta, perche: !!(r && r.perche) });   // memoria che cresce
             vb.emit({ t: "lio", testo: risposta, tocco: (r && r.tocco) || null, scelte: (r && Array.isArray(r.scelte)) ? r.scelte.slice(0, 6) : [] });
           }
         } catch (e) {
-          lista.push({ da: "ai", errore: true, testo: "Non riesco a rispondere adesso. Riprova tra un attimo." });
+          const perche = e && e.message ? " (" + String(e.message).slice(0, 140) + ")" : "";
+          lista.push({ da: "ai", errore: true, testo: "Non riesco a rispondere adesso. Riprova tra un attimo." + perche });
         }
         this._pendT[tid] = Math.max(0, (this._pendT[tid] || 1) - 1);
         if (this._tid === tid) disegna();
@@ -5785,7 +5786,7 @@ class AssistentePanel extends HTMLElement {
       }, () => {});
       this._gruppoInterruttori(b, s, [["router_intenti", "Capisci più richieste (prova)"]],
         "In prova, spento di default. Acceso, Lio capisce anche: «che tempo fa oggi?» (meteo di Home Assistant, da consentire in Impostazioni > Casa), «che ore sono», «cosa ho domani» e «cerca nella posta …». Sono solo letture.");
-      this._gruppoInterruttori(b, s, [["agente_chat", "Chat a più passi (prova)"], ["cervello_unico", "Un solo cervello in chat (prova)"], ["lavori_chat", "Lavori dalla chat (prova)"]],
+      this._gruppoInterruttori(b, s, [["agente_chat", "Chat a più passi (prova)"], ["cervello_unico", "Un solo cervello in chat (prova)"], ["capo_chat", "Orchestratore capo (prova)"], ["lavori_chat", "Lavori dalla chat (prova)"]],
         "In prova, spento di default. Acceso, per domande che toccano più cose Lio legge più dati prima di rispondere (decisioni, pagamenti, movimenti, obiettivi…). Sono solo letture; usa più richieste all'IA. «Lavori dalla chat»: «fai una ricerca su…» avvia un lavoro in sottofondo e il risultato torna nella stessa chat; ciò che scrive o invia resta da approvare.");
       this._provaChat(b);
       this._gruppoInterruttori(b, s, [["memoria_cresce", "Memoria che cresce (prova)"]],

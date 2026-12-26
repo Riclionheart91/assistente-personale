@@ -1,5 +1,10 @@
 # Cambiamenti
 
+## 1.7.0
+- La chat aspetta di più prima di arrendersi e, se non risponde, dice il motivo.
+- «Elencami le pratiche con un pulsante per chiedere»: un pulsante per ogni pratica.
+- In prova, spento: «Orchestratore capo». Guarda tutte le aree di Lio, fa un piano e mette le modifiche in coda: si confermano in chat una alla volta.
+
 ## 1.6.2
 - Due richieste nello stesso messaggio («… E per la bolletta …?») ricevono due risposte.
 - In prova, spento: «Un solo cervello in chat». In Impostazioni si può confrontarlo con la chat di adesso usando il modello vero.
