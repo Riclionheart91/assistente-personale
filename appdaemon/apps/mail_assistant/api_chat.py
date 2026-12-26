@@ -369,7 +369,7 @@ class ChatMixin:
     def _chat_persona(self, text, now):
         """«Ricorda che Marco e' l'amministratore» e «avvisami quando risponde Marco»: preparo e chiedo conferma."""
         t = text.strip()
-        r = self._chat_luogo_timer(t)
+        r = self._chat_luogo_timer(t) or self._chat_routine(t, now)
         if r:
             return r
         m = self._RX_MEMORIA.match(t)
@@ -1316,7 +1316,8 @@ class ChatMixin:
             d["descrizione"], quante)
 
     _CTL_CHAT = {"memoria": "appunti_aggiungi", "osserva": "osservatore_aggiungi", "promemoria": "promemoria_crea", "chiudi": "chiudi", "regola": "regola_salva",
-                 "categorie": "wallet_categorie_applica", "invia_nuova": "invia_nuova_mail", "invia": "bozza_invia", "casa": "casa_comando", "luogo": "promemoria_luogo_crea"}
+                 "categorie": "wallet_categorie_applica", "invia_nuova": "invia_nuova_mail", "invia": "bozza_invia", "casa": "casa_comando", "luogo": "promemoria_luogo_crea",
+                 "routine": "routine_crea", "routine_elimina": "routine_elimina"}
 
     def _chat_conferma(self, invio=False):
         p = self._pending()
@@ -1339,6 +1340,8 @@ class ChatMixin:
             return "Dimmi a chi scrivo: il numero, il nome o l'indirizzo."
         if tipo == "luogo":
             return self._luogo_conferma(p)
+        if tipo in ("routine", "routine_elimina"):
+            return self._routine_conferma(p)
         if tipo == "memoria":
             r = self.assistant.api("appunti_aggiungi", {"testo": p.get("testo"), "conferma": True})
             return "Fatto, me lo ricordo. Lo vedi (e lo correggi) in Impostazioni, \u00ABCosa so di te\u00BB." if r.get("ok") else (r.get("error") or "Non sono riuscito a segnarmelo.")

@@ -35,6 +35,7 @@ from api_connettori import ConnettoriMixin, modulo_connettori, modulo_servizi_ap
 from api_spesa import SpesaMixin, modulo_spesa  # noqa: E402
 from api_osservatori import OsservatoriMixin, modulo_osservatori  # noqa: E402
 from api_richiami import RichiamiMixin, modulo_richiami  # noqa: E402
+from api_routine import RoutineMixin, modulo_routine  # noqa: E402
 from api_outlook_login import OutlookLoginMixin, modulo_outlook_login  # noqa: E402
 from api_idee import IdeeMixin, modulo_idee  # noqa: E402
 from api_personalita import PersonalitaMixin, modulo_personalita  # noqa: E402
@@ -102,7 +103,7 @@ COMANDI_LENTI = frozenset({"contratto_analizza", "agente_provider_prova", "agent
                            # foto di documenti: scrivono file, leggono il testo (se c'e' un lettore) e parlano con MEGA
                            "documento_foto", "documento_proponi", "documento_crea", "documento_carica_mega"})
 
-class MailAssistant(ChiamataMixin, GiriMixin, CasaMixin, ControlliMixin, OrchestratoreMixin, AgenteMixin, AcquistiMixin, ConnettoriMixin, SpesaMixin, SaluteMixin, ContrattiMixin, ObiettiviMixin, BrowserMixin, PagineMixin, EsportaMixin, IdeeMixin, PersonalitaMixin, OsservatoriMixin, RichiamiMixin, OutlookLoginMixin, MemoriaMixin, McpMixin, PermessiMixin, ControlloreMixin, AnagraficaMixin, CloudCollegaMixin, ChatMixin, hass.Hass):
+class MailAssistant(RoutineMixin, ChiamataMixin, GiriMixin, CasaMixin, ControlliMixin, OrchestratoreMixin, AgenteMixin, AcquistiMixin, ConnettoriMixin, SpesaMixin, SaluteMixin, ContrattiMixin, ObiettiviMixin, BrowserMixin, PagineMixin, EsportaMixin, IdeeMixin, PersonalitaMixin, OsservatoriMixin, RichiamiMixin, OutlookLoginMixin, MemoriaMixin, McpMixin, PermessiMixin, ControlloreMixin, AnagraficaMixin, CloudCollegaMixin, ChatMixin, hass.Hass):
     todo_attivo = True  # initialize() lo mette a False se apps.yaml non dice altrimenti
     metriche = None     # initialize() crea metriche.Metriche(); nei test resta None
     SUGG_FRESCO = 30.0     # secondi: una copia dei suggerimenti cosi' giovane si da' senza fare altro
@@ -142,6 +143,7 @@ class MailAssistant(ChiamataMixin, GiriMixin, CasaMixin, ControlliMixin, Orchest
             r.aggiungi(modulo_spesa(self))
             r.aggiungi(modulo_osservatori(self))
             r.aggiungi(modulo_richiami(self))
+            r.aggiungi(modulo_routine(self))
             r.aggiungi(modulo_outlook_login(self))
             r.aggiungi(modulo_idee(self))
             r.aggiungi(modulo_personalita(self))
@@ -293,6 +295,7 @@ class MailAssistant(ChiamataMixin, GiriMixin, CasaMixin, ControlliMixin, Orchest
         self.run_every(self.acquisti_giro, "now+900", 3600)   # monitor dei prezzi: dentro i tetti e solo col consenso di uscita
         self.run_every(self.osservatori_giro, "now+1200", 1800)   # osservatori: ogni 30 min, dentro i tetti e solo col consenso di uscita
         self.run_every(self.richiami_giro, "now+1500", 1800)   # richiami (lavori lunghi): pochi controlli per giro, solo lettura, permessi rispettati
+        self.run_every(self.routine_giro, "now+90", 60)   # routine dell'utente (interruttore «iniziativa», spento di default)
         self.run_in(self.agente_giro_avvio, 45)           # lavori dell'Assistente rimasti a meta' per un riavvio
         if not self._membro:                               # la Casa la guarda solo l'istanza di Riccardo
             self.run_every(self.controlli_giro, "now+300", 1800)  # controlli sulla casa, ogni mezz'ora
@@ -566,6 +569,8 @@ class MailAssistant(ChiamataMixin, GiriMixin, CasaMixin, ControlliMixin, Orchest
     def push_giro(self, kwargs=None):
         """Ogni 10 minuti: scadenze, bollette, mail urgenti e proposte nuove. Web push se c'e' un dispositivo iscritto, altrimenti l'app HA."""
         try:
+            if self.battito_attivo():
+                return self.battito_push_giro()
             push.invia_avvisi(self.assistant.db, datetime.now(), lambda t, x: self._notifica_ha(t, x, "lio"))
         except Exception as e:
             self.log("push errore: %s" % type(e).__name__)
@@ -574,11 +579,14 @@ class MailAssistant(ChiamataMixin, GiriMixin, CasaMixin, ControlliMixin, Orchest
                     "channel", "importance", "entity_id", "action_data", "alert_once", "color", "persistent", "notification_icon", "push")
 
     def notify(self, title, text, actions=None, tag=None, now=None, categoria=None, vai="oggi", chiave=None,
-               separato=False, data=None, urgente=False):
+               separato=False, data=None, urgente=False, diretto=False):
         """Invia solo se fuori dal silenzio; altrimenti in coda. Ritorna True se inviata.
         Con `categoria` (scadenze, proposte, mail, casa) passa dal web push di Lio (preferenze, silenzio e tetto giornaliero
         suoi) e ripiega sull'app HA; senza categoria, o con azioni (bottoni Invia/Modifica che il web push non ha), va all'app HA."""
         now = now or datetime.now()
+        # «battito»: urgenze, avvisi di casa contati a parte e codici di accesso passano sempre
+        if not (diretto or urgente or separato or tag == "outlook_login") and self.battito_attivo():
+            return self.battito_notifica(title, text, actions, tag, now, categoria, vai, chiave, data)
         if not urgente and not core.can_notify(now):
             self.assistant.queue_notification(title, text)
             return False

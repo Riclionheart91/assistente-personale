@@ -108,6 +108,8 @@ export function impostazioniExtra(p, W, b, h) {
   if (GESTI) prova(() => b.appendChild(GESTI.sezioneGesti(h, W.localStorage)));
   if (DIN) prova(() => b.appendChild(DIN.sezioneVibrazione(h)));
   prova(() => import("./lio_extra_push.js" + sfx).then((m) => m.montaPush(b, (c, a) => p.call(c, a))).catch(() => {}));
+  /* Iniziativa e routine (interruttore spento di default) */
+  prova(() => import("./lio_extra_programmati.js" + sfx).then((m) => { const box = h("div", { class: "card" }, h("div", { class: "lbl", text: "Iniziativa e routine" })); b.appendChild(box); if (m.CSS && !p._cssProg) { p._cssProg = true; const st = document.createElement("style"); st.textContent = m.CSS; p.shadowRoot.appendChild(st); } m.monta(p, h, box); }).catch(() => {}));
   /* Personalità di Lio (nome, tono, proattività) */
   prova(() => import("./lio_extra_personalita.js" + sfx).then((m) => { const box = h("div", { class: "card" }, h("div", { class: "lbl", text: "Personalità di Lio" })); b.appendChild(box); if (m.CSS && !p._cssPers) { p._cssPers = true; const st = document.createElement("style"); st.textContent = m.CSS; p.shadowRoot.appendChild(st); } m.monta(p, h, box); }).catch(() => {}));
 }
