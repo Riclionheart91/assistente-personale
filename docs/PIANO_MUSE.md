@@ -75,7 +75,9 @@ Spezzare `panel_main.js` quando si tocca un'area; eliminare la copia `appdaemon/
 - Fase 0: nome del profilo nella chat; 10 casi a piu' passi nell'eval (**punteggio di partenza non misurato**: servono le chiavi, si lancia sul Pi). `panel_smoke.mjs` aggiornato solo in parte: dal passo Wallet in poi descrive un'interfaccia vecchia.
 - Fase 1, primo pezzo: interruttore `agente_chat` (spento). La chat fa fino a 6 passi e legge un elenco chiuso di comandi (`chat_strumenti.py`).
 - Fase 1, secondo pezzo (1.5.9): chiamata nativa agli strumenti nella chat a più passi (`chat_nativo.py`), con ripiego sul JSON. Provata solo con finti modelli, non con Gemini/Groq veri.
-- Fase 1, da fare: router dei modelli unico; passaggio completo a `orchestratore.py`; meno regole.
+- Fase 1, terzo pezzo (26 dic 2026): interruttore `cervello_unico` (spento). Con un modello disponibile decide lui; le regole restano per sì/no, casa, lavori e come ripiego. Sei letture in più. Non provato con Gemini/Groq veri.
+- Fase 1, quarto pezzo (26 dic 2026), stesso interruttore: scelta del modello dalle impostazioni dell'app (`scelta_modello.py`); gli strumenti di lettura sono comandi del registro con permessi (`api_chat_strumenti.py`); prova con modello vero da Lio (`api_prova_chat.py`). La chat tiene il suo ciclo a passi: non usa `orchestratore.py`, che resta per `lio_chiedi`.
+- Fase 1, da fare: lanciare la prova sul Pi e confrontare i due numeri.
 
 - Fase 5 (26 dic 2026), tre pezzi, tutti **spenti** e non provati dal vivo: frasi di avanzamento in chiamata (`voce.md`; la risposta del modello non e' a flusso), ricerca nel sito con arresto (`browser.md`), proposte MCP in chat (`mcp.md`).
   Restano tue: dove far girare il worker del browser e installarlo; se aggiungere lo streaming del modello; browser con la tua sessione (carrello).

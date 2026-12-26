@@ -49,7 +49,7 @@ def funzioni(letture_extra=()):
     """Dichiarazioni neutre (JSON Schema) delle azioni, piu' le letture extra disponibili in questo profilo."""
     out = [_funzione(n, d, p) for n, (d, p) in AZIONI.items()]
     for n in letture_extra:
-        descrizione, argomenti = chat_strumenti.LETTURE[n]
+        descrizione, argomenti = chat_strumenti.TUTTE[n]
         out.append(_funzione(n, descrizione, {a: 'integer' if a in _INTERI else 'string' for a in argomenti}))
     return out
 
@@ -57,7 +57,7 @@ def funzioni(letture_extra=()):
 def azione(nome, args):
     """La chiamata del modello nella forma del protocollo JSON."""
     args = dict(args) if isinstance(args, dict) else {}
-    if nome in chat_strumenti.LETTURE:
+    if nome in chat_strumenti.TUTTE:
         return {'azione': 'comando', 'nome': nome, 'args': args}
     args.pop('azione', None)
     return dict(azione=str(nome), **args)
