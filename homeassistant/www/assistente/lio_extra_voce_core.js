@@ -456,6 +456,8 @@ export function creaSessione(o) {
       if (!n && !coda) s.stato = s.micAcceso ? "ascolto" : "fermo";
       cambia();
     },
+    /* frase breve mentre si aspetta la risposta (lio_extra_flusso.js): non si mette in coda dietro ad altre */
+    avanzamento(frase) { if (s.attiva && s.stato === "penso" && !parlato.inCorso()) parlato.accoda(frase); },
     /* lista lavori letta dal server: aggiorna la fase e annuncia i cambi */
     lavori(lista) {
       const l = Array.isArray(lista) ? lista : [];

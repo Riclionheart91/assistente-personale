@@ -37,10 +37,10 @@ BUDGET_MESE_DEFAULT, BUDGET_JOB_DEFAULT = 300000, 40000     # token (ingresso + 
 
 # ordine di preferenza per compito (qualita' prima dove serve, economico/locale dove basta)
 ORDINE = {
-    'web': ('anthropic', 'openai', 'gemini', 'mistral', 'ollama'),
-    'sintesi': ('anthropic', 'openai', 'gemini', 'mistral', 'ollama'),
-    'analisi': ('gemini', 'mistral', 'openai', 'anthropic', 'ollama'),
-    'classificazione': ('ollama', 'gemini', 'mistral', 'openai', 'anthropic'),
+    'web': ('anthropic', 'openai', 'gemini', 'groq', 'mistral', 'ollama'),
+    'sintesi': ('anthropic', 'openai', 'gemini', 'groq', 'mistral', 'ollama'),
+    'analisi': ('gemini', 'groq', 'mistral', 'openai', 'anthropic', 'ollama'),
+    'classificazione': ('ollama', 'gemini', 'groq', 'mistral', 'openai', 'anthropic'),
 }
 # catalogo: cosa si puo' collegare incollando una chiave (modello e indirizzo modificabili in apps.yaml)
 CATALOGO = {
@@ -50,6 +50,8 @@ CATALOGO = {
                'locale': False, 'qualita': 4, 'costo': 'a consumo, medio'},
     'gemini': {'nome': 'Google Gemini', 'kind': 'gemini', 'modello': 'gemini-2.5-flash', 'base_url': 'https://generativelanguage.googleapis.com',
                'locale': False, 'qualita': 4, 'costo': 'gratis con limiti, poi a consumo basso'},
+    'groq': {'nome': 'Groq', 'kind': 'openai', 'modello': 'openai/gpt-oss-120b', 'base_url': 'https://api.groq.com/openai/v1',
+             'locale': False, 'qualita': 3, 'costo': 'gratis con limiti; riserva della chat'},
     'mistral': {'nome': 'Mistral (UE)', 'kind': 'openai', 'modello': 'mistral-small-latest', 'base_url': 'https://api.mistral.ai/v1',
                 'locale': False, 'qualita': 3, 'costo': 'a consumo basso; server in Europa'},
     'ollama': {'nome': 'Modello locale (Ollama)', 'kind': 'openai', 'modello': 'llama3.1:8b', 'base_url': 'http://localhost:11434/v1',
@@ -218,15 +220,18 @@ class Consumi:
         return d
 
     def totale_token(self):
-        return sum(int(v.get('tok', 0)) for v in self.leggi()['provider'].values() if isinstance(v, dict))
+        # la chat sta nello stesso contatore ma non consuma il tetto dei lavori
+        return sum(int(v.get('tok', 0)) - int(v.get('chat', 0)) for v in self.leggi()['provider'].values() if isinstance(v, dict))
 
-    def aggiungi(self, provider, tok_in, tok_out, ok=True):
+    def aggiungi(self, provider, tok_in, tok_out, ok=True, chat=False):
         d = self.leggi()
         p = d['provider'].setdefault(provider, {'tok': 0, 'in': 0, 'out': 0, 'chiamate': 0, 'errori': 0})
         p['in'] += int(tok_in)
         p['out'] += int(tok_out)
         p['tok'] = p['in'] + p['out']
         p['chiamate'] += 1
+        if chat:
+            p['chat'] = p.get('chat', 0) + int(tok_in) + int(tok_out)
         if not ok:
             p['errori'] += 1
         self._set(KV_CONSUMI, json.dumps(d))
@@ -258,7 +263,9 @@ def costruisci_richiesta(p, sistema, prompt, max_token, in_json=False):
         hdr = {'Content-Type': 'application/json'}
         if p.get('chiave'):
             hdr['Authorization'] = 'Bearer ' + p['chiave']
-        body = {'model': p['modello'], 'temperature': 0.3, 'max_tokens': int(max_token),
+        body = {'model': p['modello'], 'temperature': 0.3,
+                # i modelli che ragionano (gpt-oss) contano anche il ragionamento nel limite
+                'max_tokens': int(max_token) + (1500 if 'gpt-oss' in str(p['modello']) else 0),
                 'messages': [{'role': 'system', 'content': sistema}, {'role': 'user', 'content': prompt}]}
         if in_json:
             body['response_format'] = {'type': 'json_object'}

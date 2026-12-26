@@ -1119,10 +1119,15 @@ class AssistentePanel extends HTMLElement {
   _apriScarti(lista, dopoCambio) {
     const carica = lista ? Promise.resolve(lista) : this.call("mail", { filtro: "scartare", limit: 100 }).then((r) => ((r && r.mail) || []).filter((x) => !x.pratica_id));
     const rinfresca = () => { if (dopoCambio) dopoCambio(); else this._go(this._tab); };
-    carica.then((el) => {
+    carica.then((tutte) => {
+      let el = tutte.slice();
       if (!el.length) { this._foglio("Mail da scartare", (cp) => { cp.appendChild(this._msg("Niente da scartare. Bene così.")); }); return; }
-      this._foglio("Mail da scartare", (cp, chiudi) => {
-        const sel = new Set(el.map((x) => x.key));
+      const sel = new Set(el.map((x) => x.key));
+      let corpoFoglio = null, scorso = 0;
+      /* Dopo ogni scelta la finestra resta aperta con le mail rimaste, nello stesso punto. */
+      const mostra = () => { this._foglio("Mail da scartare", (cp) => {
+        corpoFoglio = cp;
+        if (!el.length) { cp.appendChild(this._msg("Hai finito: non c'è altro da scartare.")); return; }
         const righe = new Map();
         cp.appendChild(h("p", { class: "sub", text: el.length + " mail tra pubblicità e notifiche automatiche. Tocca una mail per leggerla; spunta quelle su cui vuoi agire." }));
         cp.appendChild(h("button", { class: "btn plain", onclick: () => this._apriMittentiScartati(rinfresca) }, "Mittenti che non ti interessano"));
@@ -1141,14 +1146,20 @@ class AssistentePanel extends HTMLElement {
         const agisci = async (btn, keys, tipo) => {
           const mail = el.filter((x) => keys.includes(x.key));
           if (!mail.length) return;
+          scorso = (corpoFoglio && corpoFoglio.scrollTop) || 0;
+          const fatte = () => {
+            el = el.filter((x) => !keys.includes(x.key)); keys.forEach((k) => sel.delete(k));
+            rinfresca(); mostra();
+          };
           if (tipo === "cestina") {
             const si = await this._conferma({ titolo: "Cestinare " + mail.length + (mail.length === 1 ? " mail?" : " mail?"), pericolo: true, conferma: "Sposta nel cestino",
               testo: "Vanno in «Posta eliminata» di Outlook. Non vengono cancellate per sempre: le puoi recuperare da Outlook.",
               dettagli: mail.slice(0, 8).map((x) => x.titolo).concat(mail.length > 8 ? ["… e altre " + (mail.length - 8)] : []) });
+            mostra();   // la domanda di conferma aveva preso il posto della finestra
             if (!si) return;
-            this._azione(btn, () => this.call("mail_cestina", { keys, conferma: true }), "Mail nel cestino.", () => { chiudi(); rinfresca(); });
+            this._azione(btn, () => this.call("mail_cestina", { keys, conferma: true }), "Mail nel cestino.", fatte);
           } else {
-            this._azione(btn, () => this.call("mail_tieni", { keys, conferma: true }), "Tenute: non sono pubblicità.", () => { chiudi(); rinfresca(); });
+            this._azione(btn, () => this.call("mail_tieni", { keys, conferma: true }), "Tenute: non sono pubblicità.", fatte);
           }
         };
         cestina.addEventListener("click", () => agisci(cestina, Array.from(sel), "cestina"));
@@ -1157,7 +1168,7 @@ class AssistentePanel extends HTMLElement {
         cp.appendChild(barra);
         const lst = h("div", { class: "list" });
         for (const x of el) {
-          const cb = h("input", { type: "checkbox", role: "checkbox", "aria-label": "Scegli: " + x.titolo, checked: true });
+          const cb = h("input", { type: "checkbox", role: "checkbox", "aria-label": "Scegli: " + x.titolo, checked: sel.has(x.key) });
           cb.addEventListener("change", () => { if (cb.checked) sel.add(x.key); else sel.delete(x.key); aggiorna(); });
           const corpo = h("div", { class: "scarto-corpo", hidden: true });
           const testo = h("button", { class: "m", "aria-expanded": "false", style: "text-align:left;background:none;border:none;flex:1;min-width:0;padding:0" },
@@ -1184,7 +1195,9 @@ class AssistentePanel extends HTMLElement {
         }
         cp.appendChild(lst);
         aggiorna();
-      });
+        cp.scrollTop = scorso;
+      }); };
+      mostra();
     }, () => this._toast && this._toast("Non riesco a caricare le mail."));
   }
 
@@ -4470,6 +4483,7 @@ class AssistentePanel extends HTMLElement {
         const ultimo = !msgs[i + 1] || (msgs[i + 1].da === "io") !== ioMsg;
         const coda = ultimo && !(scrivendo() && !ioMsg);
         bolle.appendChild(h("div", { class: "b " + (ioMsg ? "me" : "ai") + (primo ? " first" : "") + (coda ? " last" : ""), text: m.testo, role: m.errore ? "alert" : null }));
+        if (m.proposta || m.esito || (m.perche && i === msgs.length - 1)) this._cartaMemoria(bolle, m, i === msgs.length - 1 ? manda : null);
         if (m.nota || (m.proposte && m.proposte.length)) {
           bolle.appendChild(h("div", { class: "ct-nota" }, m.nota ? h("div", { text: m.nota }) : null,
             m.proposte && m.proposte.length ? h("button", { onclick: () => { chiudi(); this._apriCentro("proposte"); } }, "Vedi proposte") : null));
@@ -4479,7 +4493,7 @@ class AssistentePanel extends HTMLElement {
       statoInvia();
       if (scelte.length && !scrivendo()) {
         bolle.appendChild(h("div", { class: "chips", style: "margin:4px 0" }, scelte.map((x) =>
-          h("button", { class: "pill", onclick: () => { scelte = []; manda(x.testo || x); } }, x.testo || String(x)))));
+          h("button", { class: "pill", onclick: () => { scelte = []; manda(x.invia || x.testo || x); } }, x.testo || String(x)))));
       }
       if (tocco && !scrivendo()) {
         bolle.appendChild(h("button", { class: "btn primary", style: "align-self:flex-start;margin:4px 0", "aria-label": "Conferma: " + tocco.etichetta,
@@ -4554,9 +4568,9 @@ class AssistentePanel extends HTMLElement {
             if (davoce) args.voce = true;
             const r = await this.call("chat", args);
             risposta = (r && r.testo) || "Non ho una risposta per questo.";
-            if (this._tid === tid) { tocco = (r && r.tocco) || null; scelte = (r && Array.isArray(r.scelte)) ? r.scelte.slice(0, 3) : []; }
-            lista.push({ da: "ai", testo: risposta });
-            vb.emit({ t: "lio", testo: risposta, tocco: (r && r.tocco) || null, scelte: (r && Array.isArray(r.scelte)) ? r.scelte.slice(0, 3) : [] });
+            if (this._tid === tid) { tocco = (r && r.tocco) || null; scelte = (r && Array.isArray(r.scelte)) ? r.scelte.slice(0, 6) : []; }
+            lista.push({ da: "ai", testo: risposta, proposta: r && r.memoria_proposta, perche: !!(r && r.perche) });   // memoria che cresce
+            vb.emit({ t: "lio", testo: risposta, tocco: (r && r.tocco) || null, scelte: (r && Array.isArray(r.scelte)) ? r.scelte.slice(0, 6) : [] });
           }
         } catch (e) {
           lista.push({ da: "ai", errore: true, testo: "Non riesco a rispondere adesso. Riprova tra un attimo." });
@@ -4819,6 +4833,7 @@ class AssistentePanel extends HTMLElement {
       this._chatExtra = C.installa(this, h, { foglio, campo, invia, mic, chiudi, apriVoce: () => this._apriVoce(mic), apriChiamata: () => this._apriChiamata(), apriAssistente: () => { chiudi(); this._apriAssistente(); } });
     }, () => {});
     this._museCarica().then((M) => { if (M && vivo && M.decoraChat) { try { M.decoraChat(this, h, { foglio, campo, invia, mic, piu, chiudi, icon }); } catch (e) { /* la chat funziona lo stesso */ } } });
+    if (!ctx) this._montaLavoriChat(h, log, () => vivo && foglio.isConnected, disegna);
     this._preparaChiamata().catch(() => {});
     if (this._voceOk === undefined) this.call("voce_stato").then((st) => { this._voceOk = !!(st && st.disponibile); }, () => { this._voceOk = false; });
     if (ascolta) {
@@ -4827,6 +4842,19 @@ class AssistentePanel extends HTMLElement {
       if (schermo && this._VOCE && this._VOCE.apri) { this._apriVoce(mic); return; }
     }
     if (ascolta) mic.click();  // dal microfono della schermata Oggi: si parte ad ascoltare subito
+  }
+
+  /* Lavori partiti dalla chat (schede da approvare, risultati): modulo a parte, con l'interruttore spento non fa niente. */
+  async _montaLavoriChat(h, log, vivo, ridisegna) {
+    try {
+      const L = await import("./lio_extra_lavori.js" + SFX);
+      const A = EXTRA && EXTRA.caricaAgente ? await EXTRA.caricaAgente() : null;
+      if (!vivo()) return;
+      if (!this._cssLavori) { this._cssLavori = true; const st = document.createElement("style"); st.textContent = L.CSS; this.shadowRoot.appendChild(st); }
+      if (A && A.CSS && !this._cssAgente) { this._cssAgente = true; const st = document.createElement("style"); st.textContent = A.CSS; this.shadowRoot.appendChild(st); }
+      L.monta(this, h, { log, vivo, ridisegna, lista: () => this._chat, tid: () => this._tid,
+        consenso: A && A.consensoCard ? (u, dopo) => A.consensoCard(this, h, u, () => dopo()) : null });
+    } catch (e) { /* la chat funziona lo stesso */ }
   }
 
   /* Schermata di conversazione vocale a tutto schermo; se il modulo manca o manca il consenso, si usa il microfono di sempre. */
@@ -4923,6 +4951,18 @@ class AssistentePanel extends HTMLElement {
       if (EXTRA.caricaAgente && !this._cssAgente) EXTRA.caricaAgente().then((M) => { if (M && M.CSS) { this._cssAgente = true; const st = document.createElement("style"); st.textContent = M.CSS; this.shadowRoot.appendChild(st); } avvia(); }, avvia);
       else avvia();
     }, () => this._toast("Le chat non sono disponibili."));
+  }
+
+  /* «Memoria che cresce»: la proposta e il «perché» sotto la risposta (lio_extra_memoria.js). */
+  _cartaMemoria(bolle, m, manda) {
+    if (!(EXTRA && EXTRA.caricaMemoria)) return;
+    const slot = h("div");
+    bolle.appendChild(slot);
+    EXTRA.caricaMemoria().then((M) => {
+      if (!M) return;
+      if (!this._cssMemoria) { this._cssMemoria = true; const st = document.createElement("style"); st.textContent = M.CSS; this.shadowRoot.appendChild(st); }
+      M.cartaRisposta(this, h, slot, m, manda);
+    });
   }
 
   /* Foglio "Aggiungi" della chat: foto di un documento, nota, promemoria. */
@@ -5733,8 +5773,10 @@ class AssistentePanel extends HTMLElement {
       }, () => {});
       this._gruppoInterruttori(b, s, [["router_intenti", "Capisci più richieste (prova)"]],
         "In prova, spento di default. Acceso, Lio capisce anche: «che tempo fa oggi?» (meteo di Home Assistant, da consentire in Impostazioni > Casa), «che ore sono», «cosa ho domani» e «cerca nella posta …». Sono solo letture.");
-      this._gruppoInterruttori(b, s, [["agente_chat", "Chat a più passi (prova)"]],
-        "In prova, spento di default. Acceso, per domande che toccano più cose Lio legge più dati prima di rispondere (decisioni, pagamenti, movimenti, obiettivi…). Sono solo letture; usa più richieste all'IA.");
+      this._gruppoInterruttori(b, s, [["agente_chat", "Chat a più passi (prova)"], ["lavori_chat", "Lavori dalla chat (prova)"]],
+        "In prova, spento di default. Acceso, per domande che toccano più cose Lio legge più dati prima di rispondere (decisioni, pagamenti, movimenti, obiettivi…). Sono solo letture; usa più richieste all'IA. «Lavori dalla chat»: «fai una ricerca su…» avvia un lavoro in sottofondo e il risultato torna nella stessa chat; ciò che scrive o invia resta da approvare.");
+      this._gruppoInterruttori(b, s, [["memoria_cresce", "Memoria che cresce (prova)"]],
+        "In prova, spento di default. Acceso, quando in chat dici una preferenza o un'abitudine Lio ti propone di ricordarla: si salva solo se tocchi Sì. Le cose salvate guidano idee e obiettivi, e puoi chiedere «perché me lo dici?».");
       this.call("giri_stato").then((d) => {
         for (const g of (d && d.giri) || []) {
           const sw = h("button", { class: "sw", role: "switch", "aria-checked": g.attivo ? "true" : "false", "aria-label": g.nome });

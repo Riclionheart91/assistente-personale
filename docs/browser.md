@@ -23,6 +23,17 @@ Lio (AppDaemon)  --token-->  worker (contenitore separato)  -->  Chromium headle
 6. Limiti: 1 sessione, 12 pagine, 240 s totali, 90 s di inattività, testo 12.000 caratteri, miniatura piccola, 12 passi per lavoro.
 7. Avvisi di truffa (http, punycode, nomi che imitano marchi, estensioni a rischio) mostrati all'utente.
 
+## Cercare nel sito e fermarsi (fase 5, spento di default)
+Lavoro «Pagina web» con un campo in piu', «Cosa cercare nel sito?». Lio apre la pagina, scrive la ricerca nel **solo** campo di ricerca, preme il solo pulsante di ricerca, legge i risultati e **si ferma**, lasciandoti l'indirizzo.
+- Servono tutti: browser acceso, «Accendi la ricerca nel sito», permesso **con conferma**, e la tua conferma a ogni lavoro (`naviga_cerca_avvia`). `naviga_avvia` ignora la ricerca.
+- Su una pagina di accesso o di pagamento (campo password o carta, indirizzo `/checkout`, `/cassa`, `/login`…) non scrive niente.
+- Non preme pulsanti che pagano, accedono, inviano, prenotano o confermano, nemmeno se sembrano «cerca».
+- Se la ricerca porta a un altro dominio, non lo legge.
+- **Scrivere in un campo di ricerca e' comunque mandare quel testo al sito**: passa dal filtro dei dati personali.
+- Non c'e' un lavoro che riempie il carrello: il worker non offre l'elenco dei pulsanti, e sui siti con accesso servirebbe la tua sessione (decisione tua, vedi `PIANO_MUSE.md` §7).
+- Limite: un sito con la finestra di accesso nascosta in ogni pagina fa fermare Lio anche dove si potrebbe cercare.
+- Corretto insieme: nell'app completa il lavoro «naviga» non riceveva mai il browser (ordine delle classi in `MailAssistant`).
+
 ## Permessi
 Connessione **Browser integrato** in Impostazioni › Permessi, predefinita **Nessuno**:
 - Nessuno = spento · Solo lettura = apre e legge · Lettura+proposta = come lettura · Con conferma = anche cerca nel sito e clic innocui (con conferma).
@@ -43,4 +54,4 @@ Non esporre la porta 5060 a Internet. Se il worker gira su una VPS, mettila diet
 
 ## Cosa non è stato provato
 - Nessuna prova con Chromium/Playwright reali, né con il Dockerfile (versione immagine `v1.48.0-jammy` da verificare), né su Raspberry.
-- Provate con un browser simulato: SSRF, reindirizzamenti, clic/campi vietati, token, limiti, profilo cancellato, anti-iniezione, giro HTTP locale, permessi, lavoro «naviga».
+- Provate con un browser simulato: ricerca con arresto, SSRF, reindirizzamenti, clic/campi vietati, token, limiti, profilo cancellato, anti-iniezione, giro HTTP locale, permessi, lavoro «naviga».

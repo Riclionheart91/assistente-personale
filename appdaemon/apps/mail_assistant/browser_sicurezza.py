@@ -197,6 +197,11 @@ _PERMESSE = re.compile(r'(aggiungi\W*(al\W*)?(carrello|lista)|add\W*to\W*(cart|b
                        r'taglia|size|colore|color|variante|quantit)', re.I)
 
 
+def etichetta_bloccata(etichetta):
+    """True se il pulsante paga, accede, invia, prenota o conferma: non si preme nemmeno per cercare."""
+    return bool(_BLOCCATE.search(str(etichetta or '')) or re.search(r'\bsend\b', str(etichetta or ''), re.I))
+
+
 def azione_ammessa(etichetta, tipo='button'):
     """True solo per azioni innocue: cookie (rifiuta), mostra altro, scelta variante, aggiungi al carrello. Il resto e' vietato."""
     e = re.sub(r'\s+', ' ', str(etichetta or '')).strip()
@@ -231,3 +236,24 @@ def campo_ricerca(nome='', tipo='text', autocomplete=''):
 def pagina_con_moduli_sensibili(campi):
     """campi: lista di dict {nome,tipo,autocomplete}. True se la pagina e' un login, un pagamento o chiede dati personali."""
     return any(campo_sensibile(c.get('nome', ''), c.get('tipo', 'text'), c.get('autocomplete', '')) for c in (campi or []))
+
+
+# ----- dove un percorso si ferma sempre: pagine di accesso o di pagamento
+_CAMPO_ACCESSO_PAGAMENTO = re.compile(r'(passw|pwd|cvv|cvc|card|carta|iban|cc-|credit|otp|2fa)', re.I)
+_PERCORSO_ACCESSO_PAGAMENTO = re.compile(r'/(checkout|cassa|pagamento|payment|pay|login|signin|sign-in|accedi|registrati|register)(?![a-z])', re.I)
+
+
+def pagina_di_accesso_o_pagamento(campi, url=''):
+    """True se la pagina chiede password o dati di pagamento, o l'indirizzo e' di cassa/accesso. Piu' stretta di
+    pagina_con_moduli_sensibili: un campo «la tua email» della newsletter non basta."""
+    for c in campi or []:
+        if str(c.get('tipo', '')).lower() == 'password':
+            return True
+        if str(c.get('autocomplete') or '').lower().startswith(('cc-', 'current-password', 'new-password', 'one-time-code')):
+            return True
+        if _CAMPO_ACCESSO_PAGAMENTO.search(str(c.get('nome') or '')):
+            return True
+    try:
+        return bool(_PERCORSO_ACCESSO_PAGAMENTO.search(urlsplit(str(url)).path))
+    except ValueError:
+        return True

@@ -98,12 +98,22 @@ export function schedaInventario(p, h, box, d, opz) {
   if (d && d.testo) radice.appendChild(h("div", { class: "sp-nota", text: d.testo }));
   const extra = h("input", { class: "ag-campo", type: "text", "aria-label": "Aggiungi altro alla spesa", placeholder: "Altro da aggiungere (separa con la virgola)", autocomplete: "off" });
   const conferma = h("button", { class: "btn primary" }, "Conferma");
+  const quante = new Map();   // id -> quantita' (1 se non tocchi - e +)
   const righe = voci.map((v) => {
     const r = h("button", { class: "ch-card", "aria-pressed": spunte.has(v.id) ? "true" : "false", "aria-label": v.nome + ", " + (v.motivo || "") },
       h("span", { class: "ck", "aria-hidden": "true", text: "✓" }),
       h("span", { class: "m" }, h("span", { class: "tt", text: v.nome }), h("span", { class: "ss", text: ETICHETTA_MOTIVO[v.motivo] || v.motivo || "" })));
     r.addEventListener("click", () => { if (spunte.has(v.id)) spunte.delete(v.id); else spunte.add(v.id); r.setAttribute("aria-pressed", spunte.has(v.id) ? "true" : "false"); });
-    radice.appendChild(r);
+    const num = h("span", { class: "n", "aria-live": "polite", text: "1" });
+    const cambia = (d) => {
+      const q = Math.min(20, Math.max(1, (quante.get(v.id) || 1) + d));
+      quante.set(v.id, q); num.textContent = String(q);
+      spunte.add(v.id); r.setAttribute("aria-pressed", "true");
+    };
+    const meno = h("button", { class: "btn plain", type: "button", "aria-label": "Uno in meno: " + v.nome, onclick: () => cambia(-1) }, "\u2212");
+    const piu = h("button", { class: "btn plain", type: "button", "aria-label": "Uno in pi\u00f9: " + v.nome, onclick: () => cambia(1) }, "+");
+    radice.appendChild(h("div", { class: "sp-qta", style: "display:flex;align-items:center;gap:8px" }, r, meno, num, piu));
+    r.style && (r.style.flex = "1");
     return r;
   });
   radice.appendChild(extra);
@@ -111,7 +121,9 @@ export function schedaInventario(p, h, box, d, opz) {
     const nomi = nomiSelezionati(voci, spunte, extra.value);
     if (!nomi.length) { dire("Spunta almeno un prodotto."); return; }
     conferma.disabled = true;
-    try { const st = await p.call("acquisti_spesa_avvia", { nomi }); if (opz && opz.dopo) opz.dopo(st); }
+    const qta = {};
+    voci.forEach((v) => { if (spunte.has(v.id) && quante.get(v.id) > 1) qta[v.nome] = quante.get(v.id); });
+    try { const st = await p.call("acquisti_spesa_avvia", Object.keys(qta).length ? { nomi, qta } : { nomi }); if (opz && opz.dopo) opz.dopo(st); }
     catch (e) { dire((e && e.message) || "Non riesco ad avviare la spesa."); }
     conferma.disabled = false;
   };

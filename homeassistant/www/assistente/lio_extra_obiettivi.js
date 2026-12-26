@@ -60,7 +60,10 @@ export async function cardOggi(p, h, box, apri) {
   if (!d) return;
   const voci = d.voci || [];
   const sec = h("section", { class: "sec", "aria-label": "Obiettivi" }, h("div", { class: "eyebrow", text: "Obiettivi" }));
-  voci.forEach((o) => sec.appendChild(riga(h, o, () => apri(o.id))));
+  voci.forEach((o) => {
+    sec.appendChild(riga(h, o, () => apri(o.id)));
+    if (o.perche) sec.appendChild(h("details", { class: "ob-perche" }, h("summary", { text: "Perché me lo dici?" }), o.perche.map((t) => h("div", { text: t }))));
+  });
   const tutti = h("button", { class: "btn plain", style: "min-height:44px" }, voci.length ? "Tutti gli obiettivi" : "Segui un obiettivo (casa, bollette, viaggio…)");
   tutti.addEventListener("click", () => apri(null));
   sec.appendChild(tutti);

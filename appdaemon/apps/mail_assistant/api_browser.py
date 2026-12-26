@@ -1,6 +1,7 @@
 """Comandi del browser integrato. Il browser vero vive in un worker separato (browser_worker.py): qui c'e' solo il client.
 Permessi: connessione «browser»: spento = niente, «solo lettura» = apre e legge, «con conferma» = anche compilare/cliccare azioni innocue.
-Non esiste nessun comando che paga, accede, invia o accetta condizioni."""
+Non esiste nessun comando che paga, accede, invia o accetta condizioni.
+«percorsi» (spento): un lavoro puo' anche cercare dentro il sito aperto, con conferma, e poi si ferma."""
 import json
 import threading
 
@@ -44,26 +45,45 @@ class BrowserMixin:
         except (ValueError, TypeError):
             d = {}
         d = d if isinstance(d, dict) else {}
-        return {'attivo': d.get('attivo') is True}
+        return {'attivo': d.get('attivo') is True, 'percorsi': d.get('percorsi') is True}
 
     def _br_args(self):
         a = getattr(self, 'args', None) or {}
         return str(a.get('browser_url') or ''), str(a.get('browser_token') or '')
 
     def _br(self):
+        url, tok = self._br_args()
+        if not url or not tok:
+            raise BR.ErroreBrowserLio('Il browser non e\' collegato: manca il worker (vedi docs/browser.md).')
+        if not self._perm().consenti('browser', 'lettura', 'lio'):
+            raise BR.ErroreBrowserLio('Il browser e\' a «nessuno» nei permessi: cambialo in Impostazioni › Permessi.')
+        if not self._br_cfg()['attivo']:
+            raise BR.ErroreBrowserLio('Il browser e\' spento: accendilo in Impostazioni › Permessi.')
         b = self.__dict__.get('_br_core')
         if b is None:
-            url, tok = self._br_args()
-            if not url or not tok:
-                raise BR.ErroreBrowserLio('Il browser non e\' collegato: manca il worker (vedi docs/browser.md).')
-            if not self._perm().consenti('browser', 'lettura', 'lio'):
-                raise BR.ErroreBrowserLio('Il browser e\' a «nessuno» nei permessi: cambialo in Impostazioni › Permessi.')
-            if not self._br_cfg()['attivo']:
-                raise BR.ErroreBrowserLio('Il browser e\' spento: accendilo in Impostazioni › Permessi.')
             b = BR.Browser(BR.Trasporto(url, tok), self._ag_gate, noti=self._ag_noti(), risolvi=BS.risolvi_dns,
                            registra=self._ag_reg)
             self.__dict__['_br_core'] = b
         return b
+
+    def _br_percorsi_ok(self):
+        c = self._br_cfg()
+        return bool(c['attivo'] and c['percorsi'] and self._perm().consenti('browser', 'scrittura', 'lio'))
+
+    def naviga_avvia(self, args):
+        """Legge e basta: un'eventuale «cerca» passa solo dal comando con conferma."""
+        a = args if isinstance(args, dict) else {}
+        return self._ag_avvia('naviga', {k: v for k, v in a.items() if k not in ('cerca', 'conferma')})
+
+    def naviga_cerca_avvia(self, args):
+        a = args if isinstance(args, dict) else {}
+        if a.get('conferma') is not True:
+            return _err('Serve la tua conferma.')
+        if not str(a.get('cerca') or '').strip():
+            return _err('Scrivi cosa cercare nel sito.')
+        if not self._br_percorsi_ok():
+            return _err('La ricerca dentro i siti e\' spenta, o il permesso del browser non e\' «con conferma».')
+        return self._ag_avvia('naviga', a)
 
     def _ag_ctx(self, jid, tipo):      # estende il contesto dei lavori con il browser, solo per «naviga»
         ctx = super()._ag_ctx(jid, tipo)
@@ -72,13 +92,14 @@ class BrowserMixin:
                 ctx.browser = self._br()
             except BR.ErroreBrowserLio:
                 ctx.browser = None
+            ctx.percorsi = self._br_percorsi_ok
         return ctx
 
     @_sicuro
     def browser_stato(self, a):
         """Stato del browser: acceso, raggiungibile, pagina aperta."""
         url, tok = self._br_args()
-        base = {'configurato': bool(url and tok), 'acceso': self._br_cfg()['attivo']}
+        base = {'configurato': bool(url and tok), 'acceso': self._br_cfg()['attivo'], 'percorsi': self._br_cfg()['percorsi']}
         if not base['configurato'] or not base['acceso']:
             return dict(base, attivo=False)
         return dict(base, **self._br().stato())
@@ -155,6 +176,8 @@ class BrowserMixin:
                         b.chiudi()
                     except BR.ErroreBrowserLio:
                         pass
+        if 'percorsi' in a:
+            c['percorsi'] = a['percorsi'] is True
         with _LOCK:
             self.db.kv_set(KV_CONFIG, json.dumps(c))
         return c
@@ -175,5 +198,7 @@ def modulo_browser(app):
         c('browser_chiudi', app.browser_chiudi, LETTURA, descrizione='Chiude la pagina e cancella tutto'),
         c('browser_riprendi_tu', app.browser_riprendi_tu, LETTURA, descrizione='Chiude la sessione e ti da\' l\'indirizzo da aprire tu'),
         c('browser_config', app.browser_config, SCRITTURA, conferma=True, descrizione='Accende o spegne il browser integrato'),
-        c('naviga_avvia', lambda a: app._ag_avvia('naviga', a), LETTURA, descrizione='Avvia un lavoro: apre una pagina, la legge e la riassume'),
+        c('naviga_avvia', app.naviga_avvia, LETTURA, descrizione='Avvia un lavoro: apre una pagina, la legge e la riassume'),
+        c('naviga_cerca_avvia', app.naviga_cerca_avvia, SCRITTURA, conferma=True,
+          descrizione='Avvia un lavoro: apre un sito, cerca e si ferma prima di accesso, pagamento o invio'),
     ], 'Browser integrato: apre, legge e cerca nelle pagine in un worker isolato (mai login, pagamenti o invii)')

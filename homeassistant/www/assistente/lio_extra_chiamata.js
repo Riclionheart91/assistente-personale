@@ -1,6 +1,7 @@
 /* "Chiamata" a Lio: voce continua a turni (ascolto -> penso -> parlo). Schermata in stile Muse sopra la chat.
    Il riconoscimento e' quello del browser (webkitSpeechRecognition); a Lio arriva solo il testo. La logica e' in lio_extra_voce_core.js. */
 import * as C from "./lio_extra_voce_core.js";
+import { creaFlusso } from "./lio_extra_flusso.js";
 
 export const CSS = `
 .cm{position:absolute;inset:0;z-index:14;display:flex;flex-direction:column;align-items:center;background:var(--bg);color:var(--text);padding:calc(env(safe-area-inset-top,0px) + 14px) 18px calc(env(safe-area-inset-bottom,0px) + 18px)}
@@ -110,6 +111,24 @@ export function costruisciImpostazioni(h, contenitore, W) {
 export function montaImpostazioni(p, h, box) {
   box.appendChild(h("div", { class: "eyebrow", text: "Chiamata a voce continua" }));
   costruisciImpostazioni(h, box);
+  montaFlusso(p, h, box);
+}
+
+/* interruttore «dico cosa sto facendo»: compare solo se il server lo conosce; spento di default */
+function montaFlusso(p, h, box) {
+  if (!p || !p.call) return;
+  const slot = h("div", {});
+  box.appendChild(slot);
+  Promise.resolve(p.call("flusso_stato", {})).then((d) => {
+    if (!d || typeof d.attivo !== "boolean") return;
+    const sw = h("button", { class: "sw", type: "button", role: "switch", "aria-checked": d.attivo ? "true" : "false", "aria-label": "Lio dice cosa sta facendo" });
+    sw.addEventListener("click", () => {
+      const nuovo = sw.getAttribute("aria-checked") !== "true";
+      sw.setAttribute("aria-checked", nuovo ? "true" : "false");
+      Promise.resolve(p.call("flusso_imposta", { attivo: nuovo })).catch(() => { sw.setAttribute("aria-checked", nuovo ? "false" : "true"); if (p._toast) p._toast("Non sono riuscito a cambiarlo."); });
+    });
+    slot.appendChild(h("div", { class: "sw-row" }, h("div", { class: "m" }, h("div", { class: "tt", text: "Dice cosa sta facendo" }), h("div", { class: "ss", text: "In chiamata, mentre cerca: frasi brevi e fisse" })), sw));
+  }, () => {});
 }
 
 /* Apre la chiamata. p = pannello, h = costruttore DOM, o = { bus, call, toast, W }. Ritorna { chiudi, mostra, riduci } o null. */
@@ -178,8 +197,10 @@ export function apri(p, h, o) {
     onCambio: (s) => disegna(s),
   });
 
+  let flusso = null;
   function disegna(s) {
     if (!vivo) return;
+    if (flusso) flusso.stato(s);
     root.setAttribute("data-s", s.stato);
     const etichetta = C.testoStato(s.stato, { muto: s.muto || (s.stato === "ascolto" && !s.micAcceso), fase: s.stato === "ascolto" && s.micAcceso ? s.fase : "" });
     stato.textContent = etichetta;
@@ -233,6 +254,7 @@ export function apri(p, h, o) {
   function chiudi() {
     if (!vivo) return;
     vivo = false; clearTimeout(tm);
+    if (flusso) flusso.ferma();
     sess.termina();
     if (bus.fn) bus.fn = vecchio || null;
     if (doc.removeEventListener) doc.removeEventListener("visibilitychange", vis);
@@ -275,5 +297,8 @@ export function apri(p, h, o) {
   disegna(sess.stato());
   tieniAcceso();
   tm = setTimeout(sonda, 400);
+  prova(() => Promise.resolve(o.call("flusso_stato", {})).then((d) => {
+    if (vivo && d && d.attivo === true && typeof sess.avanzamento === "function") { flusso = creaFlusso({ call: o.call, sess }); flusso.stato(sess.stato()); }
+  }, () => {}));
   return p._chiamata;
 }

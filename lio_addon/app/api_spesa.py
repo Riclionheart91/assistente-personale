@@ -117,8 +117,10 @@ class SpesaMixin:
                 if m:
                     s.d['criterio'] = MS.aggiorna_criterio_da(s.d['criterio'], m)
             s.imposta_fase('inventario')
+            quante = a.get('qta') if isinstance(a.get('qta'), dict) else {}
             for n in nomi[:MS.MAX_VOCI]:
-                s.aggiungi_voce(n)
+                q = quante.get(n)
+                s.aggiungi_voce(n, min(max(q, 1), 20) if type(q) is int else 1)
             self._sp_salva(s)
         try:
             for v in list(s.attive()):

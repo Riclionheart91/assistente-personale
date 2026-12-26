@@ -161,7 +161,7 @@ export function apri(p, h, o) {
       const r = h("div", { class: "conf" }, h("div", { class: "r" }));
       const riga = r.firstChild;
       if (st.siNo) { riga.appendChild(h("button", { class: "btn", onclick: () => { st.siNo = false; api.manda("s\u00EC"); } }, "S\u00EC")); riga.appendChild(h("button", { class: "btn", onclick: () => { st.siNo = false; api.manda("no"); } }, "No")); }
-      st.scelte.forEach((x) => riga.appendChild(h("button", { class: "btn", onclick: () => { st.scelte = []; api.manda(x.testo || String(x)); } }, x.testo || String(x))));
+      st.scelte.forEach((x) => riga.appendChild(h("button", { class: "btn", onclick: () => { st.scelte = []; api.manda(x.invia || x.testo || String(x)); } }, x.testo || String(x))));
       zonaConf.appendChild(r);
     }
   };

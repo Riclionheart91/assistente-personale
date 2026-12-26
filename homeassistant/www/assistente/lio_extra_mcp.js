@@ -50,6 +50,21 @@ export function montaMcp(p, h, box) {
   const corpo = h("div", { class: "mc-lista" });
   radice.appendChild(h("div", { class: "eyebrow", text: "Strumenti esterni (MCP)" }));
   radice.appendChild(corpo);
+  const proposte = h("div", {});
+  radice.appendChild(proposte);
+  /* la chat puo' proporre di collegare un server quando nomini un servizio: spento di default, e non collega mai nulla */
+  const disegnaProposte = async () => {
+    let d = null;
+    try { d = await p.call("mcp_proposte_stato"); } catch (e) { d = null; }
+    vuota(proposte);
+    if (!d || typeof d.attivo !== "boolean") return;
+    const sw = h("button", { class: "sw mc-sw", type: "button", role: "switch", "aria-label": "La chat propone connettori", "aria-checked": d.attivo ? "true" : "false" });
+    sw.addEventListener("click", async () => {
+      try { await p.call("mcp_proposte_imposta", { attivo: !d.attivo }); } catch (e) { dire(e.message); }
+      await disegnaProposte();
+    });
+    proposte.appendChild(h("div", { class: "mc-card" }, h("div", { class: "mc-riga" }, h("div", { class: "m" }, h("div", { class: "mc-t", text: "La chat propone connettori" }), h("div", { class: "mc-s", text: "Quando nomini un servizio. Collegare e accendere resta a te." })), sw)));
+  };
   radice.appendChild(h("div", { class: "mc-s", text: NOTA }));
   box.appendChild(radice);
   let st = null, aperto = null, mostraForm = false, registro = null;
@@ -150,5 +165,6 @@ export function montaMcp(p, h, box) {
     }
   }
   carica();
+  disegnaProposte();
   return { ricarica: carica };
 }
