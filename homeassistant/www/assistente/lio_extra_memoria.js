@@ -53,6 +53,24 @@ export function scaricaMarkdown(doc, nome, testo) {
   setTimeout(() => URL.revokeObjectURL(url), 2000);
 }
 
+/* «Memoria che cresce»: sotto una risposta, la proposta da salvare con un tocco e «Perché me lo dici?».
+   m = messaggio della chat {proposta: {id, testo}, perche: true};
+   chiedi(testo) c'e' solo per l'ultima risposta. Niente si salva senza il tocco. */
+export function cartaRisposta(p, h, box, m, chiedi) {
+  if (m.proposta) {
+    const pr = m.proposta, stato = h("div", { class: "mm-intro", role: "status" }), az = h("div", { class: "mm-az" });
+    const carta = h("div", { class: "mm-box" }, h("div", { text: "Posso ricordare: «" + pr.testo + "»" }), stato, az);
+    const chiudi = (testo) => { m.proposta = null; m.esito = testo; while (carta.firstChild) carta.removeChild(carta.firstChild); carta.appendChild(h("div", { class: "mm-intro", text: testo })); };
+    const scegli = async (cmd, args, ok) => {
+      try { await p.call(cmd, args); chiudi(ok); } catch (e) { stato.textContent = (e && e.message) || "Non è andata."; }
+    };
+    az.appendChild(h("button", { class: "btn primary", onclick: () => scegli("memoria_proposta_accetta", { id: pr.id, conferma: true }, "Me lo ricordo. Lo trovi in Impostazioni › Cosa so di te.") }, "Sì, ricordalo"));
+    az.appendChild(h("button", { class: "btn", onclick: () => scegli("memoria_proposta_ignora", { id: pr.id }, "Va bene, non lo ricordo.") }, "No"));
+    box.appendChild(carta);
+  } else if (m.esito) box.appendChild(h("div", { class: "mm-intro", text: m.esito }));
+  if (m.perche && chiedi) box.appendChild(h("div", { class: "mm-az" }, h("button", { class: "btn plain", style: "min-height:44px", onclick: () => chiedi("Perché me lo dici?") }, "Perché me lo dici?")));
+}
+
 /* ---------- vista ---------- */
 export function monta(p, h, box, opz) {
   const o = opz || {};

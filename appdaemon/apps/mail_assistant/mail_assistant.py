@@ -28,6 +28,7 @@ from permessi import NonPermesso as PermNon  # noqa: E402
 from api_permessi import PermessiMixin, modulo_permessi  # noqa: E402
 from api_controllore import ControlloreMixin, modulo_controllore  # noqa: E402
 from api_memoria import MemoriaMixin, modulo_memoria  # noqa: E402
+from api_memoria_cresce import MemoriaCresceMixin  # noqa: E402
 from api_agente import AgenteMixin, modulo_agente, modulo_uscita, modulo_libreria  # noqa: E402
 from api_pagine import PagineMixin, modulo_pagine  # noqa: E402
 from api_acquisti import AcquistiMixin, modulo_acquisti  # noqa: E402
@@ -103,7 +104,7 @@ COMANDI_LENTI = frozenset({"contratto_analizza", "agente_provider_prova", "agent
                            # foto di documenti: scrivono file, leggono il testo (se c'e' un lettore) e parlano con MEGA
                            "documento_foto", "documento_proponi", "documento_crea", "documento_carica_mega"})
 
-class MailAssistant(RoutineMixin, ChiamataMixin, GiriMixin, CasaMixin, ControlliMixin, OrchestratoreMixin, AgenteMixin, AcquistiMixin, ConnettoriMixin, SpesaMixin, SaluteMixin, ContrattiMixin, ObiettiviMixin, BrowserMixin, PagineMixin, EsportaMixin, IdeeMixin, PersonalitaMixin, OsservatoriMixin, RichiamiMixin, OutlookLoginMixin, MemoriaMixin, McpMixin, PermessiMixin, ControlloreMixin, AnagraficaMixin, CloudCollegaMixin, ChatMixin, hass.Hass):
+class MailAssistant(MemoriaCresceMixin, RoutineMixin, ChiamataMixin, GiriMixin, CasaMixin, ControlliMixin, OrchestratoreMixin, AgenteMixin, AcquistiMixin, ConnettoriMixin, SpesaMixin, SaluteMixin, ContrattiMixin, ObiettiviMixin, BrowserMixin, PagineMixin, EsportaMixin, IdeeMixin, PersonalitaMixin, OsservatoriMixin, RichiamiMixin, OutlookLoginMixin, MemoriaMixin, McpMixin, PermessiMixin, ControlloreMixin, AnagraficaMixin, CloudCollegaMixin, ChatMixin, hass.Hass):
     todo_attivo = True  # initialize() lo mette a False se apps.yaml non dice altrimenti
     metriche = None     # initialize() crea metriche.Metriche(); nei test resta None
     SUGG_FRESCO = 30.0     # secondi: una copia dei suggerimenti cosi' giovane si da' senza fare altro
