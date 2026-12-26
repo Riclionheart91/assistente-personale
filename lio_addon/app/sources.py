@@ -1421,6 +1421,7 @@ class LLMRouter:
         # Interruttore per provider (solo in memoria: dopo un riavvio si riprova). Nessuna chiamata mentre e' acceso.
         self.chiave_app = None  # facoltativa: funzione(nome) -> chiave incollata dall'app; se c'e' vale al posto di quella dei file
         self._ultima_chiave = {}
+        self.conta = None      # facoltativa: funzione(nome, token_in, token_out, ok): contatore unico dei consumi (provider_ai)
         self.misura = None     # facoltativa: funzione(voce, ms, ok) che registra i tempi di ogni chiamata (metriche.py)
         self._pausa = {}       # nome -> istante (clock) fino al quale non lo chiamo
         self._esaurito = {}    # nome -> giorno (isoformat) in cui ha risposto 429: fino a mezzanotte
@@ -1466,6 +1467,17 @@ class LLMRouter:
         except Exception:
             pass
 
+    def _segna_consumo(self, nome, entrata, uscita, r, ok):
+        if self.conta is None:
+            return
+        try:
+            u = (r or {}).get("usageMetadata") or (r or {}).get("usage") or {}
+            ti = u.get("promptTokenCount") or u.get("prompt_tokens") or int(len(entrata) / 3.5)
+            to = u.get("candidatesTokenCount") or u.get("completion_tokens") or int(len(uscita) / 3.5)
+            self.conta(nome, int(ti), int(to), ok)
+        except Exception as e:      # un contatore non deve mai fermare la risposta
+            self._log(f"[llm] {nome}: consumo non registrato ({type(e).__name__})")
+
     def _scarta_conteggio(self, giorno, nome):
         """Una risposta bloccata o vuota non e' lavoro consumato: se il database sa farlo, restituisco la richiesta."""
         dec = getattr(self.db, "llm_dec", None)
@@ -1484,6 +1496,8 @@ class LLMRouter:
         for p in self.providers:
             p = self._con_chiave_app(p)
             nome = p["name"]
+            if not p.get("api_key"):
+                continue        # configurato ma senza chiave (ne' nei file ne' dall'app)
             consentite = int(p.get("daily_limit", 0) * frazione)
             if self.db.llm_count(giorno, nome) >= consentite:
                 continue
@@ -1509,6 +1523,8 @@ class LLMRouter:
                 continue
             self._segna_tempo(nome, t_post, stato == 200)
             if stato != 200:
+                self._segna_consumo(nome, system + prompt, "", None, False)
+            if stato != 200:
                 attesa = r.get("_retry_after") if isinstance(r, dict) else None
                 attesa = attesa if isinstance(attesa, (int, float)) and attesa > 0 else None
                 if stato == 429 and (attesa is None or attesa > _RETRY_AFTER_BREVE):
@@ -1527,6 +1543,7 @@ class LLMRouter:
                 self._scarta_conteggio(giorno, nome)
                 continue
             testo = _togli_fence(testo or "")
+            self._segna_consumo(nome, system + prompt, testo, r, bool(testo))
             if not testo:
                 self._scarta_conteggio(giorno, nome)
                 continue

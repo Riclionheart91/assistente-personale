@@ -94,7 +94,7 @@ class AgenteMixin:
         for p in (a.get('providers') or []):
             if not isinstance(p, dict) or not p.get('api_key'):
                 continue
-            nome = 'gemini' if p.get('kind') == 'gemini' else ('mistral' if 'mistral' in str(p.get('base_url', '')) else None)
+            nome = 'gemini' if p.get('kind') == 'gemini' else ('mistral' if 'mistral' in str(p.get('base_url', '')) else 'groq' if 'api.groq.com' in str(p.get('base_url', '')) else None)
             if nome and not any(e.get('name') == nome for e in extra):
                 extra.append({'name': nome, 'api_key': p['api_key'], 'model': p.get('model'), 'base_url': p.get('base_url')})
         return extra
@@ -407,6 +407,12 @@ class AgenteMixin:
                 AG.esegui_lavoro(lav, j['id'], self._ag_ctx, self._ag_alla_fine)
 
     def _ag_alla_fine(self, j):
+        consegna = getattr(self, '_lav_consegna', None)      # lavoro partito dalla chat: il risultato torna li'
+        if consegna:
+            try:
+                consegna(j)
+            except Exception as e:      # noqa: BLE001  la notifica deve partire comunque
+                self.log('assistente: risultato non consegnato in chat (%s)' % type(e).__name__)
         if j.get('notificato'):
             return
         self._ag_lavori().aggiorna(j['id'], notificato=True)

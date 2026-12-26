@@ -112,6 +112,7 @@ class Browser:
             out['testo'] = BS.avvolgi_dati(r.get('testo', ''))
             out['istruzioni_sospette'] = BS.sospetta_iniezione(r.get('testo', ''))
             out['moduli_sensibili'] = bool(r.get('moduli_sensibili'))
+            out['accesso_o_pagamento'] = bool(r.get('accesso_o_pagamento'))
             if out['moduli_sensibili']:
                 out['avvisi'] = out['avvisi'] + ['La pagina chiede dati personali o di pagamento: li inserisci tu, Lio non lo fa.']
             return out

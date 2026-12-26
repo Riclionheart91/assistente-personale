@@ -1119,10 +1119,15 @@ class AssistentePanel extends HTMLElement {
   _apriScarti(lista, dopoCambio) {
     const carica = lista ? Promise.resolve(lista) : this.call("mail", { filtro: "scartare", limit: 100 }).then((r) => ((r && r.mail) || []).filter((x) => !x.pratica_id));
     const rinfresca = () => { if (dopoCambio) dopoCambio(); else this._go(this._tab); };
-    carica.then((el) => {
+    carica.then((tutte) => {
+      let el = tutte.slice();
       if (!el.length) { this._foglio("Mail da scartare", (cp) => { cp.appendChild(this._msg("Niente da scartare. Bene così.")); }); return; }
-      this._foglio("Mail da scartare", (cp, chiudi) => {
-        const sel = new Set(el.map((x) => x.key));
+      const sel = new Set(el.map((x) => x.key));
+      let corpoFoglio = null, scorso = 0;
+      /* Dopo ogni scelta la finestra resta aperta con le mail rimaste, nello stesso punto. */
+      const mostra = () => { this._foglio("Mail da scartare", (cp) => {
+        corpoFoglio = cp;
+        if (!el.length) { cp.appendChild(this._msg("Hai finito: non c'è altro da scartare.")); return; }
         const righe = new Map();
         cp.appendChild(h("p", { class: "sub", text: el.length + " mail tra pubblicità e notifiche automatiche. Tocca una mail per leggerla; spunta quelle su cui vuoi agire." }));
         cp.appendChild(h("button", { class: "btn plain", onclick: () => this._apriMittentiScartati(rinfresca) }, "Mittenti che non ti interessano"));
@@ -1141,14 +1146,20 @@ class AssistentePanel extends HTMLElement {
         const agisci = async (btn, keys, tipo) => {
           const mail = el.filter((x) => keys.includes(x.key));
           if (!mail.length) return;
+          scorso = (corpoFoglio && corpoFoglio.scrollTop) || 0;
+          const fatte = () => {
+            el = el.filter((x) => !keys.includes(x.key)); keys.forEach((k) => sel.delete(k));
+            rinfresca(); mostra();
+          };
           if (tipo === "cestina") {
             const si = await this._conferma({ titolo: "Cestinare " + mail.length + (mail.length === 1 ? " mail?" : " mail?"), pericolo: true, conferma: "Sposta nel cestino",
               testo: "Vanno in «Posta eliminata» di Outlook. Non vengono cancellate per sempre: le puoi recuperare da Outlook.",
               dettagli: mail.slice(0, 8).map((x) => x.titolo).concat(mail.length > 8 ? ["… e altre " + (mail.length - 8)] : []) });
+            mostra();   // la domanda di conferma aveva preso il posto della finestra
             if (!si) return;
-            this._azione(btn, () => this.call("mail_cestina", { keys, conferma: true }), "Mail nel cestino.", () => { chiudi(); rinfresca(); });
+            this._azione(btn, () => this.call("mail_cestina", { keys, conferma: true }), "Mail nel cestino.", fatte);
           } else {
-            this._azione(btn, () => this.call("mail_tieni", { keys, conferma: true }), "Tenute: non sono pubblicità.", () => { chiudi(); rinfresca(); });
+            this._azione(btn, () => this.call("mail_tieni", { keys, conferma: true }), "Tenute: non sono pubblicità.", fatte);
           }
         };
         cestina.addEventListener("click", () => agisci(cestina, Array.from(sel), "cestina"));
@@ -1157,7 +1168,7 @@ class AssistentePanel extends HTMLElement {
         cp.appendChild(barra);
         const lst = h("div", { class: "list" });
         for (const x of el) {
-          const cb = h("input", { type: "checkbox", role: "checkbox", "aria-label": "Scegli: " + x.titolo, checked: true });
+          const cb = h("input", { type: "checkbox", role: "checkbox", "aria-label": "Scegli: " + x.titolo, checked: sel.has(x.key) });
           cb.addEventListener("change", () => { if (cb.checked) sel.add(x.key); else sel.delete(x.key); aggiorna(); });
           const corpo = h("div", { class: "scarto-corpo", hidden: true });
           const testo = h("button", { class: "m", "aria-expanded": "false", style: "text-align:left;background:none;border:none;flex:1;min-width:0;padding:0" },
@@ -1184,7 +1195,9 @@ class AssistentePanel extends HTMLElement {
         }
         cp.appendChild(lst);
         aggiorna();
-      });
+        cp.scrollTop = scorso;
+      }); };
+      mostra();
     }, () => this._toast && this._toast("Non riesco a caricare le mail."));
   }
 

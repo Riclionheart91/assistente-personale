@@ -294,7 +294,8 @@ class Worker:
     def _leggi(self, s, a):
         t = re.sub(r'\s+', ' ', str(s['b'].testo() or '')).strip()[:MAX_TESTO]
         campi = s['b'].campi()
-        return dict(self._stato_corto(), testo=t, moduli_sensibili=BS.pagina_con_moduli_sensibili(campi), troncato=len(t) >= MAX_TESTO)
+        return dict(self._stato_corto(), testo=t, moduli_sensibili=BS.pagina_con_moduli_sensibili(campi), troncato=len(t) >= MAX_TESTO,
+                    accesso_o_pagamento=BS.pagina_di_accesso_o_pagamento(campi, s['b'].stato()['url']))
 
     def _link(self, s, a):
         out = []
@@ -322,12 +323,15 @@ class Worker:
         if len(q) < 2:
             raise ErroreWorker('Scrivi cosa cercare.')
         campi = s['b'].campi()
+        if BS.pagina_di_accesso_o_pagamento(campi, s['b'].stato()['url']):
+            raise ErroreWorker('Questa e\' una pagina di accesso o di pagamento: qui continui tu.', 403)
         cand = [c for c in campi if BS.campo_ricerca(c.get('nome', ''), c.get('tipo', ''), c.get('autocomplete', ''))]
         if len(cand) != 1:
             raise ErroreWorker('Non trovo un campo di ricerca chiaro in questa pagina.', 422)
         s['b'].compila(cand[0]['indice'], q)
         pul = [p for p in s['b'].pulsanti() if re.search(r'(cerca|search|vai|go|trova|find)', p.get('etichetta', ''), re.I) and BS.azione_ammessa('mostra altro ' + p.get('etichetta', ''), 'button')
-               and not re.search(r'(accedi|login|paga|pay|ordina)', p.get('etichetta', ''), re.I)]
+               and not re.search(r'(accedi|login|paga|pay|ordina)', p.get('etichetta', ''), re.I)
+               and not BS.etichetta_bloccata(p.get('etichetta', ''))]      # «Prenota e vai», «Go to send»: mai
         if len(pul) != 1:
             raise ErroreWorker('Non trovo il pulsante di ricerca.', 422)
         s['b'].clicca(pul[0]['indice'], self._controllo)

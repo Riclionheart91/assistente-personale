@@ -1,5 +1,11 @@
 # Cambiamenti
 
+## 1.6.0
+- In chat: pulsanti Sì/No per le conferme e per chiudere le pratiche; quantità nella lista della spesa.
+- Mail da scartare: la finestra resta aperta dopo ogni scelta.
+- Chiavi e consumi unici per chat e lavori; la chiave Groq si può inserire dall'app.
+- Novità in prova, spente finché non le accendi: lavori avviati dalla chat, routine e notifiche, memoria che cresce, frasi in chiamata, browser nei lavori, connettori proposti.
+
 ## 1.5.15
 - Chiamata: il microfono parte al tocco della cornetta; gli avvisi restano in chat; se la voce di casa non risponde parla il telefono.
 
