@@ -1544,7 +1544,9 @@ class LLMRouter:
                     self._metti_in_pausa(nome, attesa or _PAUSA_PROVIDER)
                     self._log(f"[llm] {nome}: http {stato}, in pausa")
                 else:
-                    self._log(f"[llm] {nome}: http {stato}")
+                    err = r.get("error") if isinstance(r, dict) else None      # solo il codice: il testo puo' citare la richiesta
+                    codice = (err.get("code") or err.get("type") or err.get("status")) if isinstance(err, dict) else None
+                    self._log(f"[llm] {nome}: http {stato}" + (f" ({str(codice)[:40]})" if codice else ""))
                 continue
             try:
                 testo = self._estrai_chiamata(p, r) if strumenti else self._estrai(p, r)

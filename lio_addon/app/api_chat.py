@@ -311,6 +311,7 @@ class ChatMixin(LavoriChatMixin):
         self._chat_mail = self._contesto_mail(str(args.get("mail_key") or ""))
         self._chat_thread = str(args.get("thread") or TH.PRINCIPALE)
         originale = text
+        self._chat_frase = text.lower()
         corr = self._chat_correzione_rileva(text)
         self._chat_correzione = corr
         try:
@@ -344,9 +345,12 @@ class ChatMixin(LavoriChatMixin):
             gate = self._conferma_a_tocco(it) if args.get("voce") is True else None
             if gate:
                 self._chat_via = "tocco"
-            due = None if (gate or bottone or corr or self._capo_attivo()) else self._due_richieste(text)   # il capo le legge intere
+            scheda = re.fullmatch(r"dimmi della pratica #(\d{1,9})", text.lower())
+            due = None if (gate or bottone or scheda or corr or self._capo_attivo()) else self._due_richieste(text)   # il capo le legge intere
             if due:
                 out = self._chat_due(due, now)
+            elif scheda and not gate:
+                out = self._chat_scheda_id(scheda.group(1))
             else:
                 out = gate["testo"] if gate else (self._chat_chiudi_id(bottone.group(1)) if bottone else self._chat_esegui(it, text, now))
             if corr and corr["solo_sfogo"] and self._chat_via != "ia":
@@ -1528,13 +1532,26 @@ class ChatMixin(LavoriChatMixin):
         for c in lista:
             scad = (" entro %s" % c["scadenza"]) if c.get("scadenza") else ""
             righe.append("%s%s" % (c["titolo"], scad))
-        self._chat_scelte_pratiche(lista)
+        self._chat_scelte_pratiche(lista, "chiede" in getattr(self, "_chat_frase", "") or "chiedi" in getattr(self, "_chat_frase", ""))
         return "Hai %d pratiche aperte:\n%s" % (len(lista), "\n".join(righe))
 
-    def _chat_scelte_pratiche(self, lista):
+    def _chat_scheda_id(self, pid):
+        r = self.assistant.api("pratiche", {"filtro": "aperte", "limit": 200})
+        c = next((x for x in ((r.get("data") or []) if r.get("ok") else []) if str(x.get("id")) == pid), None)
+        if not c:
+            return "Quella pratica non è più aperta."
+        righe = [str(c["titolo"])]
+        for nome, chiave in (("Da fare", "azione"), ("Scadenza", "scadenza"), ("Importo", "importo")):
+            if c.get(chiave):
+                righe.append("%s: %s" % (nome, c[chiave]))
+        self._chat_scelte = [{"testo": "Chiudi questa", "invia": "chiudi la pratica #%d" % int(pid)}]
+        return "\n".join(righe)
+
+    def _chat_scelte_pratiche(self, lista, per_chiedere=False):
         """Un pulsante per chiudere ciascuna pratica. Il messaggio inviato porta solo il numero: un titolo (preso da una
         mail) non diventa mai una tua frase. La chiusura chiede comunque conferma."""
-        bottoni = [{"testo": "Chiudi: %s" % str(c["titolo"])[:40], "invia": "chiudi la pratica #%d" % int(c["id"])}
+        verbo, frase = ("Chiedi", "dimmi della pratica #%d") if per_chiedere else ("Chiudi", "chiudi la pratica #%d")
+        bottoni = [{"testo": "%s: %s" % (verbo, str(c["titolo"])[:40]), "invia": frase % int(c["id"])}
                    for c in lista[:6] if str(c.get("id") or "").isdigit()]
         if bottoni:
             self._chat_scelte = bottoni

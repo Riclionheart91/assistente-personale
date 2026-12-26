@@ -4558,14 +4558,15 @@ class AssistentePanel extends HTMLElement {
           } else {
             const args = ctx ? { text: t, mail_key: ctx.key } : { text: t, thread: tid };
             if (davoce) args.voce = true;
-            const r = await this.call("chat", args);
+            const r = await this.call("chat", args, 90000);   // piu' modelli in fila possono superare i 25 secondi
             risposta = (r && r.testo) || "Non ho una risposta per questo.";
             if (this._tid === tid) { tocco = (r && r.tocco) || null; scelte = (r && Array.isArray(r.scelte)) ? r.scelte.slice(0, 6) : []; }
             lista.push({ da: "ai", testo: risposta, proposta: r && r.memoria_proposta, perche: !!(r && r.perche) });   // memoria che cresce
             vb.emit({ t: "lio", testo: risposta, tocco: (r && r.tocco) || null, scelte: (r && Array.isArray(r.scelte)) ? r.scelte.slice(0, 6) : [] });
           }
         } catch (e) {
-          lista.push({ da: "ai", errore: true, testo: "Non riesco a rispondere adesso. Riprova tra un attimo." });
+          const perche = e && e.message ? " (" + String(e.message).slice(0, 140) + ")" : "";
+          lista.push({ da: "ai", errore: true, testo: "Non riesco a rispondere adesso. Riprova tra un attimo." + perche });
         }
         this._pendT[tid] = Math.max(0, (this._pendT[tid] || 1) - 1);
         if (this._tid === tid) disegna();
