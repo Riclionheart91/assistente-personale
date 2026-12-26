@@ -578,7 +578,9 @@ class ChatMixin(LavoriChatMixin):
         # una richiesta semplice: li' non spendo ne' tempo ne' quota (le regole restano il ripiego per il resto)
         # dopo una correzione («errore», «intendevo...») la strada delle regole ha gia' sbagliato una volta: decide il modello
         forzato = bool(getattr(self, "_chat_correzione", None))
-        if self._capo_attivo() and tipo not in ("conferma", "annulla", "casa_annulla", "casa", "casa_stato", "lavoro") and len(text) > 3:
+        if self._capo_attivo() and pend and pend.get("tipo") == "capo" and text.strip(" .!").lower() == "autorizzo":
+            return self._chat_conferma()
+        if self._capo_attivo() and self._capo_tocca(tipo, text):
             out = self._capo(text, now)
             if out is not None:
                 self._chat_via = "ia"

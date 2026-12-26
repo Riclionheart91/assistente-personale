@@ -308,6 +308,7 @@ class MailAssistant(CapoMixin, ProvaChatMixin, MemoriaCresceMixin, RoutineMixin,
         self.run_every(self.acquisti_giro, "now+900", 3600)   # monitor dei prezzi: dentro i tetti e solo col consenso di uscita
         self.run_every(self.osservatori_giro, "now+1200", 1800)   # osservatori: ogni 30 min, dentro i tetti e solo col consenso di uscita
         self.run_every(self.richiami_giro, "now+1500", 1800)   # richiami (lavori lunghi): pochi controlli per giro, solo lettura, permessi rispettati
+        self.run_every(self.capo_giro, "now+150", 120)   # missioni del capo (interruttore `capo_chat`)
         self.run_every(self.routine_giro, "now+90", 60)   # routine dell'utente (interruttore «iniziativa», spento di default)
         self.run_in(self.agente_giro_avvio, 45)           # lavori dell'Assistente rimasti a meta' per un riavvio
         if not self._membro:                               # la Casa la guarda solo l'istanza di Riccardo
