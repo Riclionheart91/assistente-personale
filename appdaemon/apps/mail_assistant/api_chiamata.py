@@ -7,10 +7,12 @@ import os
 import re
 import urllib.request
 
+import flusso as FL
 from moduli import Comando, Modulo, LETTURA, SCRITTURA
 
 KV_ATTIVA = 'chiamata_continua'
 KV_TTS = 'tts_chiamata'
+KV_FLUSSO = 'chiamata_flusso'      # «dico cosa sto facendo»: spento di default
 MAX_TESTO = 400
 MAX_AUDIO = 4 * 1024 * 1024
 RX_TTS = re.compile(r'^tts\.[a-z0-9_]{1,60}$')
@@ -76,6 +78,49 @@ class ChiamataMixin:
             return {'ok': False, 'data': None, 'error': 'Audio non valido.'}
         return {'ok': True, 'error': None, 'data': {'mime': mime, 'audio': base64.b64encode(audio).decode()}}
 
+    # ----- frasi mentre Lio cerca (flusso.py). Si agganciano alla chat senza toccare api_chat.py: questo mixin viene prima
+    #       di ChatMixin in MailAssistant, quindi chat/_strumento/_chat_comando passano di qui e proseguono con super().
+    def _flusso(self):
+        f = self.__dict__.get('_flusso_obj')
+        if f is None:
+            f = self.__dict__.setdefault('_flusso_obj', FL.Flusso())
+        return f
+
+    def _flusso_attivo(self):
+        return self.db.kv_get(KV_FLUSSO) == '1'
+
+    def chat(self, args):
+        if not (isinstance(args, dict) and args.get('voce') is True and self._flusso_attivo()):
+            return super().chat(args)
+        f = self._flusso()
+        f.apri()
+        try:
+            return super().chat(args)
+        finally:
+            f.chiudi()
+
+    def _strumento(self, nome, j, now):
+        self._flusso().passo(nome)
+        return super()._strumento(nome, j, now)
+
+    def _chat_comando(self, nome, args):
+        self._flusso().passo(nome)
+        return super()._chat_comando(nome, args)
+
+    def flusso_stato(self, args=None):
+        return {'ok': True, 'error': None, 'data': {'attivo': self._flusso_attivo()}}
+
+    def flusso_imposta(self, args):
+        v = (args or {}).get('attivo')
+        if not isinstance(v, bool):
+            return {'ok': False, 'data': None, 'error': 'Valore non valido.'}
+        self.db.kv_set(KV_FLUSSO, '1' if v else '0')
+        return self.flusso_stato()
+
+    def flusso_leggi(self, args=None):
+        frasi = self._flusso().leggi() if self._flusso_attivo() else []
+        return {'ok': True, 'error': None, 'data': {'frasi': frasi}}
+
 
 def modulo_chiamata(app):
     c = Comando
@@ -83,4 +128,7 @@ def modulo_chiamata(app):
         c('voce_continua_stato', app.voce_continua_stato, LETTURA, descrizione='Chiamata continua: acceso/spento e motore vocale'),
         c('voce_continua_imposta', app.voce_continua_imposta, SCRITTURA, descrizione='Accende la chiamata continua e sceglie il motore vocale'),
         c('voce_parla', app.voce_parla, LETTURA, lento=True, descrizione='Genera l\'audio di una frase con il motore vocale di Home Assistant'),
+        c('flusso_stato', app.flusso_stato, LETTURA, descrizione='Chiamata: Lio dice cosa sta facendo (acceso/spento)'),
+        c('flusso_imposta', app.flusso_imposta, SCRITTURA, descrizione='Accende o spegne le frasi di avanzamento in chiamata'),
+        c('flusso_leggi', app.flusso_leggi, LETTURA, descrizione='Frasi di avanzamento del messaggio in corso'),
     ], 'Chiamata continua')

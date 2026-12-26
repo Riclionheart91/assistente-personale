@@ -566,7 +566,8 @@ class Regole(unittest.TestCase):
         mod = AM.modulo_mcp(a)
         nomi = {c.nome for c in mod.comandi}
         self.assertEqual(nomi, {'mcp_server_elenco', 'mcp_server_aggiungi', 'mcp_server_togli', 'mcp_server_scopri', 'mcp_server_imposta',
-                                'mcp_strumento_imposta', 'mcp_chiama', 'mcp_registro'})
+                                'mcp_strumento_imposta', 'mcp_chiama', 'mcp_registro',
+                                'mcp_proposte_stato', 'mcp_proposte_imposta'})
 
     def test_strumento_mcp_nei_compiti(self):
         self.assertIn('mcp', AG.STRUMENTI)
