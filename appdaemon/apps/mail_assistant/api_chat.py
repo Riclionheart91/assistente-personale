@@ -344,7 +344,7 @@ class ChatMixin(LavoriChatMixin):
             gate = self._conferma_a_tocco(it) if args.get("voce") is True else None
             if gate:
                 self._chat_via = "tocco"
-            due = None if (gate or bottone or corr) else self._due_richieste(text)
+            due = None if (gate or bottone or corr or self._capo_attivo()) else self._due_richieste(text)   # il capo le legge intere
             if due:
                 out = self._chat_due(due, now)
             else:
@@ -429,7 +429,8 @@ class ChatMixin(LavoriChatMixin):
 
     # azioni in attesa di conferma che a voce non si confermano: servono un tocco sullo schermo
     CONFERMA_A_TOCCO = {"invia": "Invio della risposta", "invia_nuova": "Invio della mail",
-                        "categorie": "Categorie in Wallet", "casa": "Azione delicata sulla casa"}
+                        "categorie": "Categorie in Wallet", "casa": "Azione delicata sulla casa",
+                        "capo": "Azione proposta"}
 
     def _conferma_a_tocco(self, it):
         if it.get("tipo") != "conferma":
@@ -573,6 +574,11 @@ class ChatMixin(LavoriChatMixin):
         # una richiesta semplice: li' non spendo ne' tempo ne' quota (le regole restano il ripiego per il resto)
         # dopo una correzione («errore», «intendevo...») la strada delle regole ha gia' sbagliato una volta: decide il modello
         forzato = bool(getattr(self, "_chat_correzione", None))
+        if self._capo_attivo() and tipo not in ("conferma", "annulla", "casa_annulla", "casa", "casa_stato", "lavoro") and len(text) > 3:
+            out = self._capo(text, now)
+            if out is not None:
+                self._chat_via = "ia"
+                return out
         if self._cervello_attivo():     # comandi di casa immediati e lavori chiesti a parole restano alle regole
             decide = tipo not in ("casa", "casa_stato", "lavoro")
         else:
@@ -1400,6 +1406,9 @@ class ChatMixin(LavoriChatMixin):
         if not p:
             return "Non c'è niente da confermare."
         tipo = p.get("tipo", "evento")
+        if tipo == "capo":      # il controllo lo fa sul comando vero, al momento dell'esecuzione
+            self.db.kv_set("chat_pending", "")
+            return self._capo_conferma(p)
         blocco = self._ctl_gate_diretto(self._CTL_CHAT.get(tipo, "evento_crea"), {k: v for k, v in p.items() if k != "tipo"},
                                         "L'utente ha confermato in chat l'azione proposta (%s)." % tipo)
         if blocco:      # controllore indipendente: blocca solo se l'azione non regge; la conferma dell'utente e' gia' arrivata

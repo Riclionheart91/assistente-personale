@@ -5785,7 +5785,7 @@ class AssistentePanel extends HTMLElement {
       }, () => {});
       this._gruppoInterruttori(b, s, [["router_intenti", "Capisci più richieste (prova)"]],
         "In prova, spento di default. Acceso, Lio capisce anche: «che tempo fa oggi?» (meteo di Home Assistant, da consentire in Impostazioni > Casa), «che ore sono», «cosa ho domani» e «cerca nella posta …». Sono solo letture.");
-      this._gruppoInterruttori(b, s, [["agente_chat", "Chat a più passi (prova)"], ["cervello_unico", "Un solo cervello in chat (prova)"], ["lavori_chat", "Lavori dalla chat (prova)"]],
+      this._gruppoInterruttori(b, s, [["agente_chat", "Chat a più passi (prova)"], ["cervello_unico", "Un solo cervello in chat (prova)"], ["capo_chat", "Orchestratore capo (prova)"], ["lavori_chat", "Lavori dalla chat (prova)"]],
         "In prova, spento di default. Acceso, per domande che toccano più cose Lio legge più dati prima di rispondere (decisioni, pagamenti, movimenti, obiettivi…). Sono solo letture; usa più richieste all'IA. «Lavori dalla chat»: «fai una ricerca su…» avvia un lavoro in sottofondo e il risultato torna nella stessa chat; ciò che scrive o invia resta da approvare.");
       this._provaChat(b);
       this._gruppoInterruttori(b, s, [["memoria_cresce", "Memoria che cresce (prova)"]],

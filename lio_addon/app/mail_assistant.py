@@ -63,6 +63,7 @@ import scelta_modello  # noqa: E402
 import api_chat_strumenti  # noqa: E402
 import api_prova_chat  # noqa: E402
 from api_prova_chat import ProvaChatMixin  # noqa: E402
+from api_capo import CapoMixin, modulo_capo  # noqa: E402
 from api_chat import (ChatMixin, CARATTERE_LIO, correggi_refusi, find_dict, scelte_chiarimento, modulo_thread)  # noqa: E402,F401
 from moduli import Registro, da_assistente, azzera_sensibili  # noqa: E402
 from api_stile import scegli_destinatario  # noqa: E402
@@ -108,7 +109,7 @@ COMANDI_LENTI = frozenset({"contratto_analizza", "agente_provider_prova", "agent
                            # foto di documenti: scrivono file, leggono il testo (se c'e' un lettore) e parlano con MEGA
                            "documento_foto", "documento_proponi", "documento_crea", "documento_carica_mega"})
 
-class MailAssistant(ProvaChatMixin, MemoriaCresceMixin, RoutineMixin, ChiamataMixin, GiriMixin, CasaMixin, ControlliMixin, OrchestratoreMixin, BrowserMixin, AgenteMixin, AcquistiMixin, ConnettoriMixin, SpesaMixin, SaluteMixin, ContrattiMixin, ObiettiviMixin, PagineMixin, EsportaMixin, IdeeMixin, PersonalitaMixin, OsservatoriMixin, RichiamiMixin, OutlookLoginMixin, MemoriaMixin, McpMixin, PermessiMixin, ControlloreMixin, AnagraficaMixin, CloudCollegaMixin, ChatMixin, hass.Hass):
+class MailAssistant(CapoMixin, ProvaChatMixin, MemoriaCresceMixin, RoutineMixin, ChiamataMixin, GiriMixin, CasaMixin, ControlliMixin, OrchestratoreMixin, BrowserMixin, AgenteMixin, AcquistiMixin, ConnettoriMixin, SpesaMixin, SaluteMixin, ContrattiMixin, ObiettiviMixin, PagineMixin, EsportaMixin, IdeeMixin, PersonalitaMixin, OsservatoriMixin, RichiamiMixin, OutlookLoginMixin, MemoriaMixin, McpMixin, PermessiMixin, ControlloreMixin, AnagraficaMixin, CloudCollegaMixin, ChatMixin, hass.Hass):
     todo_attivo = True  # initialize() lo mette a False se apps.yaml non dice altrimenti
     metriche = None     # initialize() crea metriche.Metriche(); nei test resta None
     SUGG_FRESCO = 30.0     # secondi: una copia dei suggerimenti cosi' giovane si da' senza fare altro
@@ -142,6 +143,7 @@ class MailAssistant(ProvaChatMixin, MemoriaCresceMixin, RoutineMixin, ChiamataMi
                 r.aggiungi(modulo_voce_casa(self))
             r.aggiungi(modulo_orchestratore(self))
             r.aggiungi(api_chat_strumenti.modulo_chat(self))
+            r.aggiungi(modulo_capo(self))
             r.aggiungi(api_prova_chat.modulo_prova_chat(self))
             r.aggiungi(modulo_agente(self))
             r.aggiungi(modulo_acquisti(self))
