@@ -8,7 +8,7 @@ export const ETICHETTA_TIPO = { ricerca: "Ricerca", analisi: "Analisi", compito:
 
 /* Dai messaggi del server a quelli del pannello. */
 export function messaggiDaServer(lista) {
-  return (lista || []).map((m) => ({ da: m.ruolo === "utente" ? "io" : "ai", testo: m.testo }));
+  return (lista || []).map((m) => ({ da: m.ruolo === "utente" ? "io" : "ai", testo: m.testo, ...(m.lavoro ? { lavoro: m.lavoro } : {}) }));
 }
 
 export function riassuntoLavori(lavori) {

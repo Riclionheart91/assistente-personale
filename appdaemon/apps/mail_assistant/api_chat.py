@@ -11,11 +11,13 @@ import assistant_core as core
 import thread as TH
 import casa
 import chat_nativo
+import chat_lavori
 import chat_strumenti
 import intenti
 from core_base import FASCE, _senza_accenti, parse_when, segnaposto
 from emoji_eventi import titolo_evento
 from api_stile import scegli_destinatario
+from api_chat_lavori import LavoriChatMixin, comandi_lavori_chat
 
 def find_dict(obj, pred, depth=0):
     """Primo dizionario annidato che soddisfa pred (la forma della risposta dei servizi varia)."""
@@ -103,7 +105,7 @@ def correggi_refusi(testo):
 
 _INIT_CHAT = threading.Lock()
 
-class ChatMixin:
+class ChatMixin(LavoriChatMixin):
     _chat_via = "regola"   # da dove viene l'ultima risposta: regola, ia, ripiego, libera, chiarimento, persona, tocco
     _chat_usati = ()       # strumenti usati dal pianificatore nell'ultimo messaggio
     _chat_correzione = None  # se il messaggio corregge l'ultima risposta: {domanda, risposta, nota, solo_sfogo}
@@ -215,12 +217,12 @@ class ChatMixin:
                 if tid != TH.PRINCIPALE:
                     self.db.kv_set(TH.chiave_pending(tid), self.db.kv_get("chat_pending") or "")
                     self.db.kv_set("chat_pending", "")
-        testo = str(args.get("text", "")).strip()[:500]
-        if testo:
-            th.aggiungi(tid, "utente", testo)
-        if res.get("ok"):
-            res["data"]["thread"] = tid
-            th.aggiungi(tid, "lio", (res.get("data") or {}).get("testo", ""))
+            testo = str(args.get("text", "")).strip()[:500]
+            if testo:
+                th.aggiungi(tid, "utente", testo)
+            if res.get("ok"):
+                res["data"]["thread"] = tid
+                th.aggiungi(tid, "lio", (res.get("data") or {}).get("testo", ""))
         if args.get("seq") is not None and isinstance(res.get("data"), dict):
             res["data"]["seq"] = args.get("seq")
         return res
@@ -305,6 +307,7 @@ class ChatMixin:
         self._chat_via = "regola"
         self._chat_usati = []
         self._chat_mail = self._contesto_mail(str(args.get("mail_key") or ""))
+        self._chat_thread = str(args.get("thread") or TH.PRINCIPALE)
         originale = text
         corr = self._chat_correzione_rileva(text)
         self._chat_correzione = corr
@@ -322,6 +325,12 @@ class ChatMixin:
                 self._storia(text, persona)
                 self._chat_registra(text, persona, (time.monotonic() - t0) * 1000)
                 return self._ok_testo(persona)
+            lavoro = self._lav_da_frase(text) if (not corr and not self._chat_mail and self._lav_attivo()) else None
+            if lavoro:      # «fai una ricerca su...»: parte dalla tua frase, mai da cio' che ha scritto il modello
+                self._chat_via = "lavoro"
+                self._storia(text, lavoro)
+                self._chat_registra(text, lavoro, (time.monotonic() - t0) * 1000)
+                return self._ok_testo(lavoro)
             fix = correggi_refusi(text)
             if fix != text:
                 # con un refuso l'intento puo' sfuggire o essere letto male (bollete da pagare -> importi): vale il testo corretto
@@ -558,6 +567,8 @@ class ChatMixin:
             return self._chat_cerca_posta(str((it.get("j") or {}).get("q") or ""))
         if tipo == "conferma":
             return self._chat_conferma(it.get("invio"))
+        if tipo == "lavoro":
+            return self._lav_proponi(it.get("lavoro"), text)
         if tipo == "promemoria":
             if it.get("da_dati"):  # nato da mail/file letti, non da una tua frase: prima la conferma
                 return self._chat_promemoria_proposta(it)
@@ -1087,6 +1098,9 @@ class ChatMixin:
             sistema += ("\nALTRE LETTURE (solo se servono e non bastano gli strumenti sopra): "
                         "{\"azione\":\"comando\",\"nome\":\"...\",\"args\":{}} con nome fra:\n%s\n"
                         "Se la domanda tocca piu' cose, leggile una per volta e poi rispondi mettendole insieme." % chat_strumenti.catalogo(extra))
+        lavori = self._lav_attivo()
+        if lavori:
+            sistema += chat_lavori.ISTRUZIONE
         corr = getattr(self, "_chat_correzione", None)
         if corr:
             sistema += ("\nCORREZIONE: l'utente dice che la tua ultima risposta era sbagliata o incompleta. Non ripeterla: "
@@ -1108,6 +1122,8 @@ class ChatMixin:
         da_comando = False
         # Chiamata nativa agli strumenti solo nella chat a piu' passi; se non riesce si torna al JSON nel testo
         funzioni = chat_nativo.funzioni(extra) if agente and getattr(self.assistant.llm, "strumenti_nativi", False) else None
+        if funzioni and lavori:
+            funzioni = funzioni + [chat_lavori.FUNZIONE]
         for passo in range(max_passi):
             j = None
             if funzioni:
@@ -1127,6 +1143,8 @@ class ChatMixin:
                 return {"tipo": "risposta", "testo": str(self._strumento(az, j, now))[:800]}
             if az in self._STRUMENTI and az != "casa_stato":
                 letti = True
+            if az == "avvia_lavoro" and lavori:
+                return {"tipo": "lavoro", "lavoro": str(j.get("tipo", ""))}
             if az == "comando":
                 nc = str(j.get("nome", ""))
                 if passo >= max_passi - 1:
@@ -1487,4 +1505,5 @@ def modulo_thread(app):
         c('thread_rinomina', app.thread_rinomina, SCRITTURA, descrizione='Rinomina una chat laterale'),
         c('thread_archivia', app.thread_archivia, SCRITTURA, descrizione='Archivia o riporta una chat laterale'),
         c('thread_elimina', app.thread_elimina, SCRITTURA, conferma=True, descrizione='Elimina una chat laterale'),
+        *comandi_lavori_chat(app),
     ], 'Chat a thread')

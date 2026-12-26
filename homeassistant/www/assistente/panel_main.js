@@ -4819,6 +4819,7 @@ class AssistentePanel extends HTMLElement {
       this._chatExtra = C.installa(this, h, { foglio, campo, invia, mic, chiudi, apriVoce: () => this._apriVoce(mic), apriChiamata: () => this._apriChiamata(), apriAssistente: () => { chiudi(); this._apriAssistente(); } });
     }, () => {});
     this._museCarica().then((M) => { if (M && vivo && M.decoraChat) { try { M.decoraChat(this, h, { foglio, campo, invia, mic, piu, chiudi, icon }); } catch (e) { /* la chat funziona lo stesso */ } } });
+    if (!ctx) this._montaLavoriChat(h, log, () => vivo && foglio.isConnected, disegna);
     this._preparaChiamata().catch(() => {});
     if (this._voceOk === undefined) this.call("voce_stato").then((st) => { this._voceOk = !!(st && st.disponibile); }, () => { this._voceOk = false; });
     if (ascolta) {
@@ -4827,6 +4828,19 @@ class AssistentePanel extends HTMLElement {
       if (schermo && this._VOCE && this._VOCE.apri) { this._apriVoce(mic); return; }
     }
     if (ascolta) mic.click();  // dal microfono della schermata Oggi: si parte ad ascoltare subito
+  }
+
+  /* Lavori partiti dalla chat (schede da approvare, risultati): modulo a parte, con l'interruttore spento non fa niente. */
+  async _montaLavoriChat(h, log, vivo, ridisegna) {
+    try {
+      const L = await import("./lio_extra_lavori.js" + SFX);
+      const A = EXTRA && EXTRA.caricaAgente ? await EXTRA.caricaAgente() : null;
+      if (!vivo()) return;
+      if (!this._cssLavori) { this._cssLavori = true; const st = document.createElement("style"); st.textContent = L.CSS; this.shadowRoot.appendChild(st); }
+      if (A && A.CSS && !this._cssAgente) { this._cssAgente = true; const st = document.createElement("style"); st.textContent = A.CSS; this.shadowRoot.appendChild(st); }
+      L.monta(this, h, { log, vivo, ridisegna, lista: () => this._chat, tid: () => this._tid,
+        consenso: A && A.consensoCard ? (u, dopo) => A.consensoCard(this, h, u, () => dopo()) : null });
+    } catch (e) { /* la chat funziona lo stesso */ }
   }
 
   /* Schermata di conversazione vocale a tutto schermo; se il modulo manca o manca il consenso, si usa il microfono di sempre. */
@@ -5733,8 +5747,8 @@ class AssistentePanel extends HTMLElement {
       }, () => {});
       this._gruppoInterruttori(b, s, [["router_intenti", "Capisci più richieste (prova)"]],
         "In prova, spento di default. Acceso, Lio capisce anche: «che tempo fa oggi?» (meteo di Home Assistant, da consentire in Impostazioni > Casa), «che ore sono», «cosa ho domani» e «cerca nella posta …». Sono solo letture.");
-      this._gruppoInterruttori(b, s, [["agente_chat", "Chat a più passi (prova)"]],
-        "In prova, spento di default. Acceso, per domande che toccano più cose Lio legge più dati prima di rispondere (decisioni, pagamenti, movimenti, obiettivi…). Sono solo letture; usa più richieste all'IA.");
+      this._gruppoInterruttori(b, s, [["agente_chat", "Chat a più passi (prova)"], ["lavori_chat", "Lavori dalla chat (prova)"]],
+        "In prova, spento di default. Acceso, per domande che toccano più cose Lio legge più dati prima di rispondere (decisioni, pagamenti, movimenti, obiettivi…). Sono solo letture; usa più richieste all'IA. «Lavori dalla chat»: «fai una ricerca su…» avvia un lavoro in sottofondo e il risultato torna nella stessa chat; ciò che scrive o invia resta da approvare.");
       this.call("giri_stato").then((d) => {
         for (const g of (d && d.giri) || []) {
           const sw = h("button", { class: "sw", role: "switch", "aria-checked": g.attivo ? "true" : "false", "aria-label": g.nome });
