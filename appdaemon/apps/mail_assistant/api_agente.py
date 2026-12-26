@@ -407,6 +407,12 @@ class AgenteMixin:
                 AG.esegui_lavoro(lav, j['id'], self._ag_ctx, self._ag_alla_fine)
 
     def _ag_alla_fine(self, j):
+        consegna = getattr(self, '_lav_consegna', None)      # lavoro partito dalla chat: il risultato torna li'
+        if consegna:
+            try:
+                consegna(j)
+            except Exception as e:      # noqa: BLE001  la notifica deve partire comunque
+                self.log('assistente: risultato non consegnato in chat (%s)' % type(e).__name__)
         if j.get('notificato'):
             return
         self._ag_lavori().aggiorna(j['id'], notificato=True)
