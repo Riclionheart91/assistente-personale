@@ -1,5 +1,10 @@
 # Cambiamenti
 
+## 1.6.1
+- Feed più semplice: titolo, una riga, un bottone, «Fatto» e «⋯» per il resto; poche schede alla volta.
+- Lio indica al massimo 3 proposte; le altre si aprono con «Mostra le altre».
+- Memoria che cresce (se accesa): capisce anche le frasi libere e chiede prima di ricordare.
+
 ## 1.6.0
 - In chat: pulsanti Sì/No per le conferme e per chiudere le pratiche; quantità nella lista della spesa.
 - Mail da scartare: la finestra resta aperta dopo ogni scelta.
