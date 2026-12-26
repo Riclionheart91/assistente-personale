@@ -20,4 +20,6 @@ assert.deepEqual(F.richiestaAzione("k", "facciamolo", false), { key: "k", azione
 assert.deepEqual(F.richiestaAzione("k", "facciamolo", true), { key: "k", azione: "facciamolo", conferma: true });
 assert.ok(F.ariaScheda({ stato: "Da fare", titolo: "Bolletta luce", riassunto: "87 €", azione: { etichetta: "Metti un promemoria" } }).includes("Metti un promemoria"));
 assert.ok(F.CSS.includes("prefers-reduced-motion"));
+assert.equal(F.rigaBreve({ campi: [{ k: "Importo", v: "87 €" }, { k: "Scadenza", v: "30/12" }, { k: "x", v: 1 }] }), "Importo: 87 € · Scadenza: 30/12");
+assert.equal(F.rigaBreve({ riassunto: "Ciao" }), "Ciao");
 console.log("feed_ui ok");
