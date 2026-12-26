@@ -230,10 +230,12 @@ class MailAssistant(ChiamataMixin, GiriMixin, CasaMixin, ControlliMixin, Orchest
         cid = a.get("outlook_client_id")
         self.graph = (sources.GraphClient(cid, os.path.join(data_dir, "token_outlook.json"))
                       if cid else None)
-        provs = [p for p in (a.get("providers") or [])
-                 if p.get("api_key") and not str(p["api_key"]).startswith("CHIAVE_")]
+        # restano anche quelli senza chiave nei file: la si puo' incollare dall'app
+        provs = [dict(p, api_key=None) if str(p.get("api_key") or "").startswith("CHIAVE_") else p
+                 for p in (a.get("providers") or [])]
         self.llm = sources.LLMRouter(provs, self.db)
         self.llm.chiave_app = lambda nome: self._ag_chiavi().dai(nome)
+        self.llm.conta = lambda nome, ti, to, ok: self._ag_router().consumi.aggiungi(nome, ti, to, ok, chat=True)
         self.metriche = metriche.Metriche()
         self.llm.misura = self.metriche.registra  # tempo e esito di ogni chiamata ai modelli
         self.assistant = core.Assistant(
