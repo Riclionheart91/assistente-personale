@@ -4480,7 +4480,7 @@ class AssistentePanel extends HTMLElement {
       statoInvia();
       if (scelte.length && !scrivendo()) {
         bolle.appendChild(h("div", { class: "chips", style: "margin:4px 0" }, scelte.map((x) =>
-          h("button", { class: "pill", onclick: () => { scelte = []; manda(x.testo || x); } }, x.testo || String(x)))));
+          h("button", { class: "pill", onclick: () => { scelte = []; manda(x.invia || x.testo || x); } }, x.testo || String(x)))));
       }
       if (tocco && !scrivendo()) {
         bolle.appendChild(h("button", { class: "btn primary", style: "align-self:flex-start;margin:4px 0", "aria-label": "Conferma: " + tocco.etichetta,
@@ -4555,9 +4555,9 @@ class AssistentePanel extends HTMLElement {
             if (davoce) args.voce = true;
             const r = await this.call("chat", args);
             risposta = (r && r.testo) || "Non ho una risposta per questo.";
-            if (this._tid === tid) { tocco = (r && r.tocco) || null; scelte = (r && Array.isArray(r.scelte)) ? r.scelte.slice(0, 3) : []; }
+            if (this._tid === tid) { tocco = (r && r.tocco) || null; scelte = (r && Array.isArray(r.scelte)) ? r.scelte.slice(0, 6) : []; }
             lista.push({ da: "ai", testo: risposta, proposta: r && r.memoria_proposta, perche: !!(r && r.perche) });   // memoria che cresce
-            vb.emit({ t: "lio", testo: risposta, tocco: (r && r.tocco) || null, scelte: (r && Array.isArray(r.scelte)) ? r.scelte.slice(0, 3) : [] });
+            vb.emit({ t: "lio", testo: risposta, tocco: (r && r.tocco) || null, scelte: (r && Array.isArray(r.scelte)) ? r.scelte.slice(0, 6) : [] });
           }
         } catch (e) {
           lista.push({ da: "ai", errore: true, testo: "Non riesco a rispondere adesso. Riprova tra un attimo." });

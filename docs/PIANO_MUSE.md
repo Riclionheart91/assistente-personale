@@ -77,6 +77,10 @@ Spezzare `panel_main.js` quando si tocca un'area; eliminare la copia `appdaemon/
 - Fase 1, secondo pezzo (1.5.9): chiamata nativa agli strumenti nella chat a più passi (`chat_nativo.py`), con ripiego sul JSON. Provata solo con finti modelli, non con Gemini/Groq veri.
 - Fase 1, da fare: router dei modelli unico; passaggio completo a `orchestratore.py`; meno regole.
 
+- Fase 5 (26 dic 2026), tre pezzi, tutti **spenti** e non provati dal vivo: frasi di avanzamento in chiamata (`voce.md`; la risposta del modello non e' a flusso), ricerca nel sito con arresto (`browser.md`), proposte MCP in chat (`mcp.md`).
+  Restano tue: dove far girare il worker del browser e installarlo; se aggiungere lo streaming del modello; browser con la tua sessione (carrello).
+  Prima di pubblicare: `python3 tools/sync_addon.py` (l'add-on e' una copia).
+
 ## 4. Cosa non copiare
 Pagamenti e invii automatici, agente con login nei tuoi account, dati in un computer nel cloud: restano le conferme e il dato a casa.
 Il modello e la potenza di Muse non sono replicabili su un Raspberry: la qualita' dipendera' dal provider scelto.

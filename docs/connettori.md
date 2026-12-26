@@ -84,6 +84,10 @@ Se la bozza non è sicura restano le fonti e si aggiunge a mano. Nulla si attiva
 6. Timeout 12 s, risposta al massimo 512 KB, tetto di chiamate al minuto per connettore e 300 all'ora in tutto.
 7. Risposta: proiettata sullo schema, token oscurati, poi avvolta come **DATO NON ATTENDIBILE** (`avvolgi_dati`, con avviso se sembra un'istruzione). Il testo non può chiudere il suo blocco.
 
+## Proposte in chat
+
+La chat puo' proporre di collegare uno strumento **MCP** (spento di default, vedi `mcp.md`). Per i servizi API resta «Collegati a <servizio>», che parte solo se lo chiedi tu.
+
 ## Installazione e aggiornamento
 
 Il codice vive in `appdaemon/apps/mail_assistant/` e si copia nell'add-on con `python tools/sync_addon.py` (ora copia anche `connettori/*.yaml`).

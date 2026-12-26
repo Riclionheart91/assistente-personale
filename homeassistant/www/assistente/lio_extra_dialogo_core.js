@@ -55,7 +55,7 @@ export function creaVad(o) {
         onCambio(snap), onTesto(t), onMessaggio(m), vad:{...} } */
 export function creaSessioneContinua(o) {
   const s = { stato: "fermo", muto: false, fase: "", attiva: false, micAcceso: false, messaggio: "", interim: "" };
-  let chiestoCodice = false, ultimoParlato = "", prima = null, gen = 0, inRiproduzione = false, coda = [], inElaborazione = false;
+  let chiestoCodice = false, ultimoParlato = "", prima = null, gen = 0, inRiproduzione = false, coda = [], inElaborazione = false, inAttesa = false;
   const cambia = () => { if (o.onCambio) o.onCambio(Object.assign({}, s)); };
   const msg = (m) => { s.messaggio = m || ""; if (m && o.onMessaggio) o.onMessaggio(m); };
 
@@ -111,9 +111,28 @@ export function creaSessioneContinua(o) {
       riproduci([MSG.sensibile]);
       return;
     }
+    inAttesa = true;
     try { await Promise.resolve(o.manda(t)); } catch (e) { /* la risposta non e' arrivata */ }
+    inAttesa = false;
     if (s.stato === "penso" && !inRiproduzione) { s.stato = s.micAcceso ? "ascolto" : "fermo"; cambia(); }
   }
+
+  /* frase breve mentre si aspetta la risposta: si resta in «penso»; la risposta vera la taglia (fermaVoce cambia gen) */
+  async function annuncia(frase) {
+    const mia = gen;
+    inRiproduzione = true;
+    let d = null;
+    try { d = await o.parla(frase); } catch (e) { d = null; }
+    if (mia !== gen) return;
+    if (d && d.audio) {
+      ultimoParlato = (ultimoParlato + " " + frase).slice(-600);
+      try { await o.player.suona(d); } catch (e) { /* non ferma la chiamata */ }
+      if (mia !== gen) return;
+    }
+    inRiproduzione = false;
+    if (!inAttesa) tornaDopoAnnuncio();
+  }
+  const tornaDopoAnnuncio = () => { if (s.attiva && s.stato === "penso") { s.stato = s.micAcceso && !s.muto ? "ascolto" : "fermo"; cambia(); } };
 
   o.mic.onPezzo((rms, pcm) => { if (s.attiva && !s.muto) vad.alimenta(rms, pcm); });
 
@@ -150,6 +169,7 @@ export function creaSessioneContinua(o) {
       if (!frasi.length) { s.stato = s.micAcceso ? "ascolto" : "fermo"; cambia(); return; }
       riproduci(frasi);
     },
+    avanzamento(frase) { if (s.attiva && s.stato === "penso" && !inRiproduzione) annuncia(frase); },
     lavori(lista) {
       const l = Array.isArray(lista) ? lista : [];
       s.fase = faseLavoro(l);

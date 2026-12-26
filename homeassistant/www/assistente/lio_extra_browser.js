@@ -55,17 +55,42 @@ export function moduloBrowser(p, h, box, opz) {
   via.addEventListener("click", async () => {
     const u = indirizzo(url.value);
     if (!u) { dire("Scrivi un indirizzo valido (http o https)."); return; }
+    const q = conRicerca ? String(cerca.value || "").trim() : "";
+    if (q) {
+      const ok = p._conferma ? await p._conferma({ titolo: "Cercare nel sito?", conferma: "Cerca",
+        testo: "Lio scriverà «" + q + "» nel campo di ricerca di questo sito, leggerà i risultati e si fermerà. Non accede, non paga e non invia altro." }) : false;
+      if (!ok) return;
+    }
     via.disabled = true;
-    try { const j = await p.call("naviga_avvia", { url: u, domanda: dom.value }); dire("Apro la pagina e la leggo. Ti avviso quando ho finito."); url.value = ""; dom.value = ""; if (opz && opz.segui && j && j.id) opz.segui(j.id); }
+    try { const j = q ? await p.call("naviga_cerca_avvia", { url: u, domanda: dom.value, cerca: q, conferma: true }) : await p.call("naviga_avvia", { url: u, domanda: dom.value }); dire("Apro la pagina e la leggo. Ti avviso quando ho finito."); url.value = ""; dom.value = ""; cerca.value = ""; if (opz && opz.segui && j && j.id) opz.segui(j.id); }
     catch (e) { dire(e.message || "Non riesco ad avviare."); }
     via.disabled = false;
   });
-  campo.appendChild(url); campo.appendChild(dom); campo.appendChild(via);
+  /* ricerca dentro il sito: campo e interruttore compaiono solo se il browser e' acceso; spenta di default */
+  const cerca = h("input", { class: "ag-campo", type: "text", "aria-label": "Cosa cercare dentro il sito", placeholder: "Cosa cercare nel sito? (poi mi fermo)", autocomplete: "off" });
+  const percorsi = h("div", {});
+  let conRicerca = false;
+  campo.appendChild(url); campo.appendChild(dom); campo.appendChild(percorsi); campo.appendChild(via);
+
+  function disegnaPercorsi(st) {
+    const acceso = !!(st && st.acceso && typeof st.percorsi === "boolean");
+    conRicerca = !!(acceso && st.percorsi);
+    vuota(percorsi);
+    if (!acceso) return;
+    const b = h("button", { class: "btn plain" }, st.percorsi ? "Spegni la ricerca nel sito" : "Accendi la ricerca nel sito");
+    b.addEventListener("click", async () => {
+      try { await p.call("browser_config", { percorsi: !st.percorsi, conferma: true }); } catch (e) { dire(e.message); }
+      aggiorna();
+    });
+    if (st.percorsi) percorsi.appendChild(cerca);
+    percorsi.appendChild(b);
+  }
 
   async function aggiorna() {
     if (!vivo) return;
     let st = null;
     try { st = await p.call("browser_stato"); } catch (e) { st = null; }
+    disegnaPercorsi(st);
     vuota(live);
     const acceso = !!(st && st.acceso);
     live.appendChild(h("div", { class: "br-top" }, h("span", { class: "br-dot" + (st && st.attivo ? "" : " off") }), h("div", { class: "br-url", text: st && st.attivo ? (st.titolo || st.dominio || st.url) : etichettaStato(st) })));

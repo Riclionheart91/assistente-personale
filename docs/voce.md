@@ -44,11 +44,19 @@ La logica pura sta in `lio_extra_voce_core.js` (test: `tests/voce_core_ui.mjs` e
 ## Limiti
 - **iPhone/PWA**: `SpeechRecognition` spesso non c'e' nelle app aggiunte alla Home, oppure serve Siri/Dettatura attiva e il permesso microfono. Senza, la chiamata lo dice e suggerisce di dettare con il microfono della tastiera iOS o di aprire Lio in Safari. Schermo bloccato = microfono spento (lo impone iOS); si riprende col tocco.
 - `onend` a raffica: dopo 6 riavvii in 10 s l'ascolto si ferma con un messaggio invece di girare all'infinito.
-- Voce di sistema (non neurale), ritardo di circa un secondo tra fine frase e invio, nessun testo parziale letto mentre Lio scrive: la risposta si legge quando e' completa.
+- Voce di sistema (non neurale), ritardo di circa un secondo tra fine frase e invio, nessun testo parziale letto mentre Lio scrive: la risposta si legge quando e' completa (vedi sotto).
 - Eco: con vivavoce forte il microfono puo' captare Lio; il filtro scarta cio' che assomiglia al testo letto, ma puo' sbagliare. Con le cuffie e' molto piu' affidabile.
 - Il filtro dei dati sensibili riconosce cifre scritte («123456») o dette una a una («uno due tre...»), non ogni possibile formulazione.
 - Non provata su telefono vero.
 - Convive con la schermata «Voce a tutto schermo» (Whisper in casa): non si aprono insieme. Durante la chiamata il pannello non legge le risposte da solo.
+
+## Frasi mentre Lio cerca (fase 5, spente di default)
+Interruttore: Impostazioni › Assistente › Chiamata a voce continua › «Dice cosa sta facendo».
+- Mentre la chat a passi legge i dati, la chiamata dice frasi brevi e **fisse** («Sto guardando la posta.»), al massimo 3 per messaggio (`flusso.py`, `lio_extra_flusso.js`, comando `flusso_leggi` interrogato solo in «Penso»).
+- La risposta vera si legge **a frasi**: nella chiamata continua l'audio della frase successiva si prepara mentre suona la precedente (gia' cosi').
+- **Il testo della risposta non arriva a flusso.** `LLMRouter.generate` fa una richiesta sola, e la chat verifica la risposta intera (i numeri devono tornare nei dati letti): leggerla a pezzi salterebbe quel controllo. Per averlo servirebbe lo streaming di Gemini/Groq in `sources.py` e solo per le risposte libere senza dati: da decidere.
+- Le frasi compaiono solo quando la chat usa uno strumento: non prima della prima chiamata al modello, ne' con le risposte a regole.
+- Non provate su telefono vero ne' con un motore vocale vero.
 
 ## Passo futuro (non implementato): tempo reale con Gemini Live
 Per una conversazione full-duplex (si parla sopra, risposta in streaming) servirebbe un canale audio bidirezionale verso un modello live (es. Gemini Live API, WebSocket):

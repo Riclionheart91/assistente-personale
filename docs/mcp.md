@@ -49,3 +49,10 @@ Idea per far usare Lio da altri assistenti (Claude, Copilot…) senza aprire la 
 - **Controlli**: stessi del Centro permessi (attore `esterno`, un livello per ogni client), Controllo di uscita per tutto ciò che lascia la Pi, anonimizzazione delle risposte, tetti per client, registro con client e strumento.
 - **Isolamento**: un'istanza (token) per profilo; il partner non vede i dati di Riccardo.
 - **Prima di costruirlo**: decidere se serve davvero (oggi bastano le app di Lio) e provarlo prima in sola lettura.
+
+## La chat propone, non attiva (fase 5, spento di default)
+Interruttore in *Strumenti esterni (MCP)* › «La chat propone connettori».
+- Se nomini un servizio (Notion, GitHub, Trello, Slack, Immich, Paperless, Jellyfin…) la risposta aggiunge una frase: si puo' collegare un server MCP. Se hai un server collegato ma spento e lo nomini, te lo ricorda.
+- **Non collega, non accende e non chiama niente**; non suggerisce indirizzi ne' programmi da installare: il server lo scegli tu.
+- Guarda solo la frase che scrivi tu (mai mail, documenti o pagine). Al massimo una volta al giorno per proposta, mai durante una conferma o dopo una domanda, mai con il permesso a «Nessuno».
+- Riconosce per nome (`proposte_mcp.py`), non capisce il bisogno: «i miei appunti» non basta. La frase non resta nello storico della chat.

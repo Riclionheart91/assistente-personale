@@ -9,10 +9,13 @@ from datetime import datetime
 import agente as AG
 import anonimizza as AN
 import mcp as M
+import proposte_mcp as PM
 import uscita as US
 from moduli import Comando, Modulo, LETTURA, SCRITTURA, azzera_sensibili
 
 KV_REG = 'mcp_registro'
+KV_PROPOSTE = 'mcp_proposte'              # la chat propone connettori: spento di default
+KV_PROPOSTE_VISTE = 'mcp_proposte_viste'  # {chiave: giorno}: la stessa proposta al massimo una volta al giorno
 _TL = threading.local()       # 'lio' mentre un comando gira per l'orchestratore/Assistente; altrimenti e' un tocco dell'utente
 
 
@@ -277,6 +280,57 @@ class McpMixin:
             voci = []
         return {'voci': list(reversed(voci[-40:]))}
 
+    # ----- la chat propone, non attiva (proposte_mcp.py). Si aggancia alla chat senza toccare api_chat.py: in MailAssistant
+    #       questo mixin viene prima di ChatMixin.
+    def chat(self, args):
+        res = super().chat(args)
+        try:
+            self._mcp_accoda_proposta(args, res)
+        except Exception as e:      # noqa: BLE001  una proposta non deve mai rompere la chat
+            self.log('mcp: proposta non aggiunta (%s)' % type(e).__name__)
+        return res
+
+    def _mcp_accoda_proposta(self, args, res):
+        if self.db.kv_get(KV_PROPOSTE) != '1' or not (isinstance(res, dict) and res.get('ok')):
+            return
+        d = res.get('data')
+        risposta = str((d or {}).get('testo') or '')
+        # mai in mezzo a una conferma o a una domanda: un «si'» deve restare riferito a quella
+        if not risposta or d.get('tocco') or d.get('scelte') or risposta.rstrip().endswith('?') or self.db.kv_get('chat_pending'):
+            return
+        if not self._perm().consenti('mcp', 'proposta', 'lio'):
+            return
+        p = PM.proponi(str((args or {}).get('text') or '')[:500], self._mcp_reg().elenco())
+        if not p:
+            return
+        chiave, frase = p
+        try:
+            viste = json.loads(self.db.kv_get(KV_PROPOSTE_VISTE) or '{}')
+        except (ValueError, TypeError):
+            viste = {}
+        oggi = datetime.now().date().isoformat()
+        viste = {k: v for k, v in (viste if isinstance(viste, dict) else {}).items() if v == oggi}
+        if chiave in viste:
+            return
+        viste[chiave] = oggi
+        self.db.kv_set(KV_PROPOSTE_VISTE, json.dumps(viste))
+        d['testo'] = '%s\n\n%s' % (risposta, frase)
+
+    @_sicuro
+    def mcp_proposte_stato(self, a):
+        """Se la chat puo' proporre di collegare strumenti esterni."""
+        return {'attivo': self.db.kv_get(KV_PROPOSTE) == '1'}
+
+    @_sicuro
+    def mcp_proposte_imposta(self, a):
+        """Accende o spegne le proposte di connettori in chat."""
+        if self._mcp_attore() != 'utente':
+            raise M.ErroreMcp('Lo decidi tu.')
+        if not isinstance(a.get('attivo'), bool):
+            raise M.ErroreMcp('Valore non valido.')
+        self.db.kv_set(KV_PROPOSTE, '1' if a['attivo'] else '0')
+        return {'attivo': a['attivo']}
+
     # ----- per i compiti dell'Assistente
     def _mcp_per_compito(self, jid):
         """Funzione per `ctx.mcp`: legge senza chiedere, il resto diventa una proposta. Mai altro."""
@@ -315,5 +369,7 @@ def modulo_mcp(app):
         c('mcp_server_imposta', app.mcp_server_imposta, SCRITTURA, conferma=True, descrizione='Livello o sospensione di un server MCP'),
         c('mcp_strumento_imposta', app.mcp_strumento_imposta, SCRITTURA, conferma=True, descrizione='Accende o spegne uno strumento di un server MCP'),
         c('mcp_chiama', app.mcp_chiama, SCRITTURA, lento=True, conferma=True, descrizione='Usa uno strumento di un server MCP (letture da sole, il resto con conferma)'),
+        c('mcp_proposte_stato', app.mcp_proposte_stato, LETTURA, descrizione='La chat propone connettori: acceso/spento'),
+        c('mcp_proposte_imposta', app.mcp_proposte_imposta, SCRITTURA, descrizione='Accende o spegne le proposte di connettori in chat'),
         c('mcp_registro', app.mcp_registro, LETTURA, descrizione='Registro dell\'uso degli strumenti esterni'),
     ], 'Strumenti esterni (MCP): server collegati da te, con rischio per strumento e conferma per tutto cio\' che agisce fuori')
