@@ -59,6 +59,10 @@ from api_casa_nuovi import modulo_casa_nuovi  # noqa: E402
 import api_utenti  # noqa: E402
 import istanza  # noqa: E402
 import server_persone  # noqa: E402
+import scelta_modello  # noqa: E402
+import api_chat_strumenti  # noqa: E402
+import api_prova_chat  # noqa: E402
+from api_prova_chat import ProvaChatMixin  # noqa: E402
 from api_chat import (ChatMixin, CARATTERE_LIO, correggi_refusi, find_dict, scelte_chiarimento, modulo_thread)  # noqa: E402,F401
 from moduli import Registro, da_assistente, azzera_sensibili  # noqa: E402
 from api_stile import scegli_destinatario  # noqa: E402
@@ -104,7 +108,7 @@ COMANDI_LENTI = frozenset({"contratto_analizza", "agente_provider_prova", "agent
                            # foto di documenti: scrivono file, leggono il testo (se c'e' un lettore) e parlano con MEGA
                            "documento_foto", "documento_proponi", "documento_crea", "documento_carica_mega"})
 
-class MailAssistant(MemoriaCresceMixin, RoutineMixin, ChiamataMixin, GiriMixin, CasaMixin, ControlliMixin, OrchestratoreMixin, BrowserMixin, AgenteMixin, AcquistiMixin, ConnettoriMixin, SpesaMixin, SaluteMixin, ContrattiMixin, ObiettiviMixin, PagineMixin, EsportaMixin, IdeeMixin, PersonalitaMixin, OsservatoriMixin, RichiamiMixin, OutlookLoginMixin, MemoriaMixin, McpMixin, PermessiMixin, ControlloreMixin, AnagraficaMixin, CloudCollegaMixin, ChatMixin, hass.Hass):
+class MailAssistant(ProvaChatMixin, MemoriaCresceMixin, RoutineMixin, ChiamataMixin, GiriMixin, CasaMixin, ControlliMixin, OrchestratoreMixin, BrowserMixin, AgenteMixin, AcquistiMixin, ConnettoriMixin, SpesaMixin, SaluteMixin, ContrattiMixin, ObiettiviMixin, PagineMixin, EsportaMixin, IdeeMixin, PersonalitaMixin, OsservatoriMixin, RichiamiMixin, OutlookLoginMixin, MemoriaMixin, McpMixin, PermessiMixin, ControlloreMixin, AnagraficaMixin, CloudCollegaMixin, ChatMixin, hass.Hass):
     todo_attivo = True  # initialize() lo mette a False se apps.yaml non dice altrimenti
     metriche = None     # initialize() crea metriche.Metriche(); nei test resta None
     SUGG_FRESCO = 30.0     # secondi: una copia dei suggerimenti cosi' giovane si da' senza fare altro
@@ -137,6 +141,8 @@ class MailAssistant(MemoriaCresceMixin, RoutineMixin, ChiamataMixin, GiriMixin, 
                 r.aggiungi(modulo_automazioni(self))
                 r.aggiungi(modulo_voce_casa(self))
             r.aggiungi(modulo_orchestratore(self))
+            r.aggiungi(api_chat_strumenti.modulo_chat(self))
+            r.aggiungi(api_prova_chat.modulo_prova_chat(self))
             r.aggiungi(modulo_agente(self))
             r.aggiungi(modulo_acquisti(self))
             r.aggiungi(modulo_connettori(self))
@@ -240,6 +246,8 @@ class MailAssistant(MemoriaCresceMixin, RoutineMixin, ChiamataMixin, GiriMixin, 
         self.llm.chiave_app = lambda nome: self._ag_chiavi().dai(nome)
         self.llm.conta = lambda nome, ti, to, ok: self._ag_router().consumi.aggiungi(nome, ti, to, ok, chat=True)
         self.metriche = metriche.Metriche()
+        self.llm.scegli = lambda lista: (scelta_modello.scegli(lista, self._ag_impost().leggi()['attivi'], self._ag_chiavi().dai)
+                                        if self.assistant.setting('cervello_unico') else lista)
         self.llm.misura = self.metriche.registra  # tempo e esito di ogni chiamata ai modelli
         self.assistant = core.Assistant(
             self.db, self.llm, self.profile, self.make_senders(), dict(a), now=datetime.now, log=self.log)

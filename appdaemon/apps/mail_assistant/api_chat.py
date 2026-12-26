@@ -10,6 +10,7 @@ from datetime import date, datetime, timedelta
 import assistant_core as core
 import thread as TH
 import casa
+import api_chat_strumenti
 import chat_nativo
 import chat_lavori
 import chat_strumenti
@@ -343,7 +344,11 @@ class ChatMixin(LavoriChatMixin):
             gate = self._conferma_a_tocco(it) if args.get("voce") is True else None
             if gate:
                 self._chat_via = "tocco"
-            out = gate["testo"] if gate else (self._chat_chiudi_id(bottone.group(1)) if bottone else self._chat_esegui(it, text, now))
+            due = None if (gate or bottone or corr) else self._due_richieste(text)
+            if due:
+                out = self._chat_due(due, now)
+            else:
+                out = gate["testo"] if gate else (self._chat_chiudi_id(bottone.group(1)) if bottone else self._chat_esegui(it, text, now))
             if corr and corr["solo_sfogo"] and self._chat_via != "ia":
                 out = ("Hai ragione, scusa. Adesso non riesco a ricontrollare da solo: dimmi cosa non torna, "
                        "o riscrivi la richiesta, e riprovo.")
@@ -362,6 +367,29 @@ class ChatMixin(LavoriChatMixin):
         if gate:
             res["data"]["tocco"] = gate["tocco"]
         return res
+
+    # «Ho gia' ritirato il pacco. E per la bolletta non hai messo un promemoria?»: due richieste, due risposte
+    _RX_SECONDA = re.compile(r"^(.{8,}?[^.!?])[.!]\s+((?:e|è|poi|invece|ma|inoltre)\b.{8,}\?)\s*$", re.I | re.S)
+
+    def _due_richieste(self, text):
+        m = self._RX_SECONDA.match(text)
+        if not m or re.match(r"(?i)(?:scrivi|rispondi|manda|invia|ricorda|segna|d'ora)\b", m.group(1)):
+            return None      # il resto e' parte del testo da scrivere o da ricordare
+        seconda = re.sub(r"(?i)^(?:e|è|poi|invece|ma|inoltre)\b[ ,]*", "", m.group(2)).strip()
+        return m.group(1), seconda[:1].upper() + seconda[1:]
+
+    def _chat_due(self, due, now):
+        """La conferma in attesa resta quella della prima richiesta, e la sua domanda viene per ultima: il «si'» vale per lei."""
+        prima_attesa = self.db.kv_get("chat_pending")
+        uno = self._chat_esegui(core.chat_intent(due[0], now), due[0], now)
+        attesa = self.db.kv_get("chat_pending")
+        due_ = self._chat_esegui(core.chat_intent(due[1], now), due[1], now)
+        if attesa and attesa != prima_attesa and self.db.kv_get("chat_pending") != attesa:
+            self.db.kv_set("chat_pending", attesa)
+            due_ += "\n(Per questo richiedimelo dopo: prima la conferma qui sotto.)"
+        if attesa and attesa != prima_attesa:
+            return "%s\n\n%s" % (due_, uno)
+        return "%s\n\n%s" % (uno, due_)
 
     def chat_registro(self, args):
         try:
@@ -978,6 +1006,17 @@ class ChatMixin(LavoriChatMixin):
     _DIRETTI = ("pratiche", "agenda", "spese", "bollette", "splitwise", "condominio", "importi", "inventario_manca", "inventario_cerca")
 
     def _strumento(self, nome, j, now):
+        """Con «un solo cervello» lo strumento e' un comando del registro (permessi e controllore); altrimenti va diretto."""
+        if nome in api_chat_strumenti.COMANDI and self._cervello_attivo():
+            try:
+                res = self._ia_esegui_comando(api_chat_strumenti.COMANDI[nome], {k: v for k, v in j.items() if k != "azione"})
+            except Exception as e:  # uno strumento rotto non deve fermare la chat
+                self.assistant.log("chat strumento %s: %s" % (nome, type(e).__name__))
+                return "Non riesco a leggere questo dato."
+            return res["data"]["testo"] if res.get("ok") else str(res.get("error") or "Non riesco a leggere questo dato.")
+        return self._strumento_diretto(nome, j, now)
+
+    def _strumento_diretto(self, nome, j, now):
         """Esegue uno strumento di SOLA LETTURA e restituisce il testo del risultato."""
         try:
             if nome == "cerca_posta":

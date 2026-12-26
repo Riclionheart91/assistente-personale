@@ -5073,6 +5073,26 @@ class AssistentePanel extends HTMLElement {
   }
 
   /* Gruppo di interruttori; la descrizione sta sotto, piccola, come nelle Impostazioni di iPhone. */
+  /* Fase 1: la chat di adesso e «un solo cervello» sulle stesse frasi inventate, con il modello vero. */
+  _provaChat(b) {
+    const esito = h("div", { class: "imp-foot", role: "status" });
+    const riga = (nome, r) => nome + ": " + r.giusti + " su " + r.totale + (r.senza_risposta ? " (" + r.senza_risposta + " senza risposta)" : "");
+    const leggi = () => this.call("ia_prova_chat_stato").then((d) => {
+      esito.textContent = !d || (!d.quando && !d.in_corso && !d.errore) ? "Mai provata." : d.errore ? "La prova non è riuscita (" + d.errore + ")."
+        : d.in_corso ? "Prova in corso: ci vogliono alcuni minuti. Tocca «Aggiorna esito»."
+        : riga("Chat di adesso", d.adesso) + " · " + riga("Un solo cervello", d.cervello);
+    }, () => { esito.textContent = "Esito non disponibile."; });
+    const via = h("button", { class: "btn plain", style: "min-height:44px" }, "Prova la chat con il modello");
+    via.addEventListener("click", async () => {
+      const si = await this._conferma({ titolo: "Avviare la prova?", conferma: "Avvia", testo: "Usa la tua quota del modello (qualche decina di richieste). Le frasi sono inventate: non legge e non cambia niente di tuo." });
+      if (si) this._azione(via, () => this.call("ia_prova_chat", { conferma: true }), "Prova avviata.", () => { via.disabled = false; leggi(); });
+    });
+    const agg = h("button", { class: "btn plain", style: "min-height:44px", onclick: leggi }, "Aggiorna esito");
+    b.appendChild(h("div", { class: "list" }, h("div", { class: "row" }, via), h("div", { class: "row" }, agg)));
+    b.appendChild(esito);
+    leggi();
+  }
+
   _gruppoInterruttori(b, s, righe, piede, attAuto) {
     const lista = h("div", { class: "list" });
     for (const [chiave, nome] of righe) {
@@ -5767,6 +5787,7 @@ class AssistentePanel extends HTMLElement {
         "In prova, spento di default. Acceso, Lio capisce anche: «che tempo fa oggi?» (meteo di Home Assistant, da consentire in Impostazioni > Casa), «che ore sono», «cosa ho domani» e «cerca nella posta …». Sono solo letture.");
       this._gruppoInterruttori(b, s, [["agente_chat", "Chat a più passi (prova)"], ["cervello_unico", "Un solo cervello in chat (prova)"], ["lavori_chat", "Lavori dalla chat (prova)"]],
         "In prova, spento di default. Acceso, per domande che toccano più cose Lio legge più dati prima di rispondere (decisioni, pagamenti, movimenti, obiettivi…). Sono solo letture; usa più richieste all'IA. «Lavori dalla chat»: «fai una ricerca su…» avvia un lavoro in sottofondo e il risultato torna nella stessa chat; ciò che scrive o invia resta da approvare.");
+      this._provaChat(b);
       this._gruppoInterruttori(b, s, [["memoria_cresce", "Memoria che cresce (prova)"]],
         "In prova, spento di default. Acceso, quando in chat dici una preferenza o un'abitudine Lio ti propone di ricordarla: si salva solo se tocchi Sì. Le cose salvate guidano idee e obiettivi, e puoi chiedere «perché me lo dici?».");
       this.call("giri_stato").then((d) => {

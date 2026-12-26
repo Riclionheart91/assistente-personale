@@ -1,5 +1,9 @@
 # Cambiamenti
 
+## 1.6.2
+- Due richieste nello stesso messaggio («… E per la bolletta …?») ricevono due risposte.
+- In prova, spento: «Un solo cervello in chat». In Impostazioni si può confrontarlo con la chat di adesso usando il modello vero.
+
 ## 1.6.1
 - Feed più semplice: titolo, una riga, un bottone, «Fatto» e «⋯» per il resto; poche schede alla volta.
 - Lio indica al massimo 3 proposte; le altre si aprono con «Mostra le altre».

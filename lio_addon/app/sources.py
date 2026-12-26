@@ -1422,6 +1422,7 @@ class LLMRouter:
         self.chiave_app = None  # facoltativa: funzione(nome) -> chiave incollata dall'app; se c'e' vale al posto di quella dei file
         self._ultima_chiave = {}
         self.conta = None      # facoltativa: funzione(nome, token_in, token_out, ok): contatore unico dei consumi (provider_ai)
+        self.scegli = None     # facoltativa: funzione(lista) -> lista: la scelta dei modelli fatta in un solo posto (app)
         self.misura = None     # facoltativa: funzione(voce, ms, ok) che registra i tempi di ogni chiamata (metriche.py)
         self._pausa = {}       # nome -> istante (clock) fino al quale non lo chiamo
         self._esaurito = {}    # nome -> giorno (isoformat) in cui ha risposto 429: fino a mezzanotte
@@ -1487,13 +1488,22 @@ class LLMRouter:
             except Exception:
                 pass
 
+    def _di_turno(self):
+        if self.scegli is None:
+            return self.providers
+        try:
+            return self.scegli(list(self.providers))
+        except Exception as e:      # nel dubbio valgono quelli di sempre
+            self._log(f"[llm] scelta dei modelli non riuscita ({type(e).__name__})")
+            return self.providers
+
     def generate(self, system: str, prompt: str, want_json: bool = False,
                  purpose: str = "analisi", strumenti=None):
         """Con `strumenti` (dichiarazioni con name, description, parameters) il modello deve chiamarne una e il testo
         restituito e' il JSON {"azione": nome, ...argomenti} (chat_nativo.azione)."""
         giorno = self._today().isoformat()
         frazione = _QUOTE_SCOPO.get(purpose, 0.6)
-        for p in self.providers:
+        for p in self._di_turno():
             p = self._con_chiave_app(p)
             nome = p["name"]
             if not p.get("api_key"):
