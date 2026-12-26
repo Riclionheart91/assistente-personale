@@ -2094,13 +2094,6 @@ class AssistentePanel extends HTMLElement {
             }
           }), null, ["carrello", "#9BE3A8"]));
         }, () => {});
-        this.call("consigli").then((d) => {
-          if (gen !== this._gen || !d || !Array.isArray(d.consigli) || !d.consigli.length) return;
-          const el = d.consigli.slice(0, 3);
-          slot.cons.appendChild(this._rigaVoce("Consigli \u00B7 " + el.length, "Dai tuoi documenti, con la fonte", "", () => this._foglio("Consigli", (corpo) => {
-            corpo.appendChild(h("div", { class: "list" }, el.map((c) => h("div", { class: "row" }, h("span", { class: "m" }, h("span", { class: "tt", text: c.testo }), h("span", { class: "ss", text: "Fonte: " + c.fonte }))))));
-          })));
-        }, () => {});
         const scadenze = (t.scadenze || []).slice().sort((a, c) => String(a.scadenza).localeCompare(String(c.scadenza)));
         if (scadenze.length) {
           const lista = scadenze.map((c) => c.id);
@@ -2110,8 +2103,7 @@ class AssistentePanel extends HTMLElement {
         }
         // 5) Agenda: riga sempre presente; sotto, se ci sono, gli impegni di oggi e di stasera (solo calendario principale)
         const rigaAg = this._rigaVoce("Agenda", "Impegni e scadenze", "", () => this._go("agenda"), null, ["agenda", "#FF9E9E"]);
-        const rigaAss = this._rigaVoce("Assistente", "Ricerca, analisi e compiti", "", () => this._apriAssistente(), null, ["agenda", "#7E6AD8"]);
-        sez.appendChild(h("section", { class: "sec" }, h("div", { class: "list" }, rigaAg, rigaAss)));
+        sez.appendChild(h("section", { class: "sec" }, h("div", { class: "list" }, rigaAg)));
         const agBox = h("div", { class: "dec" });
         sez.appendChild(agBox);
         this._datiAgenda().then((d) => {
@@ -2141,11 +2133,11 @@ class AssistentePanel extends HTMLElement {
     const gen = this._gen;
     LETTURA.then((L) => (L ? L.elencoProposte((c, a) => this.call(c, a)) : null)).then((r) => {
       if (!r) return;
-      const n = r.voci.length;
+      const n = Math.min(3, r.voci.length);   // un aiuto, non un arretrato: ne mostro 3 alla volta
       if (this._nProposte !== n) { this._nProposte = n; this._drawTabs(); }
       try { if (this._aggStatoLio) this._aggStatoLio(); } catch (e) { /* solo la riga di stato */ }
       if (gen !== this._gen || !n || (ok && !ok())) return;
-      const l = h("div", { class: "list" }, this._rigaVoce("Lio ha " + n + (n === 1 ? " cosa" : " cose") + " da farti guardare", "Proposte da approvare o ignorare", "", () => this._apriCentro("proposte"), "centro-proposte", ["lampo", "var(--accent)"]));
+      const l = h("div", { class: "list" }, this._rigaVoce("Lio ha " + n + (n === 1 ? " cosa" : " cose") + " per te", "Le più utili adesso", "", () => this._apriCentro("proposte"), "centro-proposte", ["lampo", "var(--accent)"]));
       { const el = h("section", { class: "sec" }, l); if (aggiungi) aggiungi(el); else box.appendChild(el); }
     }, () => {});
   }

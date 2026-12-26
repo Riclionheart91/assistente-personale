@@ -138,7 +138,7 @@ export function apriCentro(p, h, sez) {
           }
         } catch (e) { /* senza gruppi resta l'elenco */ }
       }
-      for (const v of r.voci) {
+      const mostra = (voci) => { for (const v of voci) {
         const certo = String(v.certezza || "").toLowerCase() === "certo";
         const bg = h("div", { class: "ct-badges" },
           v.dominio ? badge(dominio(v.dominio), "tint") : null,
@@ -156,6 +156,12 @@ export function apriCentro(p, h, sez) {
           !certo && v.certezza ? h("div", { class: "ct-s", text: "Probabile: l'ho dedotto io, controlla prima." }) : null,
           v.nota ? h("div", { class: "ct-s", text: "Suggerimento: " + v.nota }) : null,
           h("div", { class: "ct-btns" }, preso, ignora)));
+      } };
+      mostra(r.voci.slice(0, 3));
+      if (r.voci.length > 3) {
+        const piu = h("button", { class: "btn plain", style: "margin:12px 16px;min-height:44px" }, "Mostra le altre " + (r.voci.length - 3));
+        piu.addEventListener("click", () => { piu.remove(); mostra(r.voci.slice(3)); });
+        S1.corpo.appendChild(piu);
       }
     };
     carica1();

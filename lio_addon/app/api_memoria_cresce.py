@@ -65,6 +65,10 @@ class MemoriaCresceMixin:
         if self._chat_via in ('persona', 'tocco') or self._RX_MEMORIA.match(testo):
             return
         trovata = MC.estrai(testo)
+        if not trovata:     # frase libera: la legge l'IA della chat (mascherata come sempre); si salva solo col tuo tocco
+            frase = MC.da_chiedere(testo)
+            if frase:
+                trovata = MC.dalla_ia(self.assistant._gen(MC.ISTRUZIONE_IA, frase, True, 'analisi') or '', frase)
         if not trovata or MC.impronta(trovata[0]) in self._cresce_kv(KV_RIFIUTATE, []):
             return
         m = self.assistant._mem()

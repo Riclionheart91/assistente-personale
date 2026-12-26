@@ -124,5 +124,32 @@ class IdeeEObiettivi(unittest.TestCase):
         self.assertIn('preferisco la doccia', r['testo'])
 
 
+class FrasiLibere(unittest.TestCase):
+    FRASE = "L'aereo mi mette agitazione, meglio il treno quando si può"
+
+    def test_quando_chiedere_all_ia(self):
+        self.assertTrue(MC.da_chiedere(self.FRASE))
+        for f in ('Che ore sono?', 'Accendi la luce del mio studio', 'Sono allergico alle noci da sempre', 'Oggi mi sento stanco morto'):
+            self.assertEqual(MC.da_chiedere(f), '', f)
+
+    def test_la_risposta_passa_i_filtri(self):
+        ok = json.dumps({'ricorda': 'preferisco il treno all\'aereo', 'categoria': 'abitudini'})
+        self.assertEqual(MC.dalla_ia(ok, self.FRASE)[1], 'abitudini')
+        for t, c in (('mi piacciono i gatti', 'abitudini'), ('preferisco il treno', 'altro'), ('', 'abitudini')):
+            self.assertIsNone(MC.dalla_ia(json.dumps({'ricorda': t, 'categoria': c}), self.FRASE), t)
+        self.assertIsNone(MC.dalla_ia('non è json', self.FRASE))
+
+    def test_in_chat_propone_senza_salvare(self):
+        class Capisce(LLM):
+            def generate(self, system, prompt, want_json=False, purpose='analisi', **kw):
+                if system.startswith('Leggi UNA frase'):
+                    return json.dumps({'ricorda': 'Preferisco il treno all\'aereo', 'categoria': 'abitudini'})
+                return super().generate(system, prompt, want_json, purpose, **kw)
+        app = app_con(Capisce())
+        d = chiedi(app, self.FRASE)
+        self.assertEqual(d['memoria_proposta']['testo'], 'Preferisco il treno all\'aereo')
+        self.assertEqual(app.assistant._mem().voci(), [])
+
+
 if __name__ == '__main__':
     unittest.main()

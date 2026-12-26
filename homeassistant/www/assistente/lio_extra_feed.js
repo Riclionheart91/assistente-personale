@@ -8,6 +8,9 @@ export const CSS = `
 .fd-cerca{display:flex;gap:8px}
 .fd-cerca input{flex:1;min-width:0;min-height:44px;box-sizing:border-box;font-size:max(16px,calc(17px * var(--ts,1)));color:var(--text);background:var(--card);border:none;border-radius:var(--r-pill);padding:10px 16px;font-family:inherit}
 .fd-cerca button{min-height:44px;min-width:44px}
+.fd [hidden],.fd[hidden]{display:none}
+.fd-una{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.fd-filtra{align-self:flex-start;min-height:44px}
 .fd-viste{display:flex;gap:8px;overflow-x:auto;padding-bottom:2px}
 .fd-chip{flex:none;display:inline-flex;align-items:center;min-height:44px;padding:0 14px;border-radius:var(--r-pill);background:var(--card);color:var(--text);border:none;font:inherit;cursor:pointer}
 .fd-chip[aria-pressed="true"]{background:var(--accent);color:var(--on-accent)}
@@ -56,6 +59,12 @@ export function etichettaGiorno(iso, oggiIso) {
   return g.slice(8, 10) + "/" + g.slice(5, 7) + "/" + g.slice(0, 4);
 }
 
+/* La riga sotto il titolo: chi, entro quando e il primo dato utile; altrimenti il riassunto. */
+export function rigaBreve(s) {
+  const campi = (s.campi || []).slice(0, 2).map((k) => k.k + ": " + k.v);
+  return campi.length ? campi.join(" · ") : (s.riassunto || "");
+}
+
 /* Le schede arrivano gia' ordinate per urgenza: si raggruppano per giorno senza cambiare l'ordine. */
 export function raggruppaPerGiorno(schede, oggiIso) {
   const gruppi = [];
@@ -79,6 +88,7 @@ export function richiestaAzione(key, azione, conferma) {
 }
 
 /* ---------- interfaccia ---------- */
+const QUANTE = 5;   // poche alla volta: le altre con «Mostra altre»
 const vuota = (n) => { while (n && n.firstChild) n.removeChild(n.firstChild); };
 
 export function monta(p, h, box, opz) {
@@ -93,10 +103,16 @@ export function monta(p, h, box, opz) {
   const campo = h("input", { type: "search", enterkeyhint: "search", placeholder: "Fammi un feed su… (es. solo bollette)", "aria-label": "Fammi un feed su" });
   const vai = h("button", { class: "btn primary", "aria-label": "Mostra il feed" }, "Vai");
   const viste = h("div", { class: "fd-viste", role: "group", "aria-label": "Viste salvate" });
-  cima.appendChild(h("div", { class: "fd-cerca" }, campo, vai));
-  cima.appendChild(viste);
+  const filtri = h("div", { class: "fd", hidden: "" }, h("div", { class: "fd-cerca" }, campo, vai), viste);
+  const apri = h("button", { class: "btn plain fd-filtra", "aria-expanded": "false" }, "Cerca nella posta");
+  apri.addEventListener("click", () => {
+    filtri.hidden = !filtri.hidden;
+    apri.setAttribute("aria-expanded", filtri.hidden ? "false" : "true");
+    if (!filtri.hidden) { caricaViste(); if (campo.focus) campo.focus(); } else if (stato.testo || stato.vista) { stato = { ...stato, testo: "", vista: null, pagina: 0 }; campo.value = ""; ricarica(); }
+  });
+  cima.appendChild(apri); cima.appendChild(filtri);
 
-  const chiedi = () => ({ testo: stato.testo || undefined, vista: stato.vista || undefined, pagina: stato.pagina, limit: 20 });
+  const chiedi = () => ({ testo: stato.testo || undefined, vista: stato.vista || undefined, pagina: stato.pagina, limit: QUANTE });
 
   async function caricaViste() {
     let v = [];
@@ -124,41 +140,46 @@ export function monta(p, h, box, opz) {
     }
   }
 
+  /* La scheda dice solo cosa fare: titolo, una riga, un bottone principale. Il resto sta dietro «⋯». */
   function scheda(s) {
     const el = h("article", { class: "fd-scheda", "aria-label": ariaScheda(s), "data-mkey": s.key });
     const c = h("div", { class: "fd-c" });
     el.appendChild(h("div", { class: "fd-em", "aria-hidden": "true" }, s.emoji || "✉️"));
     el.appendChild(c);
     c.appendChild(h("div", { class: "fd-t", text: s.titolo }));
-    if (s.riassunto) c.appendChild(h("div", { class: "fd-r", text: s.riassunto }));
-    const bx = h("div", { class: "fd-box" });
-    bx.appendChild(h("span", { class: "fd-st " + (CLASSE_STATO[s.stato] || ""), text: s.stato }));
-    (s.campi || []).forEach((k) => bx.appendChild(h("div", { class: "fd-kv" }, h("span", { text: k.k }), h("span", { text: String(k.v) }))));
-    c.appendChild(bx);
+    const riga = rigaBreve(s);
+    if (riga) c.appendChild(h("div", { class: "fd-r fd-una", text: riga }));
     const az = h("div", { class: "fd-az" });
-    const util = h("button", { class: "fd-ic", "aria-label": "Utile", "aria-pressed": "false" }, "👍");
-    util.addEventListener("click", async () => { try { await p.call("mail_feed_feedback", { key: s.key, voto: "utile" }); util.setAttribute("aria-pressed", "true"); dire("Ne farò di più così."); } catch (e) { dire(e.message); } });
-    const comm = h("button", { class: "fd-ic", "aria-label": "Commenta in una chat" }, "💬");
-    comm.addEventListener("click", async () => {
-      try { const t = await p.call("thread_crea", { titolo: (s.titolo || "Mail").slice(0, 40) }); if (p._cambiaChat) await p._cambiaChat(t.id); } catch (e) { dire(e.message); }
-    });
-    az.appendChild(util); az.appendChild(comm);
     if (s.azione && s.azione.id) {
-      const m = etichettaMinuti(s.azione.minuti);
-      const f = h("button", { class: "btn primary primaria", "aria-label": s.azione.etichetta + (m ? ", circa " + m : "") }, s.azione.etichetta + (m ? " · " + m : ""));
+      const f = h("button", { class: "btn primary primaria", "aria-label": s.azione.etichetta }, s.azione.etichetta);
       f.addEventListener("click", () => facciamolo(s));
       az.appendChild(f);
     }
+    const fatto = h("button", { class: "btn plain", "aria-label": "Segna come fatto: " + s.titolo }, "Fatto");
+    fatto.addEventListener("click", () => chiudi(s));
+    const altro = h("button", { class: "fd-ic", "aria-label": "Altro su: " + s.titolo }, "⋯");
+    altro.addEventListener("click", () => dettagli(s));
+    az.appendChild(fatto); az.appendChild(altro);
     c.appendChild(az);
-    const az2 = h("div", { class: "fd-az" });
-    const mk = (nome, fn, aria) => { const b = h("button", { class: "btn plain", "aria-label": aria || nome }, nome); b.addEventListener("click", fn); az2.appendChild(b); };
-    mk("Perché lo vedo?", () => perche(s));
-    mk("Dopo", () => p._rimanda("m:" + s.key, ricarica), "Rimanda: " + s.titolo);
-    mk("Fatto", () => chiudi(s), "Segna come fatto: " + s.titolo);
-    if (!["sicurezza", "bolletta", "rimbalzo"].includes(s.tipo)) mk("Non importante", () => nonImportante(s), "Non importante: " + s.titolo);
-    mk("Apri mail", () => p._apriDettaglio(s.pratica_id ? s.pratica_id : "m:" + s.key, [s.pratica_id ? s.pratica_id : "m:" + s.key]), "Apri la mail: " + s.titolo);
-    c.appendChild(az2);
     return el;
+  }
+
+  function dettagli(s) {
+    p._foglio(s.titolo, (corpo, chiudiFoglio) => {
+      if (s.riassunto) corpo.appendChild(h("p", { class: "fd-r", text: s.riassunto }));
+      (s.campi || []).forEach((k) => corpo.appendChild(h("div", { class: "fd-kv" }, h("span", { text: k.k }), h("span", { text: String(k.v) }))));
+      const az = h("div", { class: "fd-az" });
+      const mk = (nome, fn) => {
+        const b = h("button", { class: "btn plain", "aria-label": nome }, nome);
+        b.addEventListener("click", () => { if (chiudiFoglio) chiudiFoglio(); fn(); });
+        az.appendChild(b);
+      };
+      mk("Apri mail", () => p._apriDettaglio(s.pratica_id ? s.pratica_id : "m:" + s.key, [s.pratica_id ? s.pratica_id : "m:" + s.key]));
+      mk("Dopo", () => p._rimanda("m:" + s.key, ricarica));
+      if (!["sicurezza", "bolletta", "rimbalzo"].includes(s.tipo)) mk("Non importante", () => nonImportante(s));
+      mk("Perché lo vedo?", () => perche(s));
+      corpo.appendChild(az);
+    });
   }
 
   async function perche(s) {
@@ -220,10 +241,7 @@ export function monta(p, h, box, opz) {
       return;
     }
     if (!d.schede.length) lista.appendChild(h("div", { class: "fd-vuoto", text: "Niente da fare adesso." }));
-    raggruppaPerGiorno(d.schede, d.oggi).forEach((g) => {
-      lista.appendChild(h("div", { class: "fd-giorno", role: "heading", "aria-level": "2", text: g.etichetta }));
-      g.schede.forEach((s) => lista.appendChild(scheda(s)));
-    });
+    d.schede.forEach((s) => lista.appendChild(scheda(s)));
     if (d.altre) {
       const piu = h("button", { class: "btn plain", "aria-label": "Mostra altre schede" }, "Mostra altre");
       piu.addEventListener("click", async () => {
@@ -261,7 +279,7 @@ export function monta(p, h, box, opz) {
   const parti = () => { stato = { ...stato, testo: campo.value.trim(), vista: null, pagina: 0 }; ricarica(); caricaViste(); };
   vai.addEventListener("click", parti);
   campo.addEventListener("keydown", (e) => { if (e.key === "Enter") parti(); });
-  caricaViste(); ricarica();
+  ricarica();
   // il feed si aggiorna da solo, ma solo se qualcosa e' cambiato (la firma) e senza far saltare lo scorrimento
   timer = setInterval(() => { if (box.isConnected === false) { box._fermaFeed(); return; } if (typeof document !== "undefined" && document.hidden) return; if (!stato.pagina) ricarica(true); }, o.intervallo || 45000);
   box._fermaFeed = () => { vivo = false; if (timer) clearInterval(timer); };
