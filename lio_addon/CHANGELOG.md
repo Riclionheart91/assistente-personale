@@ -1,5 +1,14 @@
 # Cambiamenti
 
+## 1.8.0
+Orchestratore capo (sempre in prova, interruttore spento):
+- Una voce sola: in chat decide lui; il comando di casa secco resta immediato.
+- Legge anche mail, documenti e salute (interruttore a parte per impedirlo). Chiavi, password e IBAN restano nascosti.
+- Può proporre modifiche a permessi e impostazioni: partono solo se scrivi «autorizzo».
+- Scrive mail nuove: le leggi per intero e partono solo con il sì.
+- Impara come si usa un comando e, se fallisce, si corregge e ripropone.
+- Segue ricerche, analisi e osservatori che ha avviato e passa da solo al passo successivo.
+
 ## 1.7.0
 - La chat aspetta di più prima di arrendersi e, se non risponde, dice il motivo.
 - «Elencami le pratiche con un pulsante per chiedere»: un pulsante per ogni pratica.

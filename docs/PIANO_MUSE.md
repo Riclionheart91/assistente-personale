@@ -78,6 +78,7 @@ Spezzare `panel_main.js` quando si tocca un'area; eliminare la copia `appdaemon/
 - Fase 1, terzo pezzo (26 dic 2026): interruttore `cervello_unico` (spento). Con un modello disponibile decide lui; le regole restano per sì/no, casa, lavori e come ripiego. Sei letture in più. Non provato con Gemini/Groq veri.
 - Fase 1, quarto pezzo (26 dic 2026), stesso interruttore: scelta del modello dalle impostazioni dell'app (`scelta_modello.py`); gli strumenti di lettura sono comandi del registro con permessi (`api_chat_strumenti.py`); prova con modello vero da Lio (`api_prova_chat.py`). La chat tiene il suo ciclo a passi: non usa `orchestratore.py`, che resta per `lio_chiedi`.
 - Fase 1, orchestratore «capo» (26 dic 2026, interruttore `capo_chat`, spento): `capo.py` + `api_capo.py`. Vede tutte le aree (non corpi di mail, documenti, salute, chiavi), mette le modifiche in coda e le conferma una alla volta. Non provato con un modello vero.
+- Capo, 1.8.0: unica voce in chat, legge i contenuti riservati (`capo_riservati`), modifiche delicate con «autorizzo», mail nuove, correzione dagli errori, missioni (`capo_giro`).
 - Fase 1, da fare: lanciare la prova sul Pi e confrontare i due numeri.
 
 - Fase 5 (26 dic 2026), tre pezzi, tutti **spenti** e non provati dal vivo: frasi di avanzamento in chiamata (`voce.md`; la risposta del modello non e' a flusso), ricerca nel sito con arresto (`browser.md`), proposte MCP in chat (`mcp.md`).
