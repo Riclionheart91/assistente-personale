@@ -41,6 +41,7 @@ export function monta(p, h, box) {
           h("div", { class: "id-t", text: i.titolo }), h("div", { class: "id-m", text: i.motivo }),
           h("div", { class: "id-az" },
             az ? h("button", { class: "btn primaria", onclick: () => usa(i, az) }, ETICHETTE[i.modo] || "Apri") : null,
+            i.perche ? h("button", { class: "id-no", "aria-label": "Perché me lo dici: " + i.titolo, onclick: (e) => mostraPerche(e, i) }, "Perché me lo dici?") : null,
             h("button", { class: "id-no", "aria-label": "Non mi interessa: " + i.titolo, onclick: () => p.call("idee_scarta", { id: i.id, tipo: i.tipo }).then((r) => disegna(r && r.idee), () => {}) }, "Non mi interessa"))));
       box.appendChild(scheda);
     }
@@ -60,6 +61,13 @@ export function monta(p, h, box) {
     };
     if (typeof p._lioSchede !== "function") { stato(); return; }
     Promise.resolve(p._lioSchede(sug, "oggi", true)).then((n) => { if (!n) { sug.remove(); stato(); } }, stato);
+  };
+  /* la fonte dell'idea: compare sotto la scheda, un secondo tocco la richiude (solo con «Memoria che cresce») */
+  const mostraPerche = (e, i) => {
+    const corpo = e.currentTarget.parentNode.parentNode;
+    const gia = corpo.querySelector(".id-fonte");
+    if (gia) { corpo.removeChild(gia); return; }
+    corpo.appendChild(h("div", { class: "id-fonte id-m", role: "note" }, i.perche.map((t) => h("div", { text: t }))));
   };
   const usa = (i, az) => {
     p.call("idee_usa", { tipo: i.tipo }).catch(() => {});

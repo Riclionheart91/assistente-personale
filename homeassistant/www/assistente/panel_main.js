@@ -4470,6 +4470,7 @@ class AssistentePanel extends HTMLElement {
         const ultimo = !msgs[i + 1] || (msgs[i + 1].da === "io") !== ioMsg;
         const coda = ultimo && !(scrivendo() && !ioMsg);
         bolle.appendChild(h("div", { class: "b " + (ioMsg ? "me" : "ai") + (primo ? " first" : "") + (coda ? " last" : ""), text: m.testo, role: m.errore ? "alert" : null }));
+        if (m.proposta || m.esito || (m.perche && i === msgs.length - 1)) this._cartaMemoria(bolle, m, i === msgs.length - 1 ? manda : null);
         if (m.nota || (m.proposte && m.proposte.length)) {
           bolle.appendChild(h("div", { class: "ct-nota" }, m.nota ? h("div", { text: m.nota }) : null,
             m.proposte && m.proposte.length ? h("button", { onclick: () => { chiudi(); this._apriCentro("proposte"); } }, "Vedi proposte") : null));
@@ -4555,7 +4556,7 @@ class AssistentePanel extends HTMLElement {
             const r = await this.call("chat", args);
             risposta = (r && r.testo) || "Non ho una risposta per questo.";
             if (this._tid === tid) { tocco = (r && r.tocco) || null; scelte = (r && Array.isArray(r.scelte)) ? r.scelte.slice(0, 3) : []; }
-            lista.push({ da: "ai", testo: risposta });
+            lista.push({ da: "ai", testo: risposta, proposta: r && r.memoria_proposta, perche: !!(r && r.perche) });   // memoria che cresce
             vb.emit({ t: "lio", testo: risposta, tocco: (r && r.tocco) || null, scelte: (r && Array.isArray(r.scelte)) ? r.scelte.slice(0, 3) : [] });
           }
         } catch (e) {
@@ -4923,6 +4924,18 @@ class AssistentePanel extends HTMLElement {
       if (EXTRA.caricaAgente && !this._cssAgente) EXTRA.caricaAgente().then((M) => { if (M && M.CSS) { this._cssAgente = true; const st = document.createElement("style"); st.textContent = M.CSS; this.shadowRoot.appendChild(st); } avvia(); }, avvia);
       else avvia();
     }, () => this._toast("Le chat non sono disponibili."));
+  }
+
+  /* «Memoria che cresce»: la proposta e il «perché» sotto la risposta (lio_extra_memoria.js). */
+  _cartaMemoria(bolle, m, manda) {
+    if (!(EXTRA && EXTRA.caricaMemoria)) return;
+    const slot = h("div");
+    bolle.appendChild(slot);
+    EXTRA.caricaMemoria().then((M) => {
+      if (!M) return;
+      if (!this._cssMemoria) { this._cssMemoria = true; const st = document.createElement("style"); st.textContent = M.CSS; this.shadowRoot.appendChild(st); }
+      M.cartaRisposta(this, h, slot, m, manda);
+    });
   }
 
   /* Foglio "Aggiungi" della chat: foto di un documento, nota, promemoria. */
@@ -5735,6 +5748,8 @@ class AssistentePanel extends HTMLElement {
         "In prova, spento di default. Acceso, Lio capisce anche: «che tempo fa oggi?» (meteo di Home Assistant, da consentire in Impostazioni > Casa), «che ore sono», «cosa ho domani» e «cerca nella posta …». Sono solo letture.");
       this._gruppoInterruttori(b, s, [["agente_chat", "Chat a più passi (prova)"]],
         "In prova, spento di default. Acceso, per domande che toccano più cose Lio legge più dati prima di rispondere (decisioni, pagamenti, movimenti, obiettivi…). Sono solo letture; usa più richieste all'IA.");
+      this._gruppoInterruttori(b, s, [["memoria_cresce", "Memoria che cresce (prova)"]],
+        "In prova, spento di default. Acceso, quando in chat dici una preferenza o un'abitudine Lio ti propone di ricordarla: si salva solo se tocchi Sì. Le cose salvate guidano idee e obiettivi, e puoi chiedere «perché me lo dici?».");
       this.call("giri_stato").then((d) => {
         for (const g of (d && d.giri) || []) {
           const sw = h("button", { class: "sw", role: "switch", "aria-checked": g.attivo ? "true" : "false", "aria-label": g.nome });

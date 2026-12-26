@@ -40,3 +40,20 @@ assert.deepEqual(scrittura[1], { id: "p1", conferma: true });
 const dimentica = trova(box, (n) => n.attrs && String(n.attrs["aria-label"] || "").startsWith("Dimentica:"));
 assert.equal(dimentica, null, "le categorie sono chiuse finché non si aprono");
 console.log("memoria_ui ok");
+
+// «Memoria che cresce»: la proposta sotto la risposta si salva solo col tocco, «perché» solo se si può chiedere
+chiamate.length = 0;
+const bolla = new N("div"), msg = { proposta: { id: "p9", testo: "Preferisco il treno" }, perche: true };
+let chiesto = "";
+F.cartaRisposta(p, h, bolla, msg, (t) => { chiesto = t; });
+assert.equal(chiamate.length, 0);
+const perTesto = (t) => trova(bolla, (n) => n.ev && n.ev.click && n.children[0] && n.children[0].text === t);
+await perTesto("Sì, ricordalo").ev.click();
+assert.deepEqual(chiamate[0], ["memoria_proposta_accetta", { id: "p9", conferma: true }]);
+assert.equal(msg.proposta, null);
+await perTesto("Perché me lo dici?").ev.click();
+assert.equal(chiesto, "Perché me lo dici?");
+const senza = new N("div");
+F.cartaRisposta(p, h, senza, { perche: true }, null);
+assert.equal(senza.children.length, 0);
+console.log("memoria che cresce: ok");
