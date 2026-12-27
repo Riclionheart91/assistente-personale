@@ -1,5 +1,8 @@
 # Cambiamenti
 
+## 1.8.1
+- Groq: quando rifiuta la risposta con «tool_use_failed», Lio recupera la richiesta del modello invece di restare senza risposta.
+
 ## 1.8.0
 Orchestratore capo (sempre in prova, interruttore spento):
 - Una voce sola: in chat decide lui; il comando di casa secco resta immediato.

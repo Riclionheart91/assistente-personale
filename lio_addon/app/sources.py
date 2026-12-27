@@ -824,6 +824,45 @@ def _togli_fence(testo: str) -> str:
     return m.group(1).strip() if m else t
 
 
+_PSEUDO_CAPO = ('piano', 'reparto', 'come', 'casa', 'risposta')
+
+
+def _ricupera_chiamata(r, purpose):
+    """Groq (modelli gpt-oss) a volte risponde 400 `tool_use_failed`: il modello ha «chiamato uno strumento» invece di scrivere
+    il JSON chiesto. La chiamata e' in `failed_generation`: la rimetto nella forma JSON che Lio si aspetta. None se non si puo'."""
+    err = r.get("error") if isinstance(r, dict) else None
+    if not isinstance(err, dict) or err.get("code") != "tool_use_failed":
+        return None
+    grezzo = str(err.get("failed_generation") or "")
+    inizio = grezzo.find("{")
+    if inizio < 0:
+        return None
+    try:
+        d = json.JSONDecoder().raw_decode(grezzo[inizio:])[0]
+    except ValueError:
+        return None
+    if not isinstance(d, dict):
+        return None
+    if isinstance(d.get("name"), str) and "arguments" in d:
+        nome, args = d["name"].split(".")[-1], d["arguments"]
+        if isinstance(args, str):
+            try:
+                args = json.loads(args)
+            except ValueError:
+                return None
+        if not isinstance(args, dict):
+            return None
+        if nome.lower() == "json" or any(k in args for k in ("strumento", "azione") + _PSEUDO_CAPO):
+            d = args
+        elif purpose != "chat":      # solo la chat ha un protocollo a strumenti
+            return None
+        elif nome in _PSEUDO_CAPO:
+            d = {nome: args.get(nome, next(iter(args.values()), ""))}
+        else:
+            d = {"strumento": nome, "args": args}
+    return json.dumps(d, ensure_ascii=False)
+
+
 # ---------------------------------------------------------------- allegati: testo estratto in locale
 MAX_ALLEGATO_BYTES = 4_000_000
 MAX_ALLEGATI = 4
@@ -1532,6 +1571,12 @@ class LLMRouter:
                 self._metti_in_pausa(nome, _PAUSA_PROVIDER)
                 continue
             self._segna_tempo(nome, t_post, stato == 200)
+            if stato == 400 and want_json and not strumenti and p.get("kind") == "openai":
+                ricuperato = _ricupera_chiamata(r, purpose)
+                if ricuperato:
+                    self._segna_consumo(nome, system + prompt, ricuperato, r, True)
+                    self._log(f"[llm] {nome}: http 400 (tool_use_failed), risposta recuperata")
+                    return ricuperato
             if stato != 200:
                 self._segna_consumo(nome, system + prompt, "", None, False)
             if stato != 200:
