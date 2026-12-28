@@ -1,5 +1,9 @@
 # Cambiamenti
 
+## 1.8.2
+
+- Controlli: «Risposte da preparare», scadenza dei contratti luce e gas, nome del fornitore e data dell'ultima copia locale leggono di nuovo i dati. Il controllo della posta falliva; gli altri venivano saltati senza avvisi, quindi ora potresti vedere segnalazioni nuove.
+
 ## 1.8.1
 - Groq: quando rifiuta la risposta con «tool_use_failed», Lio recupera la richiesta del modello invece di restare senza risposta.
 

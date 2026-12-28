@@ -77,6 +77,11 @@ def _azione_non_interessa(key):
     return {'comando': 'mail_non_interessa', 'args': {'key': str(key)}}
 
 
+def _ass(app):
+    """Le pratiche stanno sull'Assistant (app.assistant); nei test puo' essere l'app stessa."""
+    return getattr(app, 'assistant', None) or app
+
+
 # --- 1. risposte pronte --------------------------------------------------
 def scegli_risposte(righe, adesso, ore=6, massimo=3):
     """righe: [{key, titolo, scadenza, priorita, mittente, mittente_addr, ricevuto}] di pratiche da rispondere senza bozza.
@@ -109,7 +114,7 @@ def scegli_risposte(righe, adesso, ore=6, massimo=3):
 
 def _leggi_risposte(app):
     """Pratiche da rispondere (dal servizio app.pratiche, che e' l'unico a toccare la tabella) senza bozze e senza risposta inviata."""
-    pr = [p for p in app.pratiche.aperte() if p.get('stato') == 'da_fare' and p.get('richiede_risposta')][:MAX_ESAMINATE]
+    pr = [p for p in _ass(app).pratiche.aperte() if p.get('stato') == 'da_fare' and p.get('richiede_risposta')][:MAX_ESAMINATE]
     if not pr:
         return []
     con_bozza = {r['pratica_id'] for r in app.db.all('SELECT DISTINCT pratica_id FROM bozze')}

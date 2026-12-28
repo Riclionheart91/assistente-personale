@@ -188,8 +188,13 @@ def rilievi_utenze(contratti, oggi, soglia, nome_di=lambda t, c: ''):
 
 
 # --- ingresso del plugin -------------------------------------------------
+def _ass(app):
+    """Contratti e anagrafica stanno sull'Assistant (app.assistant); nei test puo' essere l'app stessa."""
+    return getattr(app, 'assistant', None) or app
+
+
 def _fornitore(app, *fonti):
-    fn = getattr(app, 'fornitore_di', None)
+    fn = getattr(_ass(app), 'fornitore_di', None)
     if not callable(fn):
         return ''
     for f in fonti:
@@ -216,7 +221,8 @@ def rilievi(app, adesso, attivi):
         trovati.sort(key=lambda r: (-r['gravita'], r['_giorni']))
         out += [{k: v for k, v in r.items() if k != '_giorni'} for r in trovati[:max(0, int(s['massimo']))]]
     if 'documenti_contratti_utenze' in attivi:
-        contratti = app._contratti() if callable(getattr(app, '_contratti', None)) else {}
+        fn = getattr(_ass(app), '_contratti', None)
+        contratti = fn() if callable(fn) else {}
         out += rilievi_utenze(contratti, oggi, attivi['documenti_contratti_utenze']['giorni'],
                               lambda t, c: _fornitore(app, (c or {}).get('fornitore')))
     return out
