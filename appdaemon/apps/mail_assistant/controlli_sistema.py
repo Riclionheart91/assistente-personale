@@ -129,7 +129,7 @@ def _ultimo_backup_app(app):
     out = {}
     try:
         import backup
-        base = app._dir_dati()
+        base = (getattr(app, 'assistant', None) or app)._dir_dati()  # la cartella dati la conosce l'Assistant
         if base:
             u = backup.stato(base).get('ultima')
             if u:
